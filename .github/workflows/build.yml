@@ -46,7 +46,7 @@ jobs:
           xcodebuild archive -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
           -destination generic/platform=iOS -archivePath build/FortMoxTest.xcarchive
           CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO
-      - name: Sign
+      - name: Sign and send to TestFlight
         if: env.SIGNING == 'true'
         env:
           KEY: ${{ secrets.ASC_KEY_P8 }}
@@ -57,13 +57,19 @@ jobs:
           key="$RUNNER_TEMP/key.p8"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s\n' "$KEY" > "$key")
-          sed "s/TEAM_ID/$TEAM/" ExportOptions.plist > build/ExportOptions.plist
-          xcodebuild -exportArchive -archivePath build/FortMoxTest.xcarchive -exportPath build/signed \
-            -exportOptionsPlist build/ExportOptions.plist -allowProvisioningUpdates \
-            -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          export_app() {
+            sed "s/TEAM_ID/$TEAM/; s/DESTINATION/$1/" ExportOptions.plist > build/ExportOptions.plist
+            xcodebuild -exportArchive -archivePath build/FortMoxTest.xcarchive -exportPath "build/$1" \
+              -exportOptionsPlist build/ExportOptions.plist -allowProvisioningUpdates \
+              -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          }
+          export_app export
+          unzip -q build/export/*.ipa -d build/signed
+          codesign -d --entitlements - build/signed/Payload/*.app 2>/dev/null
+          export_app upload
       - uses: actions/upload-artifact@v4
-        if: env.SIGNING == 'true'
+        if: always() && env.SIGNING == 'true'
         with:
           name: FortMoxTest
-          path: build/signed/*.ipa
+          path: build/export/*.ipa
           retention-days: 14
