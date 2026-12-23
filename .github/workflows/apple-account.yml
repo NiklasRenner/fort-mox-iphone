@@ -1,0 +1,19 @@
+name: Check Apple account
+on:
+  workflow_dispatch:
+  push:
+    paths: [scripts/check_apple_account.py, .github/workflows/apple-account.yml]
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q "pyjwt[crypto]" && python scripts/check_apple_account.py
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}

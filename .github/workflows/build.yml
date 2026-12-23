@@ -1,7 +1,7 @@
 name: Build
 on:
   push:
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", scripts/check_apple_account.py, .github/workflows/apple-account.yml]
   workflow_dispatch:
 permissions:
   contents: read
