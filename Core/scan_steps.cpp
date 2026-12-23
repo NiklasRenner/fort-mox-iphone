@@ -1,4 +1,4 @@
-#include "selftest.h"
+#include "scan_steps.h"
 
 #include "recognition/models.h"
 #include "recognition/text.h"
@@ -42,7 +42,7 @@ cv::Mat drawnPhoto() {
 
 }  // namespace
 
-std::string selfTest(const std::string& folder, int threads) {
+std::string timeScanSteps(const std::string& folder, int threads) {
     std::ostringstream report;
     report.precision(0);
     report << std::fixed;
