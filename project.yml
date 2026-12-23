@@ -1,0 +1,37 @@
+name: FortMoxTest
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  FortMoxTest:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Core
+      - path: Models
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: Frameworks/onnxruntime.xcframework
+        embed: true
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Fort Mox test
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: dk.renner.fortmox.test
+      SWIFT_VERSION: "5.0"
+      SWIFT_OBJC_BRIDGING_HEADER: App/Bridging.h
+      CLANG_CXX_LANGUAGE_STANDARD: c++20
+      TARGETED_DEVICE_FAMILY: "1"
+      CURRENT_PROJECT_VERSION: "1"
+      HEADER_SEARCH_PATHS: [$(SRCROOT)/Core, $(SRCROOT)/Frameworks/onnxruntime-headers, $(SRCROOT)/Frameworks/opencv-$(PLATFORM_NAME)/include/opencv4]
+      LIBRARY_SEARCH_PATHS: [$(SRCROOT)/Frameworks/opencv-$(PLATFORM_NAME)/all]
+      OTHER_LDFLAGS: [-lopencv_all, -lz, -framework, Accelerate]
+      "ARCHS[sdk=iphonesimulator*]": arm64

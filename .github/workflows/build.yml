@@ -1,0 +1,64 @@
+name: Build
+on:
+  push:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      SIGNING: ${{ secrets.ASC_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          xcodebuild -version
+          for t in xcodegen ninja; do command -v $t || brew install $t; done
+      - uses: actions/cache@v4
+        id: libraries
+        with:
+          path: Frameworks
+          key: libraries-${{ hashFiles('scripts/get-libraries.sh') }}
+      - name: Libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        run: scripts/get-libraries.sh
+      - run: xcodegen
+      - name: Build for the simulator
+        run: >
+          xcodebuild build -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
+          -sdk iphonesimulator -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
+      - name: Run in the simulator
+        run: scripts/run-in-simulator.sh build/simulator/Build/Products/Release-iphonesimulator/FortMoxTest.app
+      - name: Build for iPhone
+        run: >
+          xcodebuild archive -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
+          -destination generic/platform=iOS -archivePath build/FortMoxTest.xcarchive
+          CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO
+      - name: Sign
+        if: env.SIGNING == 'true'
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          key="$RUNNER_TEMP/key.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$KEY" > "$key")
+          sed "s/TEAM_ID/$TEAM/" ExportOptions.plist > build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/FortMoxTest.xcarchive -exportPath build/signed \
+            -exportOptionsPlist build/ExportOptions.plist -allowProvisioningUpdates \
+            -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNING == 'true'
+        with:
+          name: FortMoxTest
+          path: build/signed/*.ipa
+          retention-days: 14
