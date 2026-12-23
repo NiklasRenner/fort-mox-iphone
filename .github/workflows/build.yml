@@ -21,7 +21,7 @@ jobs:
         run: |
           xcodebuild -version
           for t in xcodegen ninja; do command -v $t || brew install $t; done
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: libraries
         with:
           path: Frameworks
@@ -29,6 +29,11 @@ jobs:
       - name: Libraries
         if: steps.libraries.outputs.cache-hit != 'true'
         run: scripts/get-libraries.sh
+      - uses: actions/cache/save@v4
+        if: steps.libraries.outputs.cache-hit != 'true'
+        with:
+          path: Frameworks
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
       - run: xcodegen
       - name: Build for the simulator
         run: >

@@ -14,7 +14,7 @@ targets:
         buildPhase: resources
     dependencies:
       - framework: Frameworks/onnxruntime.xcframework
-        embed: true
+        embed: false
     info:
       path: build/Info.plist
       properties:
@@ -33,5 +33,5 @@ targets:
       CURRENT_PROJECT_VERSION: "1"
       HEADER_SEARCH_PATHS: [$(SRCROOT)/Core, $(SRCROOT)/Frameworks/onnxruntime-headers, $(SRCROOT)/Frameworks/opencv-$(PLATFORM_NAME)/include/opencv4]
       LIBRARY_SEARCH_PATHS: [$(SRCROOT)/Frameworks/opencv-$(PLATFORM_NAME)/all]
-      OTHER_LDFLAGS: [-lopencv_all, -lz, -framework, Accelerate]
+      OTHER_LDFLAGS: [-lopencv_all, -lz, -lsqlite3, -framework, Accelerate, -framework, CoreML]
       "ARCHS[sdk=iphonesimulator*]": arm64
