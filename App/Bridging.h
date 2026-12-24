@@ -1,2 +1,2 @@
-#import "Scanner.h"
+#import "CardScanner.h"
 #import "SelfTest.h"

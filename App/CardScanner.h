@@ -23,7 +23,7 @@ typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 @end
 
 /// The C++ scanner for Swift. Use it from one queue at a time.
-@interface Scanner : NSObject
+@interface CardScanner : NSObject
 /// Makes the scanner's card list from Scryfall's daily file. Returns the number of printings.
 + (nullable NSNumber *)writeCardListFrom:(NSString *)scryfallFile to:(NSString *)listFile error:(NSError **)error;
 

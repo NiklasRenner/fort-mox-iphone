@@ -1,4 +1,4 @@
-#import "Scanner.h"
+#import "CardScanner.h"
 
 #include "cards/card_list.h"
 #include "recognition/picture_check.h"
@@ -143,7 +143,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
 @implementation ScanResult
 @end
 
-@implementation Scanner {
+@implementation CardScanner {
     CardPictures *pictures;
     std::unique_ptr<CardList> cards;
     std::unique_ptr<fortmox::Recognizer> recognizer;

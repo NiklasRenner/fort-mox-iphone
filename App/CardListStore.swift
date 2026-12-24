@@ -30,7 +30,7 @@ enum CardListStore {
         start = .now
         // a new file first, so a failure keeps the old list
         let fresh = folder.appending(path: "cards.new")
-        report.printings = try await Task.detached { try Scanner.writeCardList(from: temporary.path, to: fresh.path).intValue }.value
+        report.printings = try await Task.detached { try CardScanner.writeCardList(from: temporary.path, to: fresh.path).intValue }.value
         _ = try FileManager.default.replaceItemAt(list, withItemAt: fresh)
         report.readSeconds = Date.now.timeIntervalSince(start)
         return report

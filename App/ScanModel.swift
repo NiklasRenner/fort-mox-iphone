@@ -119,12 +119,12 @@ final class ScanModel {
 
 /// The scanner is only used from one queue at a time, so it can be handed over.
 struct SendableScanner: @unchecked Sendable {
-    let value: Scanner
+    let value: CardScanner
 
     static func make() throws -> SendableScanner {
         let models = Bundle.main.resourceURL!.appending(path: "Models").path
         let pictures = URL.cachesDirectory.appending(path: "pictures").path
-        return SendableScanner(value: try Scanner(models: models, cardList: CardListStore.list.path, pictures: pictures))
+        return SendableScanner(value: try CardScanner(models: models, cardList: CardListStore.list.path, pictures: pictures))
     }
 }
 
@@ -139,14 +139,14 @@ final class ScanWorker: @unchecked Sendable {
     var onSeen: ((Seen) -> Void)?
     var onScan: ((Scan) -> Void)?
 
-    private let scanner: Scanner
+    private let scanner: CardScanner
     private let images = CIContext()
     private let lock = NSLock()
     private var last: Seen?
     private var wantsAgain = false
     private var retries = 0
 
-    init(scanner: Scanner) { self.scanner = scanner }
+    init(scanner: CardScanner) { self.scanner = scanner }
 
     func scanAgain() { lock.withLock { wantsAgain = true } }
 

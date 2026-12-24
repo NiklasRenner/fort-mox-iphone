@@ -44,7 +44,7 @@ struct ScanView: View {
 private struct GuideFrame: View {
     var body: some View {
         GeometryReader { screen in
-            let scale = max(screen.size.width / 1080, screen.size.height / 1920), g = Scanner.guide
+            let scale = max(screen.size.width / 1080, screen.size.height / 1920), g = CardScanner.guide
             RoundedRectangle(cornerRadius: 14)
                 .strokeBorder(.white, lineWidth: 3)
                 .shadow(radius: 3)
