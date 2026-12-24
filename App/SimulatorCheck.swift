@@ -163,7 +163,7 @@ struct SimulatorCheck {
 
     /// Opens the scanner as the Scan page does, changes the finish of the last card, and closes it again.
     private func scannerScreen(_ scanner: SendableScanner) async throws {
-        await javaScript("window.webkit.messageHandlers.shell.postMessage(['scan']).then(() => { window.closed = 'closed' }); ''")
+        await javaScript("window.webkit.messageHandlers.shell.postMessage(['scan']).then(() => { window.scannerClosed = 'closed' }); ''")
         let start = Date.now
         while shell.scanner.stage != .ready {
             try check(Date.now.timeIntervalSince(start) < 20, "the scanner doesn't open: \(shell.scanner.stage)")
@@ -182,7 +182,7 @@ struct SimulatorCheck {
         try shell.vault.change([("DELETE FROM scan WHERE uuid = :id AND state = 'skipped'", ["id": id.uuidString])])
         shell.showsScanner = false
         try await Task.sleep(for: .seconds(2))
-        try check(await javaScript("window.closed") == "closed", "the page wasn't told that the scanner closed")
+        try check(await javaScript("window.scannerClosed") == "closed", "the page wasn't told that the scanner closed")
     }
 
     // MARK: backup
