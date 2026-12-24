@@ -80,7 +80,7 @@ struct SimulatorCheck {
     private func screens() async throws {
         let card = try number("SELECT id_product FROM copy LIMIT 1")
         for (text, path, name) in [("Collection value", "/", "1-home"), ("2500 copies", "/cards", "2-cards"), ("cards", "/cards?scope=all&q=t:goblin", "3-search"),
-                                   ("Prices", "/card/\(card)", "4-card"), ("Test deck", "/decks", "5-decks"), ("/100", "/decks/1", "6-deck"), ("Rising", "/market", "7-market"),
+                                   ("Prices", "/card/\(card)", "4-card"), ("Test deck", "/decks", "5-decks"), ("/100", "/decks/1", "6-deck"), ("Market movers", "/market", "7-market"),
                                    ("Cards and prices", "/settings/data", "8-data"), ("Save a copy", "/settings/backup", "9-backup")] {
             try await waitFor(text, at: path, name)
         }

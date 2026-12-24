@@ -13,6 +13,11 @@ xcrun simctl launch --console-pty "$phone" dk.renner.fortmox.test --self-test | 
 launch=$!
 ( sleep 900; kill $launch 2>/dev/null ) &
 wait $launch || true
-mkdir -p build/screenshots
-cp "$(xcrun simctl get_app_container "$phone" dk.renner.fortmox.test data)"/Documents/screenshots/*.png build/screenshots/ || true
+# the screens as text in the log, one line each: "PICTURE <name> <base64 of a JPEG>"
+if [ "${GITHUB_REF:-}" != refs/heads/main ]; then
+  for picture in "$(xcrun simctl get_app_container "$phone" dk.renner.fortmox.test data)"/Documents/screenshots/*.png; do
+    sips -Z 1000 -s format jpeg -s formatOptions 60 "$picture" --out build/picture.jpg >/dev/null
+    echo "PICTURE $(basename "$picture" .png) $(base64 < build/picture.jpg | tr -d '\n')"
+  done
+fi
 grep -q "SELF-TEST END" self-test.txt && ! grep -q "^Failed" self-test.txt

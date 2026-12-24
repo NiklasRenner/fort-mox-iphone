@@ -63,12 +63,6 @@ jobs:
           -sdk iphonesimulator -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
       - name: Run in the simulator
         run: scripts/run-in-simulator.sh build/simulator/Build/Products/Release-iphonesimulator/FortMoxTest.app
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screenshots
-          path: build/screenshots
-          retention-days: 7
       - name: Build for iPhone
         run: >
           xcodebuild archive -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
