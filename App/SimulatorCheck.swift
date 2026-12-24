@@ -22,6 +22,8 @@ struct SimulatorCheck {
 
     private func run() async throws {
         print("SELF-TEST")
+        let window = shell.view.window, edges = window?.safeAreaInsets ?? .zero
+        print("\(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "?"), window \(window?.bounds.size ?? .zero), page \(shell.view.bounds.size), edges \(edges)")
         try await waitFor("Get the cards", at: "/", "0-welcome")
         print(await Task.detached { SelfTest.run() }.value)
         try await updateEverything()
