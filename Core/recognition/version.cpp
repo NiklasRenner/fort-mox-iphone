@@ -16,7 +16,8 @@ namespace {
 const cv::Rect COLLECTOR_LINE(4, 622, 116, 40);
 constexpr int LEEWAY = 8;
 const cv::Rect LIST_SYMBOL(4, 630, 26, 36);
-constexpr double CLEAR_LEAD = .03, NO_STAMP = .03, STAMP = .10, LIST = .3, NOT_LIST = .2, NO_SYMBOL = .95;
+constexpr double CLEAR_LEAD = .03, CLEAR_DIFFERENCE = .15, BEATEN = .15, LEGIBLE = .75;
+constexpr double NO_STAMP = .03, STAMP = .10, LIST = .3, NOT_LIST = .2, NO_SYMBOL = .95;
 const cv::Rect STAMP_AREA(30, 200, 428, 200);
 constexpr int STAMP_SIDE = 56, EDGE = 12;
 
@@ -52,6 +53,40 @@ std::vector<double> alike(const cv::Mat& photoStrokes, const std::vector<cv::Mat
         out.push_back(best);
     }
     return out;
+}
+
+/// The photo's piece that fits this part of a picture best.
+cv::Mat piece(const cv::Mat& photoStrokes, const cv::Mat& pictureStrokes, cv::Rect part) {
+    cv::Rect around = cv::Rect(part.x - LEEWAY, part.y - LEEWAY, part.width + 2 * LEEWAY, part.height + 2 * LEEWAY) & cv::Rect({0, 0}, photoStrokes.size());
+    cv::Mat fit;
+    cv::Point at;
+    cv::matchTemplate(photoStrokes(around), pictureStrokes(part), fit, cv::TM_CCOEFF_NORMED);
+    cv::minMaxLoc(fit, nullptr, nullptr, nullptr, &at);
+    return photoStrokes(cv::Rect(around.tl() + at, part.size()));
+}
+
+/// Like the correlation in alike(), but each spot counts as much as `weight` says.
+double weighted(const cv::Mat& a, const cv::Mat& b, const cv::Mat& weight) {
+    cv::Mat x = a - cv::mean(a.mul(weight))[0] / cv::mean(weight)[0], y = b - cv::mean(b.mul(weight))[0] / cv::mean(weight)[0], xw = x.mul(weight);
+    return xw.dot(y) / std::sqrt(xw.dot(x) * y.mul(weight).dot(y) + 1e-9);
+}
+
+/// How much better the photo fits `a` than `b`, looking only where those two pictures differ. Two versions often share
+/// all of the collector line but a few digits, which hardly count in the whole line. 0 when they don't differ.
+double leadWhereDifferent(const cv::Mat& photoStrokes, const cv::Mat& a, const cv::Mat& b, cv::Rect part) {
+    cv::Mat sa = strokes(sized(a)), sb = strokes(sized(b)), weight;
+    cv::absdiff(sa(part), sb(part), weight);
+    cv::GaussianBlur(weight, weight, {0, 0}, 2);
+    double most = 0;
+    cv::minMaxLoc(weight, nullptr, &most);
+    if (most < 1) return 0;
+    cv::threshold(weight, weight, most / 4, 0, cv::THRESH_TOZERO);
+    double fitA = -1, fitB = -1;
+    for (auto& p : {piece(photoStrokes, sa, part), piece(photoStrokes, sb, part)}) {
+        fitA = std::max(fitA, weighted(p, sa(part), weight));
+        fitB = std::max(fitB, weighted(p, sb(part), weight));
+    }
+    return fitA - fitB;
 }
 
 std::string keyLike(const std::string& key, const Card& card) { return isBack(key) && card.hasBack ? backOf(card.id) : card.id; }
@@ -95,23 +130,34 @@ bool byListSymbol(std::vector<Candidate>& versions, const std::string& twin, con
     return lead >= LIST || lead <= NOT_LIST;
 }
 
-/// Puts the version with the best collector line first; true when it is clearly the best. The runner-up may be its
-/// twin in The List, which the symbol tells apart.
-bool byCollectorLine(std::vector<Candidate>& versions, const cv::Mat& photoStrokes, CardSource& cards, bool skipTwins) {
+/// Puts the version with the best collector line first and says whether it is clearly the best. When it isn't but the
+/// line was legible, the clearly beaten versions are left out of `versions`. The runner-up may be the best one's twin in
+/// The List, which the symbol tells apart.
+bool byCollectorLine(std::vector<Candidate>& versions, const cv::Mat& photoStrokes, CardSource& cards, bool versionRule) {
     std::vector<cv::Mat> pictures;
     for (auto& v : versions) pictures.push_back(cards.picture(v.key));
     auto score = alike(photoStrokes, pictures, COLLECTOR_LINE);
     std::vector<size_t> order(versions.size());
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return score[a] > score[b]; });
-    size_t next = 1;
-    if (skipTwins) {
-        std::string twinKey = listTwin(versions[order[0]].key, cards);
-        if (!twinKey.empty() && versions[order[1]].key == twinKey) next = 2;
-    }
-    bool clear = next >= order.size() || score[order[0]] - score[order[next]] >= CLEAR_LEAD;
+    const double most = score[order[0]];
+    auto clearlyBefore = [&](size_t a, size_t b) {
+        if (score[a] - score[b] >= CLEAR_LEAD) return true;
+        return versionRule && !pictures[a].empty() && !pictures[b].empty() &&
+               leadWhereDifferent(photoStrokes, pictures[a], pictures[b], COLLECTOR_LINE) >= CLEAR_DIFFERENCE;
+    };
+    if (versionRule)
+        for (size_t i = 1; i < order.size() && most - score[order[i]] < CLEAR_LEAD; i++)
+            if (!pictures[order[0]].empty() && !pictures[order[i]].empty() &&
+                leadWhereDifferent(photoStrokes, pictures[order[i]], pictures[order[0]], COLLECTOR_LINE) >= CLEAR_DIFFERENCE)
+                std::rotate(order.begin(), order.begin() + i, order.begin() + i + 1);
+    std::string twin = versionRule ? listTwin(versions[order[0]].key, cards) : std::string();
+    bool clear = true;
+    for (size_t i = 1; i < order.size(); i++)
+        if (versions[order[i]].key != twin && !clearlyBefore(order[0], order[i])) clear = false;
     std::vector<Candidate> sorted;
-    for (size_t i : order) sorted.push_back(versions[i]);
+    for (size_t i : order)
+        if (clear || !versionRule || most < LEGIBLE || most - score[i] < BEATEN) sorted.push_back(versions[i]);
     versions = std::move(sorted);
     return clear;
 }

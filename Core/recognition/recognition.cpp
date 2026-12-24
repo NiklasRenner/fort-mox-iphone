@@ -158,7 +158,15 @@ void Recognizer::hide(std::function<bool(const std::string&)> hides) {
     for (size_t i = 0; i < impl->index.size(); i++) impl->hidden[i] = impl->isHidden(impl->index.key(i));
 }
 
-Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide) {
+void Recognizer::prepare(const cv::Mat& photo, const std::vector<cv::Point2f>& corners) {
+    if (corners.size() != 4) return;
+    std::vector<std::string> likely;
+    for (auto& hit : impl->index.nearest(fingerprint(flatten(photo, {320, 448}, corners)), PER_CROP, impl->hidden))
+        if (auto& key = impl->index.key(hit.row); impl->card(key)) likely.push_back(key);
+    impl->cards.soon(likely);
+}
+
+Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide, const Outline* known) {
     auto& my = *impl;
     auto& set = my.set;
     Result r;
@@ -173,7 +181,9 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide) {
 
     // 1. where is the card?
     timed("corners", [&] {
-        auto found = findCard(photo);
+        auto found = known ? *known : findCard(photo);
+        if (known)
+            for (auto& c : found.corners) c *= (float)photo.cols / fullPhoto.cols;
         r.cornerScore = found.score;
         r.outline = found.corners;
     });

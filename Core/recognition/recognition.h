@@ -112,9 +112,12 @@ class Recognizer {
 public:
     Recognizer(const Models& models, CardSource& cards, Settings settings, int threads = 1);
     ~Recognizer();
-    Result recognize(const cv::Mat& photoBgr, const Guide& guide);
+    /// `known` is what findCard() said about this same photo, when it was already asked.
+    Result recognize(const cv::Mat& photoBgr, const Guide& guide, const Outline* known = nullptr);
     /// Only looks where the card is: quick enough to run on a camera picture all the time.
     Outline findCard(const cv::Mat& photoBgr);
+    /// Tells the card source which pictures a scan of this card will probably need, so that it can start on them.
+    void prepare(const cv::Mat& photoBgr, const std::vector<cv::Point2f>& corners);
     size_t knownPictures() const;
     /// The fingerprint of a Scryfall picture, for printings newer than the shipped index.
     std::vector<float> fingerprint(const cv::Mat& pictureBgr);

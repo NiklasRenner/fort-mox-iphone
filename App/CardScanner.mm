@@ -148,6 +148,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
     std::unique_ptr<CardList> cards;
     std::unique_ptr<fortmox::Recognizer> recognizer;
     std::unique_ptr<CardWatcher> watcher;
+    fortmox::Outline outline;  // of the picture last looked at
 }
 
 + (CGRect)guide { return CGRectMake(GUIDE.x, GUIDE.y, GUIDE.w, GUIDE.h); }
@@ -197,11 +198,18 @@ cv::Mat photo(CVPixelBufferRef buffer) {
 - (Seen)look:(CVPixelBufferRef)picture {
     try {
         cv::Mat now = photo(picture);
-        return (Seen)watcher->look(now, recognizer->findCard(now).corners);
+        return [self lookAt:now];
     } catch (const std::exception &e) {
         NSLog(@"look: %s", e.what());
         return SeenNothing;
     }
+}
+
+- (Seen)lookAt:(const cv::Mat &)picture {
+    outline = recognizer->findCard(picture);
+    auto seen = watcher->look(picture, outline.corners);
+    if (seen == CardWatcher::See::Moving) recognizer->prepare(picture, outline.corners);
+    return (Seen)seen;
 }
 
 - (void)scanAgain { watcher->again(); }
@@ -212,7 +220,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
     try {
         NSInteger before = pictures.downloaded;
         CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
-        auto found = recognizer->recognize(picture, GUIDE);
+        auto found = recognizer->recognize(picture, GUIDE, &outline);
         NSMutableDictionary *times = [NSMutableDictionary dictionaryWithObject:@((CFAbsoluteTimeGetCurrent() - start) * 1000) forKey:@"total"];
         for (auto &[step, ms] : found.millis) times[text(step)] = @(ms);
 
@@ -259,10 +267,10 @@ cv::Mat photo(CVPixelBufferRef buffer) {
         warped.copyTo(table, mask);
         cv::GaussianBlur(table, table, {0, 0}, 1.2);
         for (int i = 0; i < 2; i++) watcher->look(table, {});  // an empty table first
-        if (watcher->look(table, recognizer->findCard(table).corners) != CardWatcher::See::Moving) throw std::runtime_error("first look: expected a moving card");
-        if (watcher->look(table, recognizer->findCard(table).corners) != CardWatcher::See::Scan) throw std::runtime_error("second look: expected a scan");
+        if ([self lookAt:table] != SeenMoving) throw std::runtime_error("first look: expected a moving card");
+        if ([self lookAt:table] != SeenScan) throw std::runtime_error("second look: expected a scan");
         auto *result = [self scanPhoto:table error:error];
-        if (watcher->look(table, recognizer->findCard(table).corners) != CardWatcher::See::SameCard) throw std::runtime_error("third look: expected the same card");
+        if ([self lookAt:table] != SeenSameCard) throw std::runtime_error("third look: expected the same card");
         return result;
     } catch (const std::exception &e) {
         if (error) *error = failure(e);
