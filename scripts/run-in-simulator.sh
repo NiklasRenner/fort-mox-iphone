@@ -5,7 +5,7 @@ app=$1
 phone=$(xcrun simctl list devices available -j | python3 -c "
 import json, sys
 phones = [d for r, ds in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in ds if 'iPhone' in d['name']]
-print(([d for d in phones if d['name'] == 'iPhone 17 Pro'] or phones)[-1]['udid'])")
+print(([d for d in phones if d['name'] == 'iPhone 18 Pro'] or phones)[-1]['udid'])")
 xcrun simctl boot "$phone"
 xcrun simctl bootstatus "$phone" -b >/dev/null
 xcrun simctl install "$phone" "$app"
