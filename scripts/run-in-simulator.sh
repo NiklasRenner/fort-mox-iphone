@@ -4,15 +4,17 @@ set -euo pipefail
 app=$1
 phone=$(xcrun simctl list devices available -j | python3 -c "
 import json, sys
-phones = [d['udid'] for r, ds in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in ds if 'iPhone' in d['name']]
-print(phones[-1])")
+phones = [d for r, ds in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in ds if 'iPhone' in d['name']]
+print(([d for d in phones if d['name'] == 'iPhone 17 Pro'] or phones)[-1]['udid'])")
 xcrun simctl boot "$phone"
 xcrun simctl bootstatus "$phone" -b >/dev/null
 xcrun simctl install "$phone" "$app"
 xcrun simctl launch --console-pty "$phone" dk.renner.fortmox.test --self-test | tee self-test.txt &
 launch=$!
-( sleep 900; kill $launch 2>/dev/null ) &
+( sleep 600; kill $launch 2>/dev/null ) >/dev/null 2>&1 &
+guard=$!
 wait $launch || true
+pkill -P $guard || true
 # the screens as text in the log, one line each: "PICTURE <name> <base64 of a JPEG>"
 if [ "${GITHUB_REF:-}" != refs/heads/main ]; then
   for picture in "$(xcrun simctl get_app_container "$phone" dk.renner.fortmox.test data)"/Documents/screenshots/*.png; do

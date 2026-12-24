@@ -2,15 +2,21 @@
 
 #include <stdexcept>
 
-static void fail(sqlite3* db) { throw std::runtime_error(std::string("database: ") + sqlite3_errmsg(db)); }
+/// Says what SQLite has to say about it, and during what.
+[[noreturn]] static void fail(sqlite3* db, int result, const std::string& sql) {
+    throw std::runtime_error("database: " + std::string(sqlite3_errmsg(db)) + " (" + std::to_string(result) + " " + sqlite3_errstr(result) + ") in " + sql.substr(0, 80));
+}
 
 bool Statement::step() {
     int result = sqlite3_step(s);
     if (result == SQLITE_ROW) return true;
     if (result == SQLITE_DONE) return false;
-    std::string why = sqlite3_errmsg(sqlite3_db_handle(s));
-    reset();
-    throw std::runtime_error("database: " + why);
+    try {
+        fail(sqlite3_db_handle(s), result, sqlite3_sql(s));
+    } catch (...) {
+        reset();
+        throw;
+    }
 }
 
 void Statement::reset() {
@@ -28,7 +34,7 @@ Database::Database(const std::string& file, bool readOnly) {
     int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
     int result = sqlite3_open_v2(file.c_str(), &opened, flags, nullptr);
     db.reset(opened);
-    if (result != SQLITE_OK) fail(opened);
+    if (result != SQLITE_OK) fail(opened, result, "opening " + file);
     sqlite3_busy_timeout(opened, 30'000);
     run("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000;");
     if (readOnly) run("PRAGMA query_only = ON;");
@@ -42,20 +48,17 @@ void Database::attach(const std::string& file, const std::string& name) {
 }
 
 void Database::run(const std::string& script) {
-    char* error = nullptr;
-    if (sqlite3_exec(db.get(), script.c_str(), nullptr, nullptr, &error) == SQLITE_OK) return;
-    std::string why = error ? error : "unknown fault";
-    sqlite3_free(error);
-    throw std::runtime_error("database: " + why);
+    int result = sqlite3_exec(db.get(), script.c_str(), nullptr, nullptr, nullptr);
+    if (result != SQLITE_OK) fail(db.get(), result, script);
 }
 
 Statement Database::prepare(const std::string& sql) {
     auto& statement = kept[sql];
     if (!statement) {
         sqlite3_stmt* made = nullptr;
-        if (sqlite3_prepare_v3(db.get(), sql.c_str(), -1, SQLITE_PREPARE_PERSISTENT, &made, nullptr) != SQLITE_OK) {
+        if (int result = sqlite3_prepare_v3(db.get(), sql.c_str(), -1, SQLITE_PREPARE_PERSISTENT, &made, nullptr); result != SQLITE_OK) {
             kept.erase(sql);
-            fail(db.get());
+            fail(db.get(), result, sql);
         }
         statement.reset(made);
     }
