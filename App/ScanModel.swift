@@ -50,7 +50,9 @@ final class ScanModel {
                 camera.onPicture = { [camera] in worker.use($0, lens: camera.lens) }
                 self.worker = worker
             }
+            #if !targetEnvironment(simulator)  // which has no camera
             try await camera.start(zoom: zoom)
+            #endif
             stage = .ready
         } catch {
             stage = .failed(error.localizedDescription)

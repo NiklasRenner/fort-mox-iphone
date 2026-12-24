@@ -146,6 +146,7 @@ struct SimulatorCheck {
             try check(r.verdict == .sure && found.contains("\(set) \(number)") && (r.askVersion || found.first == "\(set) \(number)"), "wrong answer for \(set) \(number)")
             shell.scanner.add(.init(id: UUID(), result: r))
         }
+        try await scannerScreen(scanner)
         try await waitFor("6 cards waiting", at: "/scan", "10-scan")
         try await waitFor("6 scans picked", at: "/scan/add", "11-scan-add")
         let start = Date.now, r = try scanner.value.scanDrawnPhoto(of: "ltr", number: "322")
@@ -158,6 +159,30 @@ struct SimulatorCheck {
         try check(shell.scanner.trouble == nil, shell.scanner.trouble ?? "")
         try check(try number("SELECT COUNT(*) FROM scan") == 106, "not every scan was saved exactly once")
         try check(try number("SELECT COUNT(*) FROM scan_session") == 1, "the scans are in more than one session")
+    }
+
+    /// Opens the scanner as the Scan page does, changes the finish of the last card, and closes it again.
+    private func scannerScreen(_ scanner: SendableScanner) async throws {
+        await javaScript("window.webkit.messageHandlers.shell.postMessage(['scan']).then(() => { window.closed = 'closed' }); ''")
+        let start = Date.now
+        while shell.scanner.stage != .ready {
+            try check(Date.now.timeIntervalSince(start) < 20, "the scanner doesn't open: \(shell.scanner.stage)")
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let id = UUID()
+        shell.scanner.add(.init(id: id, result: try scanner.value.scanDrawnPhoto(of: "mh3", number: "226")))
+        shell.scanner.setFinish("foil")
+        try await Task.sleep(for: .seconds(2))
+        if let window = shell.view.window {
+            let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try picture.pngData()?.write(to: URL.documentsDirectory.appending(path: "screenshots/12-scanner.png"))
+        }
+        try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(id.uuidString)' AND finish = 'foil'") == 1, "the finish wasn't saved")
+        shell.scanner.remove()
+        try shell.vault.change([("DELETE FROM scan WHERE uuid = :id AND state = 'skipped'", ["id": id.uuidString])])
+        shell.showsScanner = false
+        try await Task.sleep(for: .seconds(2))
+        try check(await javaScript("window.closed") == "closed", "the page wasn't told that the scanner closed")
     }
 
     // MARK: backup
