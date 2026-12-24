@@ -71,7 +71,7 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
             backupToSave = file
             let saved = await withCheckedContinuation { fileChosen = $0 }
             try? FileManager.default.removeItem(at: file.url)
-            return try json(["copies": saved == nil ? nil : file.contents.cards])
+            return try json(["copies": saved == nil ? nil : file.copies])
         case "openBackup":
             showsBackupPicker = true
             guard let chosen = await withCheckedContinuation({ fileChosen = $0 }) else { return #"{"copies":null}"# }

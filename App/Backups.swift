@@ -1,5 +1,4 @@
-import SwiftUI
-import UniformTypeIdentifiers
+import Foundation
 
 /// Copies of everything of yours, as one file each.
 @MainActor
@@ -7,7 +6,7 @@ final class Backups {
     struct Contents: Encodable, Sendable {
         var copies: Int?, decks: Int?, orders: Int?, savedAt: String?
     }
-    static let type = "fortmox", daysKept = 7
+    nonisolated static let type = "fortmox", daysKept = 7
 
     private let vault: Vault
     private var chosen: URL?
@@ -17,7 +16,7 @@ final class Backups {
     /// One copy a day in the Files app, the last week's.
     func daily() {
         let vault = vault
-        Task.detached(priority: .utility) {
+        _ = Task.detached(priority: .utility) {
             let file = Files.backups.appending(path: "Fort Mox \(Self.day).\(Self.type)")
             guard !Files.exists(file), try vault.rows("SELECT 1 FROM copy UNION ALL SELECT 1 FROM deck LIMIT 1").count > 0 else { return }
             try Files.make(Files.backups)
@@ -35,7 +34,7 @@ final class Backups {
         return try await Task.detached {
             let file = FileManager.default.temporaryDirectory.appending(path: "Fort Mox \(Self.day).\(Self.type)")
             try Self.write(vault, to: file)
-            return BackupFile(url: file, contents: try Self.look(file))
+            return BackupFile(url: file, copies: try Self.look(file).cards)
         }.value
     }
 
@@ -88,15 +87,6 @@ final class Backups {
     }
 }
 
-struct BackupFile: FileDocument, @unchecked Sendable {
-    static let readableContentTypes = [UTType.data]
-    let url: URL
-    var contents: (cards: Int, decks: Int, orders: Int) = (0, 0, 0)
-
-    init(url: URL, contents: (cards: Int, decks: Int, orders: Int)) {
-        self.url = url
-        self.contents = contents
-    }
-    init(configuration: ReadConfiguration) throws { throw Problem("not used") }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { try FileWrapper(url: url) }
+struct BackupFile: Sendable {
+    let url: URL, copies: Int
 }

@@ -15,8 +15,8 @@ final class Updates {
     private let vault: Vault
     private var linksAsked = false
     private var lastTry = Date.distantPast
-    private static let cardmarket = "https://downloads.s3.cardmarket.com/productCatalog/"
-    private static let cardsStayFresh: TimeInterval = 7 * 24 * 3600, tryAgainAfter: TimeInterval = 3 * 3600
+    private nonisolated static let cardmarket = "https://downloads.s3.cardmarket.com/productCatalog/"
+    private nonisolated static let cardsStayFresh: TimeInterval = 7 * 24 * 3600, tryAgainAfter: TimeInterval = 3 * 3600
 
     init(vault: Vault) { self.vault = vault }
 
@@ -143,7 +143,7 @@ final class Updates {
         return file.path
     }
 
-    static func request(_ address: String) -> URLRequest {
+    nonisolated static func request(_ address: String) -> URLRequest {
         var request = URLRequest(url: URL(string: address)!)
         request.setValue("FortMox/0.2", forHTTPHeaderField: "User-Agent")
         request.setValue("*/*", forHTTPHeaderField: "Accept")

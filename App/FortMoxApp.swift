@@ -30,13 +30,12 @@ struct MainView: View {
             .ignoresSafeArea()
             .preferredColorScheme(.dark)
             .fullScreenCover(isPresented: $shell.showsScanner, onDismiss: shell.scannerDidClose) { ScanView(model: shell.scanner) }
-            .fileExporter(isPresented: Binding { shell.backupToSave != nil } set: { if !$0 { shell.backupToSave = nil } }, document: shell.backupToSave,
-                          contentType: .data, defaultFilename: shell.backupToSave?.url.lastPathComponent) { result in
+            .fileMover(isPresented: Binding { shell.backupToSave != nil } set: { if !$0 { shell.backupToSave = nil } }, file: shell.backupToSave?.url) { result in
                 shell.fileWindowClosed(try? result.get())
             } onCancellation: { shell.fileWindowClosed(nil) }
             .background {
-                Color.clear.fileImporter(isPresented: $shell.showsBackupPicker, allowedContentTypes: [.item]) { result in
-                    shell.fileWindowClosed(try? result.get())
+                Color.clear.fileImporter(isPresented: $shell.showsBackupPicker, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+                    shell.fileWindowClosed(try? result.get().first)
                 } onCancellation: { shell.fileWindowClosed(nil) }
             }
             .onChange(of: phase, initial: true) { if phase == .active { shell.opened() } }
