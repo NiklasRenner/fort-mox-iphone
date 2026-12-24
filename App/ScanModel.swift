@@ -2,107 +2,176 @@ import AVFoundation
 import CoreImage
 import SwiftUI
 
-/// Runs the scanner on the camera's pictures and keeps the results.
+/// Runs the scanner on the camera's pictures and saves every card it sees, to be added to your collection later.
 @MainActor @Observable
 final class ScanModel {
-    enum Stage: Equatable { case needsCards, downloading(Double), preparing, ready, failed(String) }
+    enum Stage: Equatable { case preparing, ready, failed(String) }
 
-    private(set) var stage = Stage.needsCards
-    private(set) var setUpReport = ""
+    /// The card scanned last, with what you may still change about it.
+    struct Last {
+        let scan: ScanRecord
+        var finishes: [String]
+        var finish: String
+        var removed = false
+    }
+
+    private(set) var stage = Stage.preparing
     private(set) var hint = ""
-    private(set) var records: [ScanRecord] = []
+    private(set) var last: Last?
+    private(set) var session = ""
+    private(set) var count = 0
+    /// A scan or change that couldn't be saved.
+    private(set) var trouble: String?
     var zoom = 2.0 { didSet { camera.setZoom(zoom) } }
     var light = false { didSet { camera.setLight(light) } }
 
     let camera = Camera()
+    private let vault: Vault
     private var worker: ScanWorker?
+    private var records: [ScanRecord] = []
 
-    init() { records = ScanLog.load() }
+    init(vault: Vault) { self.vault = vault }
 
-    func prepare() async {
-        guard worker == nil, stage != .preparing else { return }
-        guard CardListStore.exists else { return stage = .needsCards }
-        stage = .preparing
+    /// There is a new card list: the next time the scanner opens, it reads that.
+    func forget() { worker = nil }
+
+    func open() async {
+        last = nil
+        trouble = nil
+        records = ScanLog.tidy(ScanLog.load(), waiting: Set(((try? vault.rows("SELECT uuid FROM scan WHERE state = 'pending'")) ?? []).compactMap { $0["uuid"] as? String }))
+        countCards()
         do {
-            let start = Date.now
-            let scanner = try await Task.detached(priority: .userInitiated) { try SendableScanner.make() }.value
-            setUpReport += "Ready in \(Date.now.timeIntervalSince(start).formatted(.number.precision(.fractionLength(1)))) s: \(scanner.value.printings) printings, \(scanner.value.fingerprints) fingerprints\n"
-            let worker = ScanWorker(scanner: scanner.value)
-            worker.onSeen = { [weak self] seen in Task { @MainActor in self?.show(seen) } }
-            worker.onScan = { [weak self] scan in Task { @MainActor in self?.add(scan) } }
-            camera.onPicture = { [camera] in worker.use($0, lens: camera.lens) }
-            self.worker = worker
+            if worker == nil {
+                stage = .preparing
+                guard Files.exists(Files.cardList) else { throw Problem("The scanner needs the cards first. Get them under Settings, Import.") }
+                let worker = ScanWorker(scanner: try await Task.detached(priority: .userInitiated) { try SendableScanner.make() }.value.value)
+                worker.onSeen = { [weak self] seen in Task { @MainActor in self?.show(seen) } }
+                worker.onScan = { [weak self] scan in Task { @MainActor in self?.add(scan) } }
+                camera.onPicture = { [camera] in worker.use($0, lens: camera.lens) }
+                self.worker = worker
+            }
+            try await camera.start(zoom: zoom)
             stage = .ready
         } catch {
             stage = .failed(error.localizedDescription)
         }
     }
 
-    func downloadCards() async {
-        stage = .downloading(0)
-        do {
-            let r = try await CardListStore.update { part in Task { @MainActor in
-                if case .downloading = self.stage { self.stage = .downloading(part) }
-            } }
-            setUpReport = "Card list: \(r.printings) printings, \(Int(r.megabytes)) MB in \(r.downloadSeconds.formatted(.number.precision(.fractionLength(1)))) s, read in \(r.readSeconds.formatted(.number.precision(.fractionLength(1)))) s\n"
-            worker = nil
-            stage = .needsCards
-            await prepare()
-        } catch {
-            stage = .failed(error.localizedDescription)
-        }
-    }
-
-    func startCamera() async {
-        do { try await camera.start(zoom: zoom) } catch { stage = .failed(error.localizedDescription) }
-    }
-
-    func stopCamera() {
+    func close() {
         light = false
         camera.stop()
     }
 
     func scanAgain() { worker?.scanAgain() }
 
-    func mark(_ id: UUID, _ mark: ScanRecord.Mark) { change(id) { $0.mark = $0.mark == mark ? .none : mark } }
-    func pick(_ id: UUID, _ version: ScanRecord.Version) { change(id) { $0.picked = version } }
+    // MARK: the card scanned last
 
-    func deleteAll() {
-        records = []
-        ScanLog.deleteAll()
+    func pick(_ version: ScanRecord.Version) {
+        guard let id = last?.scan.id, let printing = version.printing else { return }
+        save([("UPDATE scan SET printing_id = :printing, finish = NULL, version_options = NULL WHERE uuid = :uuid AND state = 'pending'",
+               ["printing": printing, "uuid": id.uuidString])])
+        guard let i = records.firstIndex(where: { $0.id == id }) else { return }
+        records[i].picked = version
+        last = known(records[i])
+        saveLog()
     }
 
-    var report: String { setUpReport + ScanLog.report(records, about: Self.phone) }
+    func setFinish(_ finish: String) {
+        guard let id = last?.scan.id else { return }
+        save([("UPDATE scan SET finish = :finish WHERE uuid = :uuid AND state = 'pending'", ["finish": finish, "uuid": id.uuidString])])
+        last?.finish = finish
+    }
+
+    func remove() {
+        guard let id = last?.scan.id else { return }
+        save([("UPDATE scan SET state = 'skipped' WHERE uuid = :uuid AND state = 'pending'", ["uuid": id.uuidString])])
+        last?.removed = true
+        countCards()
+    }
+
+    // MARK: saving
+
+    /// The scan is in the database before the screen shows it. `id` keeps one that is sent twice from counting twice.
+    func add(_ scan: ScanWorker.Scan) {
+        let r = scan.result
+        let record = ScanRecord(
+            id: scan.id, date: .now, verdict: r.verdict == .sure ? "sure" : r.verdict == .maybe ? "check" : "none",
+            versions: r.versions.map { .init(key: $0.key, name: $0.name, set: $0.set, number: $0.number, address: $0.address, printing: $0.printing) },
+            askVersion: r.askVersion, nameDisagrees: r.nameDisagrees, namesRead: r.namesRead,
+            milliseconds: r.milliseconds.mapValues(\.doubleValue), picturesChecked: r.picturesChecked, picturesDownloaded: r.picturesDownloaded,
+            zoom: zoom, lens: scan.lens, heat: scan.heat, megabytes: scan.megabytes)
+        var options: [String] = []
+        for case let id? in record.versions.map(\.printing) where record.askVersion && !options.contains(id) { options.append(id) }
+        let now = Date.now.ISO8601Format()
+        save(id: "scan \(record.id.uuidString)", [
+            ("INSERT INTO scan_session (name, started_at) SELECT :name, :now WHERE NOT EXISTS (SELECT 1 FROM scan_session WHERE ended_at IS NULL)",
+             ["name": "Scan session \(Date.now.formatted(.dateTime.day().month().hour().minute()))", "now": now]),
+            ("""
+             INSERT INTO scan (uuid, session_id, taken_at, printing_id, version_options)
+             VALUES (:uuid, (SELECT MAX(id) FROM scan_session WHERE ended_at IS NULL), :now, :printing, :options)
+             """,
+             ["uuid": record.id.uuidString, "now": now, "printing": record.versions.first?.printing ?? NSNull(),
+              "options": options.count > 1 ? options.joined(separator: ",") : NSNull()]),
+        ])
+        records.append(record)
+        saveLog()
+        last = known(record)
+        countCards()
+        let clear = record.verdict == "sure" && !record.askVersion
+        UINotificationFeedbackGenerator().notificationOccurred(clear ? .success : record.verdict == "none" ? .error : .warning)
+        AudioServicesPlaySystemSound(clear ? 1057 : 1053)
+    }
+
+    private func save(id: String = UUID().uuidString, _ steps: [(sql: String, params: [String: Any])]) {
+        do {
+            try vault.change(id: id, steps)
+            trouble = nil
+        } catch {
+            trouble = "Not saved: \(error.localizedDescription)"
+        }
+    }
+
+    private func known(_ scan: ScanRecord) -> Last {
+        let row = scan.answer?.printing.flatMap { try? vault.rows("SELECT finishes FROM scryfall_card WHERE id = :id", ["id": $0]).first }
+        let comesIn = (row?["finishes"] as? String ?? "").split(separator: ",").map(String.init)
+        let finishes = ["nonfoil", "foil", "etched"].filter(comesIn.contains)
+        return Last(scan: scan, finishes: finishes, finish: finishes.first ?? "nonfoil")
+    }
+
+    private func countCards() {
+        let row = try? vault.rows("""
+            SELECT s.name, COUNT(c.id) AS cards FROM scan_session s LEFT JOIN scan c ON c.session_id = s.id AND c.state <> 'skipped'
+            WHERE s.ended_at IS NULL GROUP BY s.id ORDER BY s.id DESC LIMIT 1
+            """).first
+        session = row?["name"] as? String ?? ""
+        count = row?["cards"] as? Int ?? 0
+    }
+
+    private func saveLog() { try? ScanLog.save(records) }
+
+    // MARK: report
+
+    /// How the scans went. A card you changed later, here or on Add scanned cards, counts as one the scanner had wrong.
+    var report: String {
+        var now: [String: (printing: String, name: String)] = [:]
+        for row in (try? vault.rows("SELECT s.uuid, s.printing_id, c.name FROM scan s JOIN scryfall_card c ON c.id = s.printing_id")) ?? [] {
+            if let uuid = row["uuid"] as? String, let printing = row["printing_id"] as? String, let name = row["name"] as? String { now[uuid] = (printing, name) }
+        }
+        let checked = records.map { scan in
+            var scan = scan
+            if scan.mark == .none, let real = now[scan.id.uuidString], let said = scan.answer, let printing = said.printing, printing != real.printing {
+                scan.mark = said.name == real.name ? .wrongVersion : .wrongCard
+            }
+            return scan
+        }
+        return ScanLog.report(checked, about: Self.phone)
+    }
 
     private static var phone: String {
         var info = utsname()
         uname(&info)
         let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         return "\(model), iOS \(UIDevice.current.systemVersion), build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")"
-    }
-
-    private func change(_ id: UUID, _ work: (inout ScanRecord) -> Void) {
-        guard let i = records.firstIndex(where: { $0.id == id }) else { return }
-        work(&records[i])
-        save()
-    }
-
-    private func add(_ scan: ScanWorker.Scan) {
-        let r = scan.result
-        records.append(ScanRecord(
-            id: scan.id, date: .now, verdict: r.verdict == .sure ? "sure" : r.verdict == .maybe ? "check" : "none",
-            versions: r.versions.map { .init(key: $0.key, name: $0.name, set: $0.set, number: $0.number, address: $0.address) },
-            askVersion: r.askVersion, nameDisagrees: r.nameDisagrees, namesRead: r.namesRead,
-            milliseconds: r.milliseconds.mapValues(\.doubleValue), picturesChecked: r.picturesChecked, picturesDownloaded: r.picturesDownloaded,
-            zoom: zoom, lens: scan.lens, heat: scan.heat, megabytes: scan.megabytes))
-        save()
-        let clear = r.verdict == .sure && !r.askVersion
-        UINotificationFeedbackGenerator().notificationOccurred(clear ? .success : r.verdict == .none ? .error : .warning)
-        AudioServicesPlaySystemSound(clear ? 1057 : 1053)
-    }
-
-    private func save() {
-        do { try ScanLog.save(records) } catch { stage = .failed("The scans can't be saved: \(error.localizedDescription)") }
     }
 
     private func show(_ seen: Seen) {
@@ -124,7 +193,7 @@ struct SendableScanner: @unchecked Sendable {
     static func make() throws -> SendableScanner {
         let models = Bundle.main.resourceURL!.appending(path: "Models").path
         let pictures = URL.cachesDirectory.appending(path: "pictures").path
-        return SendableScanner(value: try CardScanner(models: models, cardList: CardListStore.list.path, pictures: pictures))
+        return SendableScanner(value: try CardScanner(models: models, cardList: Files.cardList.path, pictures: pictures))
     }
 }
 
@@ -133,8 +202,8 @@ final class ScanWorker: @unchecked Sendable {
     struct Scan: @unchecked Sendable {
         let id: UUID
         let result: ScanResult
-        let lens, heat: String
-        let megabytes: Int
+        var lens = "", heat = ""
+        var megabytes = 0
     }
     var onSeen: ((Seen) -> Void)?
     var onScan: ((Scan) -> Void)?
@@ -174,7 +243,7 @@ final class ScanWorker: @unchecked Sendable {
         onScan?(Scan(id: id, result: result, lens: lens, heat: Self.heat, megabytes: Self.megabytes))
     }
 
-    private static var heat: String {
+    fileprivate static var heat: String {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: "normal"
         case .fair: "warm"
@@ -184,7 +253,7 @@ final class ScanWorker: @unchecked Sendable {
         }
     }
 
-    private static var megabytes: Int {
+    fileprivate static var megabytes: Int {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {

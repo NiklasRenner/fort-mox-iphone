@@ -127,7 +127,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
 @end
 
 @interface CardVersion ()
-@property(readwrite) NSString *key, *name, *set, *number, *address;
+@property(readwrite) NSString *key, *printing, *name, *set, *number, *address;
 @end
 @implementation CardVersion
 @end
@@ -152,15 +152,6 @@ cv::Mat photo(CVPixelBufferRef buffer) {
 }
 
 + (CGRect)guide { return CGRectMake(GUIDE.x, GUIDE.y, GUIDE.w, GUIDE.h); }
-
-+ (NSNumber *)writeCardListFrom:(NSString *)scryfallFile to:(NSString *)listFile error:(NSError **)error {
-    try {
-        return @(writeCardList(scryfallFile.UTF8String, listFile.UTF8String));
-    } catch (const std::exception &e) {
-        if (error) *error = failure(e);
-        return nil;
-    }
-}
 
 - (instancetype)initWithModels:(NSString *)models cardList:(NSString *)list pictures:(NSString *)folder error:(NSError **)error {
     if (!(self = [super init])) return nil;
@@ -232,6 +223,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
             if (!card) continue;
             CardVersion *version = [CardVersion new];
             version.key = text(v.key);
+            version.printing = text(card->id);
             version.name = text(card->name);
             version.set = text(card->set);
             version.number = text(card->number);

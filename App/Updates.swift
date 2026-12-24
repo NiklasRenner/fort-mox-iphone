@@ -1,0 +1,171 @@
+import UIKit
+
+/// Fetches cards from Scryfall and prices from Cardmarket, and has the catalogue read them.
+@MainActor
+final class Updates {
+    enum What: String { case needed, everything, links }
+    struct State: Encodable {
+        var step: String?, part: Double?, error: String?
+    }
+
+    private(set) var state = State()
+    /// The scanner's card list has changed.
+    var onNewCards: (() -> Void)?
+
+    private let vault: Vault
+    private var linksAsked = false
+    private var lastTry = Date.distantPast
+    private static let cardmarket = "https://downloads.s3.cardmarket.com/productCatalog/"
+    private static let cardsStayFresh: TimeInterval = 7 * 24 * 3600, tryAgainAfter: TimeInterval = 3 * 3600
+
+    init(vault: Vault) { self.vault = vault }
+
+    /// Nothing is fetched by itself before the first start has been completed, or twice within a few hours.
+    func daily() {
+        guard Date.now.timeIntervalSince(lastTry) > Self.tryAgainAfter, let known = try? Known(vault), known.listings > 0, known.pricesOld || known.cardsOld else { return }
+        start(.needed)
+    }
+
+    func start(_ what: What) {
+        guard state.step == nil else {
+            linksAsked = linksAsked || what == .links
+            return
+        }
+        state = State(step: what == .links ? "Matching cards and prices" : "Looking for new cards and prices")
+        Task {
+            // so that it can finish when you leave the app for a moment
+            let time = UIApplication.shared.beginBackgroundTask()
+            defer { UIApplication.shared.endBackgroundTask(time) }
+            var error: String?
+            do { error = try await run(what) } catch let failure { error = failure.localizedDescription }
+            state = State(error: error)
+            if linksAsked {
+                linksAsked = false
+                start(.links)
+            }
+        }
+    }
+
+    /// Returns what went wrong when it could go on without it.
+    private func run(_ what: What) async throws -> String? {
+        let files = CardFiles()
+        var missed: String?
+        if what != .links {
+            lastTry = .now
+            try Files.make(Files.downloads)
+            let known = try Known(vault), first = known.listings == 0
+            func attempt(_ work: () async throws -> Void) async throws {
+                do { try await work() } catch {
+                    if first { throw error }
+                    missed = error.localizedDescription
+                }
+            }
+            if first || what == .everything || known.cardsOld {
+                try await attempt {
+                    let lists = try await scryfallFiles()
+                    if let cards = lists["default_cards"], cards.updated_at != known.cardsMade {
+                        files.cards = try await download(cards.jsonl_download_uri, as: "cards", "Getting every card from Scryfall", size: cards.compressed_size)
+                        files.cardsMade = cards.updated_at
+                    }
+                    if let tags = lists["oracle_tags"], tags.updated_at != known.tagsMade {
+                        files.tags = try await download(tags.jsonl_download_uri, as: "tags", "Getting what cards do from Scryfall", size: tags.compressed_size)
+                        files.tagsMade = tags.updated_at
+                    }
+                }
+                try await attempt {
+                    files.products = try await download(Self.cardmarket + "productList/products_singles_1.json", as: "products", "Getting Cardmarket's list of cards")
+                }
+            }
+            if first || what == .everything || known.pricesOld {
+                try await attempt { files.prices = try await download(Self.cardmarket + "priceGuide/price_guide_1.json", as: "prices", "Getting today's prices") }
+            }
+        }
+        defer { for file in [files.cards, files.tags, files.products, files.prices].compactMap({ $0 }) { try? FileManager.default.removeItem(atPath: file) } }
+        let vault = vault
+        try await Task.detached(priority: .userInitiated) {
+            try vault.update(files) { step in Task { @MainActor in self.state.step = step } }
+            if files.cards != nil || !Files.exists(Files.cardList) {
+                let fresh = Files.data.appending(path: "cards.new")
+                try vault.writeCardList(fresh.path)
+                _ = try FileManager.default.replaceItemAt(Files.cardList, withItemAt: fresh)
+                await self.onNewCards?()
+            }
+        }.value
+        return missed
+    }
+
+    /// What the phone has now.
+    private struct Known {
+        var listings = 0, latestPrices: String?, cardsMade: String?, tagsMade: String?
+
+        init(_ vault: Vault) throws {
+            let row = try vault.rows("""
+                SELECT (SELECT COUNT(*) FROM cm_product) AS listings, (SELECT MAX(guide_date) FROM price_snapshot) AS prices,
+                       (SELECT value FROM app_state WHERE key = 'cards.made') AS cards, (SELECT value FROM app_state WHERE key = 'tags.made') AS tags
+                """).first ?? [:]
+            listings = row["listings"] as? Int ?? 0
+            latestPrices = row["prices"] as? String
+            cardsMade = row["cards"] as? String
+            tagsMade = row["tags"] as? String
+        }
+
+        var pricesOld: Bool { (latestPrices ?? "") < Date.now.formatted(.iso8601.year().month().day()) }
+        var cardsOld: Bool {
+            guard let made = cardsMade.flatMap({ try? Date(String($0.prefix(10)), strategy: .iso8601.year().month().day()) }) else { return true }
+            return Date.now.timeIntervalSince(made) > Updates.cardsStayFresh
+        }
+    }
+
+    private struct ScryfallFile: Decodable {
+        let type, updated_at, jsonl_download_uri: String
+        let compressed_size: Double
+    }
+
+    private func scryfallFiles() async throws -> [String: ScryfallFile] {
+        struct List: Decodable { let data: [ScryfallFile] }
+        let (data, _) = try await URLSession.shared.data(for: Self.request("https://api.scryfall.com/bulk-data"))
+        return Dictionary(uniqueKeysWithValues: try JSONDecoder().decode(List.self, from: data).data.map { ($0.type, $0) })
+    }
+
+    /// Downloads to a file and returns its path.
+    private func download(_ address: String, as name: String, _ step: String, size: Double? = nil) async throws -> String {
+        state.step = step
+        state.part = size == nil ? nil : 0
+        defer { state.part = nil }
+        let watcher = ProgressWatcher(total: size) { part in Task { @MainActor in if self.state.step == step { self.state.part = part } } }
+        let (temporary, response) = try await URLSession.shared.download(for: Self.request(address), delegate: watcher)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw Problem("\(step) failed: \(URL(string: address)?.host() ?? "the site") answered \((response as? HTTPURLResponse)?.statusCode ?? 0).")
+        }
+        let file = Files.downloads.appending(path: name)
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: temporary, to: file)
+        return file.path
+    }
+
+    static func request(_ address: String) -> URLRequest {
+        var request = URLRequest(url: URL(string: address)!)
+        request.setValue("FortMox/0.2", forHTTPHeaderField: "User-Agent")
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        return request
+    }
+}
+
+/// Tells how far a download is, when the site or the caller knows its size.
+private final class ProgressWatcher: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let total: Double?
+    private let progress: @Sendable (Double) -> Void
+    private var watch: NSKeyValueObservation?
+
+    init(total: Double?, progress: @escaping @Sendable (Double) -> Void) {
+        self.total = total
+        self.progress = progress
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        watch = task.observe(\.countOfBytesReceived) { [total, progress] task, _ in
+            guard let all = total ?? (task.countOfBytesExpectedToReceive > 0 ? Double(task.countOfBytesExpectedToReceive) : nil) else { return }
+            progress(min(1, Double(task.countOfBytesReceived) / all))
+        }
+    }
+}

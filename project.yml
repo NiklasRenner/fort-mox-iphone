@@ -8,7 +8,14 @@ targets:
     platform: iOS
     sources:
       - App
-      - Core
+      - path: Core
+        excludes: [catalog/sql]
+      - path: Core/catalog/sql
+        type: folder
+        buildPhase: resources
+      - path: build/web
+        type: folder
+        buildPhase: resources
       - path: Frameworks/simdjson
       - path: Models
         type: folder
@@ -19,10 +26,10 @@ targets:
     info:
       path: build/Info.plist
       properties:
-        CFBundleDisplayName: Fort Mox test
-        CFBundleShortVersionString: "0.1"
+        CFBundleDisplayName: Fort Mox
+        CFBundleShortVersionString: "0.2"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen: {UIColorName: Background}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Scans your cards. Photos stay on this phone.
         UIFileSharingEnabled: true

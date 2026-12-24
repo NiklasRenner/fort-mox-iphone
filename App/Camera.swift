@@ -15,7 +15,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
 
     func start(zoom: CGFloat) async throws {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
-            throw Problem(errorDescription: "The camera is off for this app. Turn it on in Settings > Fort Mox test.")
+            throw Problem("The camera is off for this app. Turn it on in the iPhone's Settings, under Fort Mox.")
         }
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
             queue.async {
@@ -42,7 +42,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
     private func setUp() throws {
         let kinds: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
         guard let device = kinds.lazy.compactMap({ AVCaptureDevice.default($0, for: .video, position: .back) }).first else {
-            throw Problem(errorDescription: "No camera found.")
+            throw Problem("No camera found.")
         }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
@@ -51,7 +51,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: queue)
-        guard session.canAddInput(input), session.canAddOutput(output) else { throw Problem(errorDescription: "The camera can't be used.") }
+        guard session.canAddInput(input), session.canAddOutput(output) else { throw Problem("The camera can't be used.") }
         session.addInput(input)
         session.addOutput(output)
         output.connection(with: .video)?.videoRotationAngle = 90

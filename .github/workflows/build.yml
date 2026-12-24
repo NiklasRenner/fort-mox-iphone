@@ -10,6 +10,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - name: The app's database code
+        run: |
+          mkdir -p Frameworks/simdjson
+          for file in simdjson.h simdjson.cpp; do
+            curl -fsSL --retry 5 "https://raw.githubusercontent.com/simdjson/simdjson/v3.12.3/singleheader/$file" -o "Frameworks/simdjson/$file"
+          done
+          sudo apt-get install -y -q libsqlite3-dev zlib1g-dev >/dev/null
+          make -C tools -j4
+      - run: npm ci
+        working-directory: web
+      - run: npx tsc -b && npx oxlint && npm test
+        working-directory: web
   build:
     runs-on: xcode-27
     timeout-minutes: 40
@@ -34,6 +53,9 @@ jobs:
         with:
           path: Frameworks
           key: ${{ steps.libraries.outputs.cache-primary-key }}
+      - name: Screens
+        run: npm ci --no-audit --no-fund && npm run build
+        working-directory: web
       - run: xcodegen
       - name: Build for the simulator
         run: >
@@ -41,13 +63,19 @@ jobs:
           -sdk iphonesimulator -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
       - name: Run in the simulator
         run: scripts/run-in-simulator.sh build/simulator/Build/Products/Release-iphonesimulator/FortMoxTest.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: build/screenshots
+          retention-days: 7
       - name: Build for iPhone
         run: >
           xcodebuild archive -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
           -destination generic/platform=iOS -archivePath build/FortMoxTest.xcarchive
           CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO
       - name: Sign and send to TestFlight
-        if: env.SIGNING == 'true'
+        if: env.SIGNING == 'true' && github.ref == 'refs/heads/main'
         env:
           KEY: ${{ secrets.ASC_KEY_P8 }}
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -68,7 +96,7 @@ jobs:
           codesign -d --entitlements - build/signed/Payload/*.app 2>/dev/null
           export_app upload
       - uses: actions/upload-artifact@v4
-        if: always() && env.SIGNING == 'true'
+        if: always() && env.SIGNING == 'true' && github.ref == 'refs/heads/main'
         with:
           name: FortMoxTest
           path: build/export/*.ipa

@@ -1,0 +1,147 @@
+-- Everything of yours. Card updates only ever read this file; the catalogue beside it can be rebuilt, this can't.
+
+-- One row per physical card. `id` is random and permanent, so two phones can later merge their lists; `no` is this phone's
+-- own number. A card you remove is marked gone rather than erased, so that a merge doesn't bring it back.
+CREATE TABLE IF NOT EXISTS copy (
+    no                INTEGER PRIMARY KEY AUTOINCREMENT,
+    id                TEXT    NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(10)))),
+    id_product        INTEGER NOT NULL,
+    foil              INTEGER NOT NULL DEFAULT 0,
+    condition         TEXT    NOT NULL,
+    language          TEXT,
+    unit_price_cents  INTEGER,
+    acquired_on       TEXT    NOT NULL,
+    source_order_line INTEGER REFERENCES order_line(id),
+    note              TEXT,
+    added_at          TEXT    NOT NULL,
+    for_trade         INTEGER NOT NULL DEFAULT 0,
+    off_list          INTEGER NOT NULL DEFAULT 0,
+    gone_at           TEXT
+);
+CREATE INDEX IF NOT EXISTS copy_product ON copy(id_product);
+CREATE INDEX IF NOT EXISTS copy_line ON copy(source_order_line);
+
+-- As the desktop app's table of the same name: the cards in your collection, each copy on a row of its own.
+CREATE VIEW IF NOT EXISTS collection_item AS
+SELECT no AS id, id_product, 1 AS quantity, foil, condition, language, unit_price_cents, acquired_on, source_order_line, note,
+       added_at
+FROM copy WHERE gone_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS source_file (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    fingerprint TEXT    NOT NULL UNIQUE,
+    file_name   TEXT    NOT NULL,
+    kind        TEXT    NOT NULL,
+    size_bytes  INTEGER NOT NULL,
+    imported_at TEXT    NOT NULL,
+    summary     TEXT
+);
+-- Orders without the seller: the app has no use for other people's names.
+CREATE TABLE IF NOT EXISTS purchase_order (
+    order_id          TEXT PRIMARY KEY,
+    source_file_id    INTEGER NOT NULL REFERENCES source_file(id),
+    purchased_at      TEXT NOT NULL,
+    article_count     INTEGER NOT NULL,
+    merchandise_cents INTEGER NOT NULL,
+    shipping_cents    INTEGER NOT NULL,
+    fee_cents         INTEGER NOT NULL,
+    total_cents       INTEGER NOT NULL,
+    currency          TEXT NOT NULL,
+    status            TEXT,
+    status_note       TEXT,
+    status_at         TEXT
+);
+CREATE TABLE IF NOT EXISTS order_line (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id          TEXT    NOT NULL REFERENCES purchase_order(order_id),
+    line_no           INTEGER NOT NULL,
+    id_product        INTEGER NOT NULL,
+    quantity          INTEGER NOT NULL,
+    name              TEXT    NOT NULL,
+    expansion         TEXT,
+    collector_number  TEXT,
+    rarity            TEXT,
+    condition         TEXT,
+    language          TEXT,
+    foil              INTEGER NOT NULL DEFAULT 0,
+    signed            INTEGER NOT NULL DEFAULT 0,
+    altered           INTEGER NOT NULL DEFAULT 0,
+    unit_price_cents  INTEGER NOT NULL,
+    kind              TEXT    NOT NULL,
+    raw_description   TEXT    NOT NULL,
+    collection_status TEXT,
+    UNIQUE (order_id, line_no)
+);
+CREATE INDEX IF NOT EXISTS order_line_product ON order_line(id_product);
+
+-- What you own: the collection without the cards of refunded orders and orders that never came.
+CREATE VIEW IF NOT EXISTS owned_item AS
+SELECT ci.* FROM collection_item ci
+WHERE ci.source_order_line IS NULL
+   OR NOT EXISTS (SELECT 1 FROM order_line l JOIN purchase_order o ON o.order_id = l.order_id
+                  WHERE l.id = ci.source_order_line AND o.status IS NOT NULL);
+
+CREATE TABLE IF NOT EXISTS deck (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    format      TEXT NOT NULL DEFAULT 'commander',
+    description TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deck_card (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    deck_id     INTEGER NOT NULL REFERENCES deck(id) ON DELETE CASCADE,
+    board       TEXT    NOT NULL,
+    scryfall_id TEXT    NOT NULL,
+    finish      TEXT    NOT NULL DEFAULT 'nonfoil',
+    quantity    INTEGER NOT NULL CHECK (quantity > 0),
+    added_at    TEXT    NOT NULL,
+    UNIQUE (deck_id, board, scryfall_id, finish)
+);
+CREATE INDEX IF NOT EXISTS deck_card_deck ON deck_card(deck_id);
+
+-- The printings you picked for a listing yourself.
+CREATE TABLE IF NOT EXISTS link_override (
+    id_product  INTEGER PRIMARY KEY,
+    scryfall_id TEXT NOT NULL,
+    note        TEXT,
+    created_at  TEXT NOT NULL
+);
+
+-- Prices of cards you own, bought or have in a deck. Cardmarket only publishes today's, so these can't be fetched again.
+CREATE TABLE IF NOT EXISTS price_history (
+    id_product INTEGER NOT NULL,
+    guide_date TEXT    NOT NULL,
+    low        INTEGER, trend      INTEGER, avg      INTEGER, avg1      INTEGER, avg7      INTEGER, avg30      INTEGER,
+    low_foil   INTEGER, trend_foil INTEGER, avg_foil INTEGER, avg1_foil INTEGER, avg7_foil INTEGER, avg30_foil INTEGER,
+    PRIMARY KEY (id_product, guide_date)
+) WITHOUT ROWID;
+
+-- Cards the scanner has seen, waiting to be added to your collection. A session is one sitting, a deck for example; at most one
+-- is open. `uuid` names the photo, which is kept while the card waits, and two weeks.
+CREATE TABLE IF NOT EXISTS scan_session (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at   TEXT
+);
+CREATE TABLE IF NOT EXISTS scan (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    uuid            TEXT NOT NULL UNIQUE,
+    session_id      INTEGER REFERENCES scan_session(id) ON DELETE SET NULL,
+    taken_at        TEXT NOT NULL,
+    printing_id     TEXT,
+    finish          TEXT,
+    version_options TEXT,                             -- the printings it could be, while that is still to be picked
+    state           TEXT NOT NULL DEFAULT 'pending',  -- pending, added or skipped
+    copy_no         INTEGER REFERENCES copy(no)
+);
+CREATE INDEX IF NOT EXISTS scan_state ON scan(state);
+
+-- Every change the screens asked for, so that one sent twice is done once.
+CREATE TABLE IF NOT EXISTS done_change (
+    id      TEXT PRIMARY KEY,
+    done_at TEXT NOT NULL,
+    result  TEXT NOT NULL
+) WITHOUT ROWID;

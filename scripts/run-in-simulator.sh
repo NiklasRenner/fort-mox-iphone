@@ -11,6 +11,8 @@ xcrun simctl bootstatus "$phone" -b >/dev/null
 xcrun simctl install "$phone" "$app"
 xcrun simctl launch --console-pty "$phone" dk.renner.fortmox.test --self-test | tee self-test.txt &
 launch=$!
-( sleep 300; kill $launch 2>/dev/null ) &
+( sleep 900; kill $launch 2>/dev/null ) &
 wait $launch || true
+mkdir -p build/screenshots
+cp "$(xcrun simctl get_app_container "$phone" dk.renner.fortmox.test data)"/Documents/screenshots/*.png build/screenshots/ || true
 grep -q "SELF-TEST END" self-test.txt && ! grep -q "^Failed" self-test.txt

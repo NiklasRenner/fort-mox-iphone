@@ -4,6 +4,7 @@ import Foundation
 struct ScanRecord: Codable, Identifiable {
     struct Version: Codable, Hashable {
         let key, name, set, number, address: String
+        var printing: String?
         var label: String { "\(name), \(set.uppercased()) \(number)" }
     }
     enum Mark: String, Codable { case none, wrongCard, wrongVersion }
@@ -27,9 +28,9 @@ struct ScanRecord: Codable, Identifiable {
     var total: Double { milliseconds["total"] ?? 0 }
 }
 
-/// All scans of this test, in Documents so they can also be opened in the Files app.
+/// How the last weeks' scans went, for a report when something is wrong. The scans themselves are in the database.
 enum ScanLog {
-    static let folder = URL.documentsDirectory.appending(path: "scans", directoryHint: .isDirectory)
+    static let folder = Files.scans, daysKept = 14.0
     private static let file = folder.appending(path: "scans.json")
 
     static func photo(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString).jpg") }
@@ -44,7 +45,16 @@ enum ScanLog {
         try JSONEncoder().encode(records).write(to: file, options: .atomic)
     }
 
-    static func deleteAll() { try? FileManager.default.removeItem(at: folder) }
+    /// Forgets scans, and their photos, of more than two weeks ago, unless they still wait to be added.
+    static func tidy(_ records: [ScanRecord], waiting: Set<String>) -> [ScanRecord] {
+        let kept = records.filter { waiting.contains($0.id.uuidString) || Date.now.timeIntervalSince($0.date) < daysKept * 24 * 3600 }
+        let names = waiting.union(kept.map(\.id.uuidString))
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where file.pathExtension == "jpg" && !names.contains(file.deletingPathExtension().lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
+        return kept
+    }
 
     /// A text to paste in the chat: counts, times and every scan that wasn't simply right.
     static func report(_ records: [ScanRecord], about phone: String) -> String {
@@ -58,7 +68,7 @@ enum ScanLog {
         }
         let known = records.filter { $0.picturesDownloaded == 0 }
         var lines = [
-            "Fort Mox scan test, \(phone)",
+            "Fort Mox scans, \(phone)",
             "Scans: \(records.count), sure \(records.count { $0.verdict == "sure" }), check \(records.count { $0.verdict == "check" }), not found \(records.count { $0.verdict == "none" })",
             "Asked for the version: \(records.count { $0.askVersion })",
             "Marked wrong card: \(records.count { $0.mark == .wrongCard }) (sure: \(records.count { $0.mark == .wrongCard && $0.verdict == "sure" })), wrong version: \(records.count { $0.mark == .wrongVersion }) (without asking: \(records.count { $0.mark == .wrongVersion && !$0.askVersion }))",

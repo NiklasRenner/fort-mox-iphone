@@ -8,7 +8,8 @@ typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 
 /// A printing the scan could be.
 @interface CardVersion : NSObject
-@property(readonly) NSString *key, *name, *set, *number, *address;
+/// `key` names the picture, `printing` is Scryfall's id; they differ for a card's back.
+@property(readonly) NSString *key, *printing, *name, *set, *number, *address;
 @end
 
 @interface ScanResult : NSObject
@@ -24,9 +25,6 @@ typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 
 /// The C++ scanner for Swift. Use it from one queue at a time.
 @interface CardScanner : NSObject
-/// Makes the scanner's card list from Scryfall's daily file. Returns the number of printings.
-+ (nullable NSNumber *)writeCardListFrom:(NSString *)scryfallFile to:(NSString *)listFile error:(NSError **)error;
-
 - (nullable instancetype)initWithModels:(NSString *)models cardList:(NSString *)list pictures:(NSString *)pictures error:(NSError **)error;
 @property(readonly) NSInteger printings, fingerprints;
 /// The part of the camera picture the card should be in, as fractions.

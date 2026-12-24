@@ -1,0 +1,274 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { importOrders, orders, setOrderStatus } from '../src/phone/orders'
+import { acceptPending, addItem, declinePending, deleteItem, entries, itemsForProduct, pending, updateItem } from '../src/phone/collection'
+import { change, connectDatabase, query } from '../src/phone/db'
+import { addDeckCard, changeDeckCard, createDeck, deck, exportDeck, importDeck, importIntoDeck } from '../src/phone/decks'
+import { acceptScans, currentScanSession, deleteScanSession, scanSessions, scansToAdd, startScanSession, updateScan } from '../src/phone/scans'
+import { makePhone, program } from './phone'
+
+const phone = () => makePhone([
+  { id: 'ring', oracle: 'o-ring', name: 'Sol Ring', set: 'cmm', number: '410' },
+  { id: 'ring-foil', oracle: 'o-ring', name: 'Sol Ring', set: 'pcmm', number: '410p', finishes: 'foil' },
+  { id: 'gix', oracle: 'o-gix', name: 'Gix, Yawgmoth Praetor', set: 'bro', number: '95', type: 'Legendary Creature — Phyrexian Praetor' },
+  { id: 'swamp', oracle: 'o-swamp', name: 'Swamp', set: 'bro', number: '272', type: 'Basic Land — Swamp' },
+  { id: 'digital', oracle: 'o-dig', name: 'Not On Cardmarket', set: 'xyz', number: '1' },
+], [{ id: 1, printing: 'ring' }, { id: 2, printing: 'ring-foil', finish: 'foil' }, { id: 3, printing: 'gix' }, { id: 4, printing: 'swamp' }])
+
+const HEADER = 'OrderID;Username;Name;Street;City;Country;Is Professional;VAT Number;Date of Purchase;Article Count;Merchandise Value;Shipment Costs;'
+  + 'Trustee service fee;Total Value;Currency;Description;Product ID;Localized Product Name'
+const order = (id: string, articles: string[], products: number[]) =>
+  [id, 'seller-name', 'Real Name', 'Street 1', 'City', 'Denmark', '', '', '2026-01-10 12:00:00', products.length, '4,00', '1,50', '0,10', '5,60', 'EUR',
+    articles.join(' | '), products.join(' | '), ''].join(';')
+const twoRings = order('9001', ['2x Sol Ring (Commander Masters) - 410 - Uncommon - NM - English - 0,80 EUR', '1x 100 Sleeves - English - 2,40 EUR'], [1, 99])
+const gix = order('9002', ['1x Gix, Yawgmoth Praetor (The Brothers\' War) - 95 - Mythic - EX - English - Foil - 5,00 EUR'], [3])
+
+describe.skipIf(!existsSync(program))('Changes on the phone', () => {
+  let p: ReturnType<typeof phone>
+  let bridge: ReturnType<typeof p.start>
+  beforeEach(() => {
+    p = phone()
+    bridge = p.start()
+    connectDatabase(bridge)
+  })
+  afterEach(() => {
+    bridge.stop()
+    p.remove()
+  })
+  const owned = async () => (await entries()).map((e) => `${e.quantity} ${e.card.name}${e.foil ? ' foil' : ''}`).toSorted()
+
+  describe('collection', () => {
+    it('keeps every copy as a card of its own, and shows equal ones as one line', async () => {
+      const { id } = await addItem({ idProduct: 1, quantity: 3, foil: false, unitPriceCents: 80 })
+      expect(await itemsForProduct(1)).toMatchObject([{ id, quantity: 3, unitPriceCents: 80, condition: 'EX' }])
+      const ids = p.rows('SELECT id FROM copy').map((r) => r.id)
+      expect(new Set(ids).size).toBe(3)
+      expect(ids.every((x) => /^[0-9a-f]{20}$/.test(String(x)))).toBe(true)
+    })
+
+    it('adds and takes away copies of one line without touching the others', async () => {
+      const a = await addItem({ idProduct: 1, quantity: 3, foil: false, unitPriceCents: 80 })
+      await addItem({ idProduct: 1, quantity: 2, foil: false, unitPriceCents: 500 })
+      await updateItem(a.id, { quantity: 1, condition: 'NM', note: 'signed' })
+      expect((await itemsForProduct(1)).map((i) => [i.quantity, i.unitPriceCents, i.condition, i.note])).toEqual([[1, 80, 'NM', 'signed'], [2, 500, 'EX', null]])
+      await updateItem(a.id, { quantity: 4 })
+      expect((await itemsForProduct(1)).map((i) => [i.quantity, i.condition, i.note])).toEqual([[4, 'NM', null], [2, 'EX', null]])
+      await deleteItem(a.id)
+      expect(await owned()).toEqual(['2 Sol Ring'])
+      // gone cards stay in the file, so that merging with another phone doesn't bring them back
+      expect(p.rows('SELECT COUNT(*) AS n FROM copy WHERE gone_at IS NOT NULL')[0].n).toBe(6)
+    })
+  })
+
+  describe('orders', () => {
+    it('imports orders once, without the seller, and asks before adding the cards', async () => {
+      expect(await importOrders('a.csv', [HEADER, twoRings].join('\n'))).toMatchObject({ added: 1, duplicates: 0, message: '1 new orders (2 articles)' })
+      expect(await importOrders('b.csv', [HEADER, twoRings, gix].join('\n'))).toMatchObject({ added: 1, duplicates: 1 })
+      expect(await importOrders('b.csv', [HEADER, twoRings, gix].join('\n'))).toMatchObject({ added: 0, duplicates: 2, fileId: null })
+      const everything = JSON.stringify(['purchase_order', 'order_line', 'source_file'].map((t) => p.rows(`SELECT * FROM ${t}`)))
+      expect(everything).not.toMatch(/seller-name|Real Name|Street 1|Denmark/)
+      expect(await owned()).toEqual([])
+      expect(await pending()).toMatchObject({ lines: 2, cards: 3 })
+      expect(await acceptPending()).toEqual({ added: 2 })
+      expect(await acceptPending()).toEqual({ added: 0 })
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor foil', '2 Sol Ring'])
+    })
+
+    it("remembers a no, and doesn't ask again", async () => {
+      await importOrders('a.csv', [HEADER, twoRings].join('\n'))
+      expect(await declinePending()).toEqual({ declined: 1 })
+      expect(await pending()).toMatchObject({ lines: 0 })
+      expect(await owned()).toEqual([])
+    })
+
+    it('sets the cards of a refunded order aside, and brings them back', async () => {
+      await importOrders('a.csv', [HEADER, twoRings, gix].join('\n'))
+      await acceptPending()
+      await setOrderStatus('9001', 'REFUNDED', 'fake')
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor foil'])
+      expect((await orders()).find((o) => o.orderId === '9001')).toMatchObject({ status: 'REFUNDED', statusNote: 'fake', collectionCards: 2 })
+      await setOrderStatus('9001', null)
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor foil', '2 Sol Ring'])
+    })
+
+    it('leaves nothing behind of a file it cannot read', async () => {
+      await expect(importOrders('a.csv', [HEADER, twoRings, order('9003', ['nonsense'], [1])].join('\n'))).rejects.toThrow(/nonsense/)
+      expect(await orders()).toEqual([])
+      expect(p.rows('SELECT * FROM source_file')).toEqual([])
+    })
+  })
+
+  describe('decks', () => {
+    it('adds, moves, merges and removes cards', async () => {
+      const { id } = await createDeck({ name: ' Gix ', format: 'commander' })
+      await addDeckCard(id, { idProduct: 1 })
+      const ring = await addDeckCard(id, { scryfallId: 'ring', quantity: 2 })
+      const foil = await addDeckCard(id, { idProduct: 2 })
+      await changeDeckCard(id, foil.id, { scryfallId: 'ring', finish: 'nonfoil' }) // now the same row as the other
+      const lines = async () => (await deck(id)).cards.map((c) => `${c.board} ${c.quantity} ${c.scryfallId} ${c.finish}`)
+      expect(await lines()).toEqual(['main 4 ring nonfoil'])
+      const [row] = (await deck(id)).cards
+      await changeDeckCard(id, row.id, { quantity: 0 })
+      expect(await lines()).toEqual([])
+      expect(ring.id).toBeGreaterThan(0)
+    })
+
+    it('reads a list with a commander, says what it did not find, and gives the same list back', async () => {
+      const text = 'Commander\n1 Gix, Yawgmoth Praetor (BRO) 95\n\nDeck\n1 Sol Ring (CMM) 410 *F*\n30 Swamp (BRO) 272\n1 No Such Card'
+      const made = await importDeck({ name: 'Gix', format: 'commander', text })
+      expect(made).toMatchObject({ cards: 32, problems: [{ raw: '1 No Such Card' }] })
+      expect((await deck(made.deckId)).summary).toMatchObject({ cards: 32, commanders: ['Gix, Yawgmoth Praetor'] })
+      const list = await exportDeck(made.deckId)
+      await importIntoDeck(made.deckId, list, true)
+      expect(await exportDeck(made.deckId)).toBe(list)
+    })
+  })
+
+  describe('scanned cards', () => {
+    const scan = (uuid: string, printing: string | null, more: { finish?: string; versions?: string } = {}) => p.write(`
+      INSERT INTO scan (uuid, session_id, taken_at, printing_id, finish, version_options)
+      VALUES ('${uuid}', (SELECT id FROM scan_session WHERE ended_at IS NULL), '2026-12-24T10:00:00Z', ${printing ? `'${printing}'` : 'NULL'},
+              ${more.finish ? `'${more.finish}'` : 'NULL'}, ${more.versions ? `'${more.versions}'` : 'NULL'})`)
+
+    it('adds what was decided, as a deck too, and only once', async () => {
+      await startScanSession('Gix deck')
+      await addItem({ idProduct: 1, quantity: 1, foil: false })
+      scan('a', 'gix')
+      scan('b', 'ring')
+      scan('c', 'ring-foil')
+      scan('d', null)
+      scan('e', 'digital')
+      scan('f', 'swamp')
+      const list = await scansToAdd()
+      expect(list.map((e) => [e.photo.uuid, e.finish, e.idProduct, e.owned, e.problem])).toEqual([
+        ['a', 'nonfoil', 3, 0, null], ['b', 'nonfoil', 1, 1, null], ['c', 'foil', 2, 0, null], ['d', null, null, 0, 'Pick the card'],
+        ['e', 'nonfoil', null, 0, "Not sold on Cardmarket, can't be added"], ['f', 'nonfoil', 4, 0, null]])
+      expect(list.map((e) => [e.canBeCommander, e.anyNumber])).toEqual([[true, false], [false, false], [false, false], [false, false], [false, false], [false, true]])
+      const [a, b, c, d, e, f] = list.map((x) => x.photo.id)
+      const result = await acceptScans([a, c, d, e], [b], { newName: 'Gix deck', commanders: [a] }, [f])
+      expect(result).toMatchObject({ added: 2, skipped: 2, notAdded: [d, e], deckCards: 4 })
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor', '1 Sol Ring', '1 Sol Ring foil'])
+      expect((await deck(result.deckId!)).cards.map((x) => `${x.board} ${x.name}`).toSorted())
+        .toEqual(['commander Gix, Yawgmoth Praetor', 'main Not On Cardmarket', 'main Sol Ring', 'main Sol Ring'])
+      expect(await acceptScans([a, c], [])).toMatchObject({ added: 0, notAdded: [a, c] })
+      expect(await owned()).toHaveLength(3)
+      expect((await scansToAdd()).map((x) => x.photo.id)).toEqual([d, e])
+      expect(await scanSessions()).toMatchObject([{ name: 'Gix deck', scanned: 6, pending: 2 }])
+    })
+
+    it('asks for the version until it is picked', async () => {
+      scan('a', 'ring', { versions: 'ring,ring-foil' })
+      const [e] = await scansToAdd()
+      expect(e.versions.map((v) => v.id)).toEqual(['ring', 'ring-foil'])
+      await updateScan(e.photo.id, { printingId: 'ring', finish: 'foil' })
+      expect((await scansToAdd())[0]).toMatchObject({ foil: true, versions: [{ id: 'ring' }, { id: 'ring-foil' }] })
+      await updateScan(e.photo.id, { printingId: 'ring', finish: null, versionPicked: true })
+      expect((await scansToAdd())[0]).toMatchObject({ foil: false, versions: [] })
+    })
+
+    it('keeps one session open at a time, and deletes only what still waits', async () => {
+      const first = await startScanSession('One')
+      scan('a', 'ring')
+      const second = await startScanSession()
+      scan('b', 'gix')
+      expect(second.name).toMatch(/^Scan session \d/)
+      expect((await currentScanSession())?.id).toBe(second.id)
+      expect((await scanSessions()).map((s) => s.endedAt === null)).toEqual([true, false])
+      await deleteScanSession(first.id)
+      expect((await scansToAdd()).map((e) => e.photo.uuid)).toEqual(['b'])
+      expect(await scanSessions()).toHaveLength(1)
+    })
+  })
+
+  describe('backup', () => {
+    const everything = () => ['copy', 'purchase_order', 'order_line', 'deck', 'deck_card', 'scan', 'scan_session', 'link_override', 'source_file', 'price_history']
+      .map((t) => p.rows(`SELECT * FROM ${t}`))
+    const fill = async () => {
+      await importOrders('a.csv', [HEADER, twoRings, gix].join('\n'))
+      await acceptPending()
+      await importDeck({ name: 'Gix', text: '1 Sol Ring' })
+      await startScanSession('Pile')
+    }
+
+    it('gives everything back, on this phone or another, and starts over from there', async () => {
+      await fill()
+      const before = everything()
+      await bridge.save(p.file('copy.fortmox'))
+      await addItem({ idProduct: 4, quantity: 7, foil: false })
+      await deleteItem((await itemsForProduct(1))[0].id)
+      await bridge.restore(p.file('copy.fortmox'))
+      expect(everything()).toEqual(before)
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor foil', '2 Sol Ring'])
+      await addItem({ idProduct: 1, quantity: 1, foil: true })
+      expect(await owned()).toHaveLength(3)
+    })
+
+    it('leaves your cards alone when the file is something else, cut off or from an app that knew less', async () => {
+      await fill()
+      const before = everything()
+      await bridge.save(p.file('good'))
+      writeFileSync(p.file('text'), 'hello, this is not a database at all')
+      writeFileSync(p.file('short'), readFileSync(p.file('good')).subarray(0, 60_000))
+      await expect(bridge.restore(p.file('text'))).rejects.toThrow(/isn't a Fort Mox backup/)
+      await expect(bridge.restore(p.file('short'))).rejects.toThrow()
+      await expect(bridge.restore(p.file('missing'))).rejects.toThrow()
+      expect(everything()).toEqual(before)
+      const older = new DatabaseSync(p.file('good'))
+      older.exec('DROP TABLE scan; DROP TABLE scan_session; ALTER TABLE copy DROP COLUMN for_trade')
+      older.close()
+      await bridge.restore(p.file('good'))
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor foil', '2 Sol Ring'])
+      expect(await scanSessions()).toEqual([])
+    })
+  })
+
+  describe('a phone that stops half-way', () => {
+    const add = (id: string, note: string) => bridge.change(JSON.stringify({
+      id, steps: ['first', 'second'].map((part) => ({
+        sql: 'INSERT INTO copy (id_product, condition, acquired_on, added_at, note, language) VALUES (1, \'NM\', \'2026-01-01\', \'2026-01-01\', :note, :part)',
+        params: { note, part },
+      })),
+    }))
+
+    it('does a change that is sent twice once', async () => {
+      expect(await add('same', 'x')).toBe(await add('same', 'x'))
+      expect(p.rows('SELECT note FROM copy')).toHaveLength(2)
+    })
+
+    it('does nothing at all when one step is refused', async () => {
+      await expect(change([
+        { sql: "INSERT INTO deck (name, created_at, updated_at) VALUES ('x', '', '')" }, { sql: 'INSERT INTO deck (nothing) VALUES (1)' },
+      ])).rejects.toThrow()
+      expect(await query('SELECT * FROM deck')).toEqual([])
+    })
+
+    it('never lets a question change something', async () => {
+      await expect(query("INSERT INTO deck (name, created_at, updated_at) VALUES ('x', '', '')")).rejects.toThrow()
+    })
+
+    it('has every saved change exactly once after being killed 20 times while saving', async () => {
+      const saved: string[] = [], asked: string[] = []
+      for (let round = 0; round < 20; round++) {
+        const running = Array.from({ length: 40 }, (_, i) => {
+          const id = `${round}-${i}`
+          asked.push(id)
+          return add(id, id).then(() => { saved.push(id) }, () => {})
+        })
+        await new Promise((r) => setTimeout(r, 3 + Math.random() * 25))
+        bridge.kill()
+        await Promise.all(running)
+        bridge = p.start()
+        connectDatabase(bridge)
+        // the screens never heard about the last ones, and send them again
+        await Promise.all(asked.slice(-40).filter((id) => !saved.includes(id) && Math.random() < 0.5).map((id) => add(id, id).then(() => { saved.push(id) })))
+      }
+      const found = new Map(p.rows('SELECT note, COUNT(*) AS n, COUNT(DISTINCT language) AS parts FROM copy GROUP BY note').map((r) => [r.note, [r.n, r.parts]]))
+      expect(saved.length).toBeGreaterThan(50)
+      expect(saved.filter((id) => String(found.get(id)) !== '2,2')).toEqual([])
+      // one that was never confirmed may be there, but whole
+      expect([...found.values()].filter((f) => String(f) !== '2,2')).toEqual([])
+      expect(p.rows('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }])
+    }, 60_000)
+  })
+})
