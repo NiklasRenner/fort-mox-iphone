@@ -1,9 +1,9 @@
 #!/bin/bash
-# Puts ONNX Runtime and OpenCV in Frameworks/. OpenCV is built here: its own iOS download has no simulator version
+# Puts ONNX Runtime, OpenCV and simdjson in Frameworks/. OpenCV is built here: its own iOS download has no simulator version
 # for Apple chips.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ONNX=1.31.1 OPENCV=4.9.0
+ONNX=1.31.1 OPENCV=4.9.0 SIMDJSON=3.12.3
 work=$(mktemp -d)
 mkdir -p Frameworks
 
@@ -16,6 +16,11 @@ for i in 2 1 0; do
   if [[ $id == *maccatalyst ]]; then /usr/libexec/PlistBuddy -c "Delete :AvailableLibraries:$i" Frameworks/onnxruntime.xcframework/Info.plist; fi
 done
 cp -R "$work/onnx/build/native/include" Frameworks/onnxruntime-headers
+
+mkdir Frameworks/simdjson
+for file in simdjson.h simdjson.cpp; do
+  curl -fsSL --retry 5 --retry-delay 15 "https://raw.githubusercontent.com/simdjson/simdjson/v$SIMDJSON/singleheader/$file" -o "Frameworks/simdjson/$file"
+done
 
 git clone -q --depth 1 --branch "$OPENCV" https://github.com/opencv/opencv "$work/opencv"
 for sdk in iphoneos iphonesimulator; do

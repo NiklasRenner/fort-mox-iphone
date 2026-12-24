@@ -1,0 +1,83 @@
+import Foundation
+
+/// One scan, as it is kept on the phone.
+struct ScanRecord: Codable, Identifiable {
+    struct Version: Codable, Hashable {
+        let key, name, set, number, address: String
+        var label: String { "\(name), \(set.uppercased()) \(number)" }
+    }
+    enum Mark: String, Codable { case none, wrongCard, wrongVersion }
+
+    let id: UUID
+    let date: Date
+    let verdict: String
+    let versions: [Version]
+    let askVersion, nameDisagrees: Bool
+    let namesRead: [String]
+    let milliseconds: [String: Double]
+    let picturesChecked, picturesDownloaded: Int
+    let zoom: Double
+    let lens, heat: String
+    let megabytes: Int
+    var mark = Mark.none
+    /// The version picked when the scanner asked.
+    var picked: Version?
+
+    var answer: Version? { picked ?? versions.first }
+    var total: Double { milliseconds["total"] ?? 0 }
+}
+
+/// All scans of this test, in Documents so they can also be opened in the Files app.
+enum ScanLog {
+    static let folder = URL.documentsDirectory.appending(path: "scans", directoryHint: .isDirectory)
+    private static let file = folder.appending(path: "scans.json")
+
+    static func photo(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString).jpg") }
+
+    static func load() -> [ScanRecord] {
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        return (try? JSONDecoder().decode([ScanRecord].self, from: data)) ?? []
+    }
+
+    static func save(_ records: [ScanRecord]) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(records).write(to: file, options: .atomic)
+    }
+
+    static func deleteAll() { try? FileManager.default.removeItem(at: folder) }
+
+    /// A text to paste in the chat: counts, times and every scan that wasn't simply right.
+    static func report(_ records: [ScanRecord], about phone: String) -> String {
+        func percentile(_ values: [Double], _ p: Double) -> Int {
+            let sorted = values.sorted()
+            return sorted.isEmpty ? 0 : Int(sorted[min(sorted.count - 1, Int(Double(sorted.count) * p))])
+        }
+        func times(_ records: [ScanRecord], _ step: String) -> String {
+            let values = records.map { $0.milliseconds[step] ?? 0 }
+            return "\(percentile(values, 0.5)) / \(percentile(values, 0.9)) / \(Int(values.max() ?? 0))"
+        }
+        let known = records.filter { $0.picturesDownloaded == 0 }
+        var lines = [
+            "Fort Mox scan test, \(phone)",
+            "Scans: \(records.count), sure \(records.count { $0.verdict == "sure" }), check \(records.count { $0.verdict == "check" }), not found \(records.count { $0.verdict == "none" })",
+            "Asked for the version: \(records.count { $0.askVersion })",
+            "Marked wrong card: \(records.count { $0.mark == .wrongCard }) (sure: \(records.count { $0.mark == .wrongCard && $0.verdict == "sure" })), wrong version: \(records.count { $0.mark == .wrongVersion }) (without asking: \(records.count { $0.mark == .wrongVersion && !$0.askVersion }))",
+            "Milliseconds, middle / 9 in 10 / slowest:",
+            "  all scans: \(times(records, "total"))",
+            "  nothing to download (\(known.count)): \(times(known, "total"))",
+        ]
+        for step in Set(records.flatMap { $0.milliseconds.keys }).subtracting(["total"]).sorted() { lines.append("  \(step): \(times(records, step))") }
+        lines.append("Pictures compared: \(percentile(records.map { Double($0.picturesChecked) }, 0.5)) / \(percentile(records.map { Double($0.picturesChecked) }, 0.9))")
+        lines.append("Heat: \(Set(records.map(\.heat)).sorted().joined(separator: ", ")), most memory \(records.map(\.megabytes).max() ?? 0) MB")
+        lines.append("Lenses: \(Set(records.map { "\($0.lens) \($0.zoom)x" }).sorted().joined(separator: ", "))")
+        lines.append("Not simply right:")
+        for r in records where r.verdict != "sure" || r.mark != .none || r.askVersion || r.nameDisagrees {
+            lines.append("  \(r.id.uuidString.prefix(4)) \(r.verdict), \(r.versions.first?.label ?? "-")"
+                + (r.mark == .none ? "" : ", \(r.mark.rawValue)")
+                + (r.askVersion ? ", asked among \(r.versions.count)" + (r.picked.map { ", picked \($0.set.uppercased()) \($0.number)" } ?? "") : "")
+                + (r.nameDisagrees ? ", name differs" : "")
+                + (r.namesRead.isEmpty ? "" : ", read \(r.namesRead.prefix(2).joined(separator: " | "))"))
+        }
+        return lines.joined(separator: "\n")
+    }
+}

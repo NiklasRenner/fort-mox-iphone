@@ -9,6 +9,7 @@ targets:
     sources:
       - App
       - Core
+      - path: Frameworks/simdjson
       - path: Models
         type: folder
         buildPhase: resources
@@ -23,6 +24,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: Scans your cards. Photos stay on this phone.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: dk.renner.fortmox.test
@@ -32,7 +36,7 @@ targets:
       CLANG_CXX_LANGUAGE_STANDARD: c++20
       TARGETED_DEVICE_FAMILY: "1"
       CURRENT_PROJECT_VERSION: "1"
-      HEADER_SEARCH_PATHS: [$(SRCROOT)/Core, $(SRCROOT)/Frameworks/onnxruntime-headers, $(SRCROOT)/Frameworks/opencv-$(PLATFORM_NAME)/include/opencv4]
+      HEADER_SEARCH_PATHS: [$(SRCROOT)/Core, $(SRCROOT)/Frameworks/simdjson, $(SRCROOT)/Frameworks/onnxruntime-headers, $(SRCROOT)/Frameworks/opencv-$(PLATFORM_NAME)/include/opencv4]
       LIBRARY_SEARCH_PATHS: [$(SRCROOT)/Frameworks/opencv-$(PLATFORM_NAME)/all]
       OTHER_LDFLAGS: [-lopencv_all, -lz, -lsqlite3, -framework, Accelerate, -framework, CoreML, -framework, Network]
       "ARCHS[sdk=iphonesimulator*]": arm64

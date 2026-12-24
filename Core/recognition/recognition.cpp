@@ -143,6 +143,13 @@ Recognizer::Recognizer(const Models& models, CardSource& cards, Settings setting
     : impl(std::make_unique<Impl>(models, cards, settings, threads)) {}
 Recognizer::~Recognizer() = default;
 
+Outline Recognizer::findCard(const cv::Mat& photo) {
+    auto found = findCorners(impl->cornerModel, photo);
+    return {found.score, found.score >= CARD_SCORE ? sortCorners(found.points) : std::vector<cv::Point2f>{}};
+}
+
+size_t Recognizer::knownPictures() const { return impl->index.size(); }
+
 std::vector<float> Recognizer::fingerprint(const cv::Mat& picture) { return fingerprints(impl->fingerprintModel, {picture})[0]; }
 
 void Recognizer::hide(std::function<bool(const std::string&)> hides) {
@@ -166,9 +173,9 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide) {
 
     // 1. where is the card?
     timed("corners", [&] {
-        auto found = findCorners(my.cornerModel, photo);
+        auto found = findCard(photo);
         r.cornerScore = found.score;
-        if (found.score >= CARD_SCORE) r.outline = sortCorners(found.points);
+        r.outline = found.corners;
     });
 
     // 2. which cards look like it?
@@ -193,6 +200,8 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide) {
             }
         std::stable_sort(shortlist.begin(), shortlist.end(), [&](auto& a, auto& b) { return similarity[a] > similarity[b]; });
     });
+
+    my.cards.soon(shortlist);
 
     // 3. is it really that picture?
     Guide around = grow(guide, .25);
@@ -239,22 +248,28 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide) {
     if (r.verdict != Verdict::Sure) {
         for (auto& key : shortlist) check(key);
         readNames();
+        std::vector<std::string> named;
         for (auto& n : r.names)
             for (auto* c : my.cards.named(n.name, PRINTINGS_PER_NAME)) {
-                if (!my.isHidden(c->id)) check(c->id);
-                if (c->hasBack && !my.isHidden(backOf(c->id))) check(backOf(c->id));
+                if (!my.isHidden(c->id)) named.push_back(c->id);
+                if (c->hasBack && !my.isHidden(backOf(c->id))) named.push_back(backOf(c->id));
             }
+        my.cards.soon(named);
+        for (auto& key : named) check(key);
         my.decide(r);
     }
     if (set.allSameArt && !r.versions.empty()) {
         auto best = r.versions[0].key;
         auto* c = my.card(best);
         auto& art = isBack(best) ? c->backArt : c->art;
+        std::vector<std::string> alike;
         if (!art.empty())
             for (auto* p : my.cards.printings(c->oracle)) {
-                if (p->art == art && !my.isHidden(p->id)) check(p->id);
-                if (p->hasBack && p->backArt == art && !my.isHidden(p->id)) check(backOf(p->id));
+                if (p->art == art && !my.isHidden(p->id)) alike.push_back(p->id);
+                if (p->hasBack && p->backArt == art && !my.isHidden(p->id)) alike.push_back(backOf(p->id));
             }
+        my.cards.soon(alike);
+        for (auto& key : alike) check(key);
         my.decide(r);
     }
     if (set.nameMustAgree && r.verdict == Verdict::Sure) {

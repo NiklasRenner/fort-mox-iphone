@@ -35,6 +35,8 @@ public:
     virtual const std::map<std::string, std::vector<std::string>>& nameKeys() const = 0;
     /// Scryfall's picture for a key; empty when it can't be had.
     virtual cv::Mat picture(const std::string& key) = 0;
+    /// These pictures may be asked for next, most likely first: a source that downloads can start now.
+    virtual void soon(const std::vector<std::string>&) {}
 };
 
 /// Everything that decides how strict and how thorough a scan is.
@@ -100,11 +102,20 @@ struct Result {
     std::map<std::string, double> millis;
 };
 
+/// Where a card is in a photo; no corners when there is none.
+struct Outline {
+    float score = 0;
+    std::vector<cv::Point2f> corners;  // top left first, clockwise
+};
+
 class Recognizer {
 public:
     Recognizer(const Models& models, CardSource& cards, Settings settings, int threads = 1);
     ~Recognizer();
     Result recognize(const cv::Mat& photoBgr, const Guide& guide);
+    /// Only looks where the card is: quick enough to run on a camera picture all the time.
+    Outline findCard(const cv::Mat& photoBgr);
+    size_t knownPictures() const;
     /// The fingerprint of a Scryfall picture, for printings newer than the shipped index.
     std::vector<float> fingerprint(const cv::Mat& pictureBgr);
     /// Leaves these cards out of the search, to test what happens with a card the index doesn't know.
