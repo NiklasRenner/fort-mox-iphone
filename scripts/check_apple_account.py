@@ -25,6 +25,13 @@ for d in (devices := ask("devices?limit=200")):
     a = d["attributes"]
     print("Device:", a["platform"], a["deviceClass"], a["model"], a["status"], "added", a["addedDate"])
 print(len(devices), "devices")
-print("Apps:", [a["attributes"]["bundleId"] for a in ask("apps?limit=200")])
+for app in ask("apps?limit=200"):
+    print("App:", app["attributes"]["bundleId"])
+    for b in ask(f"builds?filter[app]={app['id']}&sort=-uploadedDate&limit=5"):
+        detail = ask(f"builds/{b['id']}/buildBetaDetail")
+        print("  Build", b["attributes"]["version"], b["attributes"]["processingState"], detail and detail["attributes"]["internalBuildState"])
+    for g in ask(f"apps/{app['id']}/betaGroups"):
+        a = g["attributes"]
+        print("  Group: internal", a["isInternalGroup"], "all builds", a["hasAccessToAllBuilds"], "testers", len(ask(f"betaGroups/{g['id']}/betaTesters")))
 print("App ids:", [b["attributes"]["identifier"] for b in ask("bundleIds?limit=200")])
 print("Certificates:", [c["attributes"]["certificateType"] for c in ask("certificates?limit=200")])
