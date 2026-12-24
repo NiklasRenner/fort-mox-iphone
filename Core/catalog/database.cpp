@@ -10,7 +10,10 @@
 bool Statement::step() {
     int result = sqlite3_step(s);
     if (result == SQLITE_ROW) return true;
-    if (result == SQLITE_DONE) return false;
+    if (result == SQLITE_DONE) {
+        reset();  // Apple's SQLite refuses to run a finished statement again without this
+        return false;
+    }
     try {
         fail(sqlite3_db_handle(s), result, sqlite3_sql(s));
     } catch (...) {
