@@ -14,7 +14,7 @@ import Stat from '../components/Stat'
 import { ButtonLink, Panel } from '../components/ui'
 import { ownedSorters, type CardsSort } from '../lib/cardsView'
 import { monthPct } from '../lib/collectionFilter'
-import { date, money, moneyDelta, pct, pctChange, trendClass } from '../lib/format'
+import { date, money, moneyDelta, pct, pctChange, plural, trendClass } from '../lib/format'
 
 /** Cards moving less than this (one copy's value) aren't news. */
 const MOVER_MIN_CENTS = 100
@@ -86,7 +86,7 @@ function Collection() {
         <div className="value-row">
           <span className="value-big">{money(s.valueCents)}</span>
           <span className="muted small">
-            <Link to="/cards">{s.cards} cards · {s.uniquePrintings} printings</Link> · prices of {date(s.priceDate)}
+            <Link to="/cards">{plural(s.cards, 'card')} · {plural(s.uniquePrintings, 'printing')}</Link> · prices of {date(s.priceDate)}
           </span>
         </div>
       </header>

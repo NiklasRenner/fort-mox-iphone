@@ -18,13 +18,14 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
     // Separate, so that zoom and light never wait for a picture to be looked at.
     private let control = DispatchQueue(label: "camera", qos: .userInitiated), pictures = DispatchQueue(label: "camera pictures", qos: .userInitiated)
     private var device: AVCaptureDevice?
-    private var wanted = Settings()
+    /// Only used on `control`, so two changes right after each other both count.
+    private var settings = Settings()
     private var watches: [NSKeyValueObservation] = []
     /// Cameras with an ultra wide lens count zoom from that one, so their numbers differ.
     private var mainLens: CGFloat = 1
     private static let lightLevel: Float = 0.5  // full light glares on a sleeve
 
-    func start(_ settings: Settings) async throws {
+    func start() async throws {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             throw Problem("The camera is off for this app. Turn it on in the iPhone's Settings, under Fort Mox.")
         }
@@ -34,7 +35,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
                 do {
                     if self.device == nil { try self.setUp() }
                     self.session.startRunning()
-                    self.apply(settings)
+                    self.apply(self.settings)
                     done.resume()
                 } catch {
                     done.resume(throwing: error)
@@ -46,12 +47,19 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
     /// Turns the light off too.
     func stop() {
         control.async {
-            self.wanted.light = false
             self.session.stopRunning()
+            self.settings.light = false
+            self.onSettings?(self.settings, nil)
         }
     }
 
-    func set(_ settings: Settings) { control.async { self.apply(settings) } }
+    func change(_ change: @escaping @Sendable (inout Settings) -> Void) {
+        control.async {
+            var wanted = self.settings
+            change(&wanted)
+            self.apply(wanted)
+        }
+    }
 
     private func setUp() throws {
         let kinds: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
@@ -81,9 +89,9 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         watches = [device.observe(\.isTorchActive) { [weak self] _, _ in self?.control.async { self?.tell(nil) } }]
     }
 
-    private func apply(_ settings: Settings) {
-        wanted = settings
+    private func apply(_ wanted: Settings) {
         #if targetEnvironment(simulator)  // which has no camera
+        settings = wanted
         onSettings?(settings, nil)
         #else
         guard let device else { return }
@@ -91,10 +99,10 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
-            device.videoZoomFactor = min(max(settings.zoom * mainLens, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+            device.videoZoomFactor = min(max(wanted.zoom * mainLens, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
             if !device.hasTorch {
-                if settings.light { problem = "This phone has no light." }
-            } else if !settings.light {
+                if wanted.light { problem = "This phone has no light." }
+            } else if !wanted.light {
                 device.torchMode = .off
             } else if device.isTorchAvailable {
                 try device.setTorchModeOn(level: Self.lightLevel)
@@ -110,7 +118,8 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
 
     private func tell(_ problem: String?) {
         guard let device else { return }
-        onSettings?(Settings(zoom: device.videoZoomFactor / mainLens, light: device.torchMode == .on), problem)
+        settings = Settings(zoom: device.videoZoomFactor / mainLens, light: device.torchMode == .on)
+        onSettings?(settings, problem)
     }
 
     /// Which lens took the last picture; the phone changes it by itself when a card is close.

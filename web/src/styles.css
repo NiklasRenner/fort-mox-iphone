@@ -398,7 +398,7 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 .side-nav a:hover { background: var(--control); color: var(--text); }
 .side-nav a.active { background: var(--chosen); color: var(--on-chosen); }
 .settings-body { min-width: 0; }
-.settings > .back-link { grid-column: 1 / -1; }
+.settings > .back-link { grid-column: 1 / -1; margin-bottom: calc(-1 * var(--space-4)); }
 .settings .page-art-picture { opacity: .5; } /* tables start high on these pages */
 
 @media (max-width: 960px) {
@@ -408,6 +408,7 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 
 @media (max-width: 640px) {
   .panel > .table { display: block; overflow-x: auto; }
+  .table-scroll > .table { display: table; }
     .side-nav { flex-wrap: nowrap; gap: 0; }
   .side-nav a { padding: var(--space-2); white-space: nowrap; font-size: var(--text-sm); }
 }

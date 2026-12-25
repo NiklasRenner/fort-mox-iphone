@@ -63,7 +63,7 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
 
   describe('orders', () => {
     it('imports orders once, without the seller, and asks before adding the cards', async () => {
-      expect(await importOrders('a.csv', [HEADER, twoRings].join('\n'))).toMatchObject({ added: 1, duplicates: 0, message: '1 new orders (2 articles)' })
+      expect(await importOrders('a.csv', [HEADER, twoRings].join('\n'))).toMatchObject({ added: 1, duplicates: 0, message: '1 new order (2 articles)' })
       expect(await importOrders('b.csv', [HEADER, twoRings, gix].join('\n'))).toMatchObject({ added: 1, duplicates: 1 })
       expect(await importOrders('b.csv', [HEADER, twoRings, gix].join('\n'))).toMatchObject({ added: 0, duplicates: 2, fileId: null })
       const everything = JSON.stringify(['purchase_order', 'order_line', 'source_file'].map((t) => p.rows(`SELECT * FROM ${t}`)))

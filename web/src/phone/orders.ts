@@ -1,5 +1,6 @@
 /** What you bought on Cardmarket. The seller is left out: the phone doesn't keep other people's names. */
 import type { OrderDetail, OrderLine, OrderStatus, OrderSummary, SourceFile } from '../api/types'
+import { plural } from '../lib/format'
 import { Refused, change, now, query, type Step } from './db'
 import { isOrderCsv, parseOrders, type Order } from './orderCsv'
 
@@ -50,7 +51,7 @@ export async function importOrders(fileName: string, text: string): Promise<Impo
   const fresh = [...new Map(all.filter((o) => !known.has(o.orderId)).map((o) => [o.orderId, o])).values()]
   const duplicates = all.length - fresh.length
   const articles = fresh.reduce((n, o) => n + o.lines.length, 0)
-  const message = `${fresh.length} new orders (${articles} articles)${duplicates ? `, ${duplicates} already imported` : ''}`
+  const message = `${plural(fresh.length, 'new order')} (${plural(articles, 'article')})${duplicates ? `, ${duplicates} already imported` : ''}`
   if (!fresh.length) return { fileId: null, added: 0, duplicates, message }
   const [file] = await change([
     {

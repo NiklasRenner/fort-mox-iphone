@@ -7,47 +7,47 @@ import type { LinkMethod } from '../api/types'
 export const linkMethodInfo: Record<LinkMethod, { label: string; badge: string | null; explain: string }> = {
   CARDMARKET_ID: {
     label: 'Exact', badge: null,
-    explain: 'Scryfall lists this exact Cardmarket product id.',
+    explain: 'Scryfall names this Cardmarket listing.',
   },
   MANUAL: {
     label: 'Pinned by you', badge: null,
-    explain: 'You picked this printing yourself.',
+    explain: 'You picked this printing.',
   },
   SAME_NUMBER: {
     label: 'Same number', badge: null,
-    explain: 'Cardmarket’s collector number (from your order) and the name point at exactly one Scryfall printing. Cardmarket just sells that printing as more than one product, for example the etched foil.',
+    explain: 'Same name and collector number.',
   },
   FREED_PRINTING: {
     label: 'Left-over printing', badge: null,
-    explain: 'Scryfall gave this printing’s Cardmarket id to a listing in another expansion by mistake (a gold-bordered World Championship card), so it goes to the listing here that has no id. With several such listings, which takes which printing follows Cardmarket’s product order.',
+    explain: 'The only printing left over in the set.',
   },
   OTHER_LISTING: {
     label: 'Same printing', badge: null,
-    explain: 'Scryfall has one printing with this name in the set, and another Cardmarket listing already carries its id. Cardmarket sells it more than once (a stamp or foil treatment), so it is that card.',
+    explain: 'Cardmarket sells this printing more than once.',
   },
   SPECIAL_FOIL: {
     label: 'Special foil', badge: null,
-    explain: 'An extra foil treatment of this printing (for MH3 Commander: ripple foil; LotR Holiday Release: silver foil). Cardmarket sells it as its own listing; Scryfall has one printing for both.',
+    explain: 'A special foil that Cardmarket sells separately.',
   },
   WITHDRAWN: {
     label: 'Banned 2020', badge: 'Banned',
-    explain: 'One of the seven cards Wizards of the Coast banned in 2020 for racist and culturally offensive content. Shown without art or a Scryfall link.',
+    explain: 'Banned by Wizards in 2020 for offensive content. Shown without its picture.',
   },
   SAME_SET: {
     label: 'Same set', badge: 'Variant',
-    explain: 'Cardmarket has a version Scryfall doesn’t list (a promo, alternate frame or numbered variant). We used the card from the same set.',
+    explain: 'The same card from the same set, maybe another version.',
   },
   TWIN_SET: {
     label: 'Other printing', badge: null,
-    explain: 'This Cardmarket expansion is another printing of a Scryfall set with the same card list (for example a foreign white-bordered or black-bordered edition). The art is from that set.',
+    explain: 'The same card from an edition with the same list.',
   },
   NAME_ONLY: {
     label: 'Name only', badge: '≈ Art',
-    explain: 'We couldn’t tie this expansion to a Scryfall set, so the art is the card’s regular printing.',
+    explain: 'The same card, maybe from another set.',
   },
   NONE: {
     label: 'Not found', badge: 'No art',
-    explain: 'No Scryfall card has this name.',
+    explain: 'No card with this name at Scryfall.',
   },
 }
 

@@ -190,7 +190,7 @@ function OwnedResults({ entries, shown, total, perCard, sum, filtered, waiting, 
   return (
     <>
       <div className="totals small">
-        <span>{shown.length} of {total} {perCard ? 'cards' : 'printings'} · {sum.cards} copies</span>
+        <span>{number(shown.length)} of {number(total)} {perCard ? 'cards' : 'printings'} · {number(sum.cards)} copies</span>
         {filtered && shown.length > 0 && (
           <>
             <span>Value <b>{money(sum.valueCents)}</b></span>

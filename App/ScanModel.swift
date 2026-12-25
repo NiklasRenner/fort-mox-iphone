@@ -60,10 +60,7 @@ final class ScanModel {
     }
 
     /// There is a new card list: the scanner reads it the next time it is needed.
-    func forget() {
-        loading = nil
-        spotter = nil
-    }
+    func forget() { loading = nil }
 
     /// Reading the models and the cards takes a second or two.
     func scanner() async throws -> CardScanner {
@@ -82,17 +79,15 @@ final class ScanModel {
         countCards()
         do {
             let scanner = try await scanner()
-            if spotter == nil {
-                let spotter = Spotter(scanner: scanner)
-                spotter.onSeen = { [weak self] seen in Task { @MainActor in self?.show(seen) } }
-                spotter.onCard = { [weak self] photo in Task { @MainActor in self?.take(photo) } }
-                spotter.onMore = { [weak self] photo in Task { @MainActor in self?.takeMore(photo) } }
-                camera.onPicture = { [camera] in spotter.use($0, lens: camera.lens) }
-                self.spotter = spotter
-            }
+            let spotter = Spotter(scanner: scanner)
+            spotter.onSeen = { [weak self] seen in Task { @MainActor in self?.show(seen) } }
+            spotter.onCard = { [weak self] photo in Task { @MainActor in self?.take(photo) } }
+            spotter.onMore = { [weak self] photo in Task { @MainActor in self?.takeMore(photo) } }
+            camera.onPicture = { [camera] in spotter.use($0, lens: camera.lens) }
+            self.spotter = spotter
             try Task.checkCancellation()
             #if !targetEnvironment(simulator)
-            try await camera.start(.init(zoom: settings.zoom))
+            try await camera.start()
             #endif
             guard !Task.isCancelled else { return camera.stop() }  // closed meanwhile
             stage = .ready
@@ -105,12 +100,11 @@ final class ScanModel {
 
     func close() {
         stage = .closed
-        settings.light = false
         camera.stop()
     }
 
-    func set(zoom: Double) { camera.set(.init(zoom: zoom, light: settings.light)) }
-    func set(light: Bool) { camera.set(.init(zoom: settings.zoom, light: light)) }
+    func set(zoom: Double) { camera.change { $0.zoom = zoom } }
+    func set(light: Bool) { camera.change { $0.light = light } }
 
     // MARK: a card is seen
 

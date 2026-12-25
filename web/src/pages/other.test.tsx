@@ -127,7 +127,7 @@ describe('Backup', () => {
   it('shows what is in a file before it takes the place of your cards', async () => {
     const app = openApp('/settings/backup', { status, openBackup: { copies: 2481, decks: 3, orders: 529 }, restoreBackup: undefined })
     fireEvent.click(await screen.findByRole('button', { name: 'Choose a file' }))
-    expect(await screen.findByText(/2481 cards, 3 decks and 529 orders/)).toBeTruthy()
+    expect(await screen.findByText(/2.481 cards, 3 decks and 529 orders/)).toBeTruthy()
     expect(screen.getByText(/replaces the 4 cards/)).toBeTruthy()
     expect(app.changes()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Use this file' }))

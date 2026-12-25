@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { ErrorBox, Loading } from '../components/Loading'
-import { date, money } from '../lib/format'
+import { date, money, plural } from '../lib/format'
 import { orderStatusLabel } from '../lib/orderStatus'
 import { Badge, PageHeader } from '../components/ui'
 
@@ -27,16 +27,15 @@ export default function OrdersPage() {
       </>} />
       <section className="panel flush table-scroll">
       <table className="table hoverable">
-        <thead><tr><th>Date</th><th>Order</th><th className="num">Articles</th><th className="num">Total</th></tr></thead>
+        <thead><tr><th>Order</th><th className="num">Total</th></tr></thead>
         <tbody>
           {list.map((o) => (
             <tr key={o.orderId} className={`clickable ${o.status ? 'struck' : ''}`} onClick={() => navigate(`/settings/orders/${o.orderId}`)}>
-              <td className="nowrap">{date(o.purchasedAt)}</td>
               <td>
-                {o.orderId}
+                {date(o.purchasedAt)}
                 {o.status && <> <Badge tone="accent">{orderStatusLabel[o.status]}</Badge></>}
+                <div className="muted small">{o.orderId} · {plural(o.articleCount, 'article')}</div>
               </td>
-              <td className="num">{o.articleCount}</td>
               <td className="num">{money(o.totalCents)}</td>
             </tr>
           ))}

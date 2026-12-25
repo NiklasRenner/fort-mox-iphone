@@ -60,7 +60,7 @@ export function isoDay(d = new Date()): string {
 
 /** "1 card", "3 cards" */
 export function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
+  return `${count(n)} ${word}${n === 1 ? '' : 's'}`
 }
 
 export function bytes(n: number): string {

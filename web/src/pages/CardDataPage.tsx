@@ -58,15 +58,15 @@ export default function CardDataPage() {
           })}
         </div>
         <table className="table compact">
-          <thead><tr><th>Method</th><th>What it means</th><th className="num">Products</th><th className="num">Yours</th></tr></thead>
+          <thead><tr><th>Method</th><th className="num">Products</th><th className="num">Yours</th></tr></thead>
           <tbody>
             {linkMethodOrder.map((m) => {
               const c = methods.find((x) => x.method === m)
               if (!c) return null
               return (
                 <tr key={m}>
-                  <td><span className="method-dot" style={{ background: methodColor[m] }} />{linkMethodInfo[m].label}</td>
-                  <td className="muted small">{linkMethodInfo[m].explain}</td>
+                  <td><span className="method-dot" style={{ background: methodColor[m] }} />{linkMethodInfo[m].label}
+                    <div className="muted small">{linkMethodInfo[m].explain}</div></td>
                   <td className="num">{count(c.products)}</td>
                   <td className="num">{c.owned}</td>
                 </tr>
