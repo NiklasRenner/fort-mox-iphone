@@ -102,10 +102,12 @@ function Collection() {
             </Link>
           </>
         )}
-        <Link className="stat-link" to="/cards?sort=change">
-          <Stat label={`Since ${date(s.previousPriceDate)}`} value={moneyDelta(monthDelta)} tone={trendClass(monthDelta)}
-                sub={pct(pctChange(s.valuePrevCents, s.valueCents))} />
-        </Link>
+        {s.previousPriceDate && s.previousPriceDate !== s.priceDate && (
+          <Link className="stat-link" to="/cards?sort=change">
+            <Stat label={`Since ${date(s.previousPriceDate)}`} value={moneyDelta(monthDelta)} tone={trendClass(monthDelta)}
+                  sub={pct(pctChange(s.valuePrevCents, s.valueCents))} />
+          </Link>
+        )}
       </section>
 
       {history.data && history.data.length > 1 && (

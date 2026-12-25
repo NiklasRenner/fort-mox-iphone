@@ -28,9 +28,9 @@ struct SimulatorCheck {
         print(await Task.detached { SelfTest.run() }.value)
         try await updateEverything()
         try fillCollection()
+        try await scan()
         try await screens()
         try await killPages()
-        try await scan()
         try await backup()
     }
 
@@ -81,7 +81,7 @@ struct SimulatorCheck {
 
     private func screens() async throws {
         let card = try number("SELECT id_product FROM copy LIMIT 1")
-        for (text, path, name) in [("Collection value", "/", "1-home"), ("2500 copies", "/cards", "2-cards"), ("cards", "/cards?scope=all&q=t:goblin", "3-search"),
+        for (text, path, name) in [("Collection value", "/", "1-home"), ("2.500 copies", "/cards", "2-cards"), ("cards", "/cards?scope=all&q=t:goblin", "3-search"),
                                    ("Prices", "/card/\(card)", "4-card"), ("Test deck", "/decks", "5-decks"), ("/100", "/decks/1", "6-deck"), ("Market movers", "/market", "7-market"),
                                    ("Cards and prices", "/settings/data", "8-data"), ("Save a copy", "/settings/backup", "9-backup")] {
             try await waitFor(text, at: path, name)
@@ -162,6 +162,7 @@ struct SimulatorCheck {
         try check(model.items.count == Self.cards.count, "\(model.items.count) cards were taken")
         try check(model.count == Self.cards.count, "the scanner counts \(model.count) cards")
         try await Task.sleep(for: .seconds(1))
+        try Files.make(URL.documentsDirectory.appending(path: "screenshots"))
         try photograph("12-scanner")
         try await wait("every card is known", seconds: 90) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
         for (item, card) in zip(model.items, Self.cards) {

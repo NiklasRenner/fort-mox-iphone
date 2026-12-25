@@ -26,7 +26,7 @@ export default function MarketPage() {
     <div className="stack">
       <PageArt src={topRiser?.imageArtCrop} artist={topRiser?.artist} />
       <PageHeader title="Market movers"
-                  subtitle={movers.data?.from ? `${date(movers.data.from)} to ${date(movers.data.to)}` : undefined}
+                  subtitle={movers.data?.from && movers.data.from !== movers.data.to ? `${date(movers.data.from)} to ${date(movers.data.to)}` : undefined}
                   actions={<>
                     <Segmented label="Era" value={era} onChange={setEra} options={ERAS} />
                     <Segmented label="Finish" value={foil ? 'foil' : 'nonfoil'} onChange={(v) => setFoil(v === 'foil')}
