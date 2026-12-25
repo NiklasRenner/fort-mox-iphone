@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import { ErrorBox } from '../components/Loading'
 import OrderImport from '../components/OrderImport'
 import { Button, PageHeader, Panel } from '../components/ui'
-import { date } from '../lib/format'
+import { count, date } from '../lib/format'
 import { useUpdateState } from '../lib/useUpdateState'
 
 /** What the phone knows, how fresh it is, and orders to add. */
@@ -11,17 +11,18 @@ export default function DataPage() {
   const qc = useQueryClient()
   const status = useQuery({ queryKey: ['status'], queryFn: api.status }).data
   const files = useQuery({ queryKey: ['files'], queryFn: api.files })
-  const running = !!useUpdateState()?.step
+  const state = useUpdateState()
+  const running = !!state?.step
   const update = useMutation({ mutationFn: api.update, onSuccess: () => qc.invalidateQueries({ queryKey: ['update'] }) })
-  const failed = update.error ?? (status?.update.error && !running ? status.update.error : null)
-  const count = (n: number) => n.toLocaleString('da-DK')
+  const failed = update.error ?? (state?.step === null ? state.error : null)
 
   return (
     <div className="stack">
-      <PageHeader title="Orders and prices" subtitle="Prices are fetched once a day when you open the app, new cards once a week." />
+      <PageHeader title="Orders and prices" />
       <OrderImport />
       <Panel title="Cards and prices" actions={
         <Button disabled={running || update.isPending} onClick={() => update.mutate('everything')}>{running ? 'Updating…' : 'Update now'}</Button>}>
+        <p className="muted small panel-intro">Happens by itself: prices every day, new cards every week.</p>
         {failed && <ErrorBox error={failed} />}
         {status && (
           <dl className="facts">

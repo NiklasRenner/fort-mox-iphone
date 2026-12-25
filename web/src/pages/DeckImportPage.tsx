@@ -23,9 +23,8 @@ export default function DeckImportPage() {
     <div className="stack">
       <PageArt {...DECKS_ART} />
       <PageHeader title="Import a deck" back={{ to: '/decks', label: 'Decks' }}
-                  subtitle={<>In Moxfield: <b>More → Export → Copy plain text</b>, then paste it here. Set codes and collector
-                    numbers keep your exact printings; *F* is foil, *E* etched. The commander is the first card; the
-                    sideboard becomes the maybeboard.</>} />
+                  subtitle={<>In Moxfield: <b>More → Export → Copy plain text</b>. The first card becomes the commander, the sideboard
+                    the maybeboard.</>} />
       {run.data ? <DeckImportReport report={run.data} /> : (
         <Panel>
           <div className="toolbar">

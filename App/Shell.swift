@@ -11,11 +11,13 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
     @ObservationIgnored let backups: Backups
     @ObservationIgnored private(set) lazy var view = makeView()
 
-    var showsScanner = false
-    var backupToSave: BackupFile?
-    var showsBackupPicker = false
-    @ObservationIgnored private var scannerClosed: CheckedContinuation<Void, Never>?
-    @ObservationIgnored private var fileChosen: CheckedContinuation<URL?, Never>?
+    /// The window over the screens, one at a time, and who waits for it to close.
+    enum Window {
+        case scanner(CheckedContinuation<Void, Never>)
+        case saving(BackupFile, CheckedContinuation<URL?, Never>)
+        case choosing(CheckedContinuation<URL?, Never>)
+    }
+    private(set) var window: Window?
 
     init(vault: Vault) {
         self.vault = vault
@@ -30,6 +32,7 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
     func opened() {
         backups.daily()
         updates.daily()
+        scanner.finishWaiting()
     }
 
     private func makeView() -> WKWebView {
@@ -64,17 +67,17 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         case "updateState": return try json(updates.state)
         case "update": updates.start(.init(rawValue: value) ?? .needed)
         case "scan":
-            showsScanner = true
-            await withCheckedContinuation { scannerClosed = $0 }
+            try noWindow()
+            await withCheckedContinuation { window = .scanner($0) }
         case "saveBackup":
             let file = try await backups.temporaryCopy()
-            backupToSave = file
-            let saved = await withCheckedContinuation { fileChosen = $0 }
-            try? FileManager.default.removeItem(at: file.url)
+            defer { try? FileManager.default.removeItem(at: file.url) }
+            try noWindow()
+            let saved = await withCheckedContinuation { window = .saving(file, $0) }
             return try json(["copies": saved == nil ? nil : file.copies])
         case "openBackup":
-            showsBackupPicker = true
-            guard let chosen = await withCheckedContinuation({ fileChosen = $0 }) else { return #"{"copies":null}"# }
+            try noWindow()
+            guard let chosen = await withCheckedContinuation({ window = .choosing($0) }) else { return #"{"copies":null}"# }
             return try json(try await backups.take(chosen))
         case "restoreBackup":
             try await backups.restore()
@@ -87,14 +90,22 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
 
     private func json(_ value: some Encodable) throws -> String { String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
 
-    func scannerDidClose() {
-        scannerClosed?.resume()
-        scannerClosed = nil
+    private func noWindow() throws { if window != nil { throw Problem("Another window is still open.") } }
+
+    func closeScanner() {
+        guard case .scanner(let closed) = window else { return }
+        window = nil
+        closed.resume()
     }
 
+    /// `file` is the one that was saved or chosen, if any.
     func fileWindowClosed(_ file: URL?) {
-        fileChosen?.resume(returning: file)
-        fileChosen = nil
+        switch window {
+        case .saving(_, let closed), .choosing(let closed):
+            window = nil
+            closed.resume(returning: file)
+        case .scanner, nil: break
+        }
     }
 
     // MARK: the web view

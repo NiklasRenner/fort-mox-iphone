@@ -1,95 +1,98 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { api } from '../api/client'
 import type { ScanSession } from '../api/types'
+import { ErrorBox, Loading } from '../components/Loading'
 import PageArt from '../components/PageArt'
+import DeleteSession from '../components/scan/DeleteSession'
 import { Button, ButtonLink, PageHeader, Panel } from '../components/ui'
-import { dayTime, plural } from '../lib/format'
+import { plural } from '../lib/format'
 import { SCAN_ART } from '../lib/pageArt'
 import { useTask } from '../lib/useTask'
 
 /**
- * Scan: one box for the scan session (a deck, say): start one (with a name), continue the open one, or end it. Start
- * and Continue open the camera. Scanned cards then wait under Add scanned cards.
+ * Opens the scanner, and shows what was scanned but not added yet, per session (a deck or a pile). Scanning goes on in the
+ * open session; without one, the first card scanned starts it, and adding its cards ends it.
  */
 export default function ScanPage() {
-  const waiting = useQuery({ queryKey: ['scans-to-add'], queryFn: api.scansToAdd }).data?.length ?? 0
+  const qc = useQueryClient()
+  const q = useQuery({
+    queryKey: ['scan-sessions'], queryFn: api.scanSessions,
+    refetchInterval: ({ state }) => (state.data?.some((s) => s.reading > 0) ? 1000 : false),
+  })
+  const { busy, error, run } = useTask()
+  const [naming, setNaming] = useState(false)
+  const [name, setName] = useState('')
+  if (q.isPending) return <Loading />
+  if (q.error) return <ErrorBox error={q.error} />
+
+  const open = q.data.find((s) => !s.endedAt)
+  const earlier = q.data.filter((s) => s.endedAt)
+  const refresh = () => Promise.all(['scan-sessions', 'scans-to-add'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
+  const scan = () => run(async () => {
+    try {
+      await api.scan()
+    } finally {
+      await refresh()
+    }
+  })
+  const start = () => run(async () => {
+    await api.startScanSession(name)
+    setNaming(false)
+    setName('')
+    try {
+      await api.scan()
+    } finally {
+      await refresh()
+    }
+  })
+
   return (
     <div className="stack scan-hub">
       <PageArt {...SCAN_ART} tall />
-      <PageHeader title="Scan" subtitle="Scan a pile of cards, then add them to your collection." />
-      <SessionBox />
-      <Panel title={waiting ? `${plural(waiting, 'card')} waiting` : 'No cards waiting'} tone="box"
-             actions={<ButtonLink to="/scan/add">Add scanned cards</ButtonLink>}>
-        <p className="muted small">Scanned cards wait here until you add them to your collection or a deck.</p>
-      </Panel>
+      <PageHeader title="Scan" />
+      {naming ? (
+        <Panel title="New session" tone="box">
+          <form className="scan-session-name" onSubmit={(e) => { e.preventDefault(); void start() }}>
+            <label className="field">
+              <span className="field-label">Name</span>
+              {/* the one thing to do here */}
+              {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+              <input autoFocus value={name} placeholder="Gix deck" enterKeyHint="go" onChange={(e) => setName(e.target.value)} />
+            </label>
+            <div className="scan-session-actions">
+              <Button type="submit" variant="primary" size="lg" disabled={busy}>Scan cards</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => setNaming(false)}>Cancel</Button>
+            </div>
+          </form>
+        </Panel>
+      ) : (
+        <Panel title={open?.name} tone="box">
+          {open && <Waiting session={open} />}
+          <div className="scan-session-actions">
+            <Button variant="primary" size="lg" disabled={busy} onClick={() => void scan()}>Scan cards</Button>
+            {open && open.waiting > 0 && <ButtonLink to={`/scan/add?sessions=${open.id}`} size="lg">Add to collection</ButtonLink>}
+            <Button variant="ghost" disabled={busy} onClick={() => setNaming(true)}>New session</Button>
+            {open && open.waiting + open.reading > 0 && <DeleteSession session={open} onDeleted={refresh} />}
+          </div>
+        </Panel>
+      )}
+      {error && <ErrorBox error={error} />}
+      {earlier.map((s) => (
+        <Panel key={s.id} title={s.name} tone="box" actions={s.waiting > 0 && <ButtonLink to={`/scan/add?sessions=${s.id}`}>Add to collection</ButtonLink>}>
+          <Waiting session={s} />
+          <DeleteSession session={s} onDeleted={refresh} />
+        </Panel>
+      ))}
     </div>
   )
 }
 
-function SessionBox() {
-  const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['scan-session'], queryFn: api.currentScanSession })
-  const [naming, setNaming] = useState(false)
-  const [name, setName] = useState('')
-  const [ended, setEnded] = useState<ScanSession | null>(null)
-  const { busy, error, run: runTask } = useTask()
-  const session = q.data ?? null
-
-  const run = (change: () => Promise<unknown>) => void runTask(async () => {
-    await change()
-    for (const key of ['scan-sessions', 'scans-to-add']) void qc.invalidateQueries({ queryKey: [key] })
-    await qc.invalidateQueries({ queryKey: ['scan-session'] })
-  })
-  const start = () => run(async () => {
-    await api.startScanSession(name.trim() || undefined)
-    setName('')
-    setNaming(false)
-    setEnded(null)
-    await api.scan()
-  })
-  const end = () => session && run(async () => setEnded(await api.endScanSession(session.id)))
-
-  if (q.isPending) return <Panel title="Scan session" tone="box"><p className="muted">…</p></Panel>
+function Waiting({ session: { waiting, reading } }: { session: ScanSession }) {
   return (
-    <Panel title={session && !naming ? session.name : naming ? 'New session' : 'Scan session'} tone="box">
-      {session && !naming && (
-        <>
-          <p className="muted small">{plural(session.scanned, 'card')} · started {dayTime(session.startedAt)}</p>
-          <div className="scan-session-actions">
-            <Button variant="primary" size="lg" disabled={busy} onClick={() => run(api.scan)}>Continue</Button>
-            <Button size="lg" disabled={busy} onClick={end}>End session</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => setNaming(true)}>New session</Button>
-          </div>
-        </>
-      )}
-      {naming && (
-        <form className="scan-session-name" onSubmit={(e) => { e.preventDefault(); start() }}>
-          <label className="field">
-            <span className="field-label">Name</span>
-            {/* the one thing to do here */}
-            {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
-            <input autoFocus value={name} placeholder="e.g. Gix deck" enterKeyHint="go" onChange={(e) => setName(e.target.value)} />
-          </label>
-          <div className="scan-session-actions">
-            <Button type="submit" variant="primary" size="lg" disabled={busy}>Start scanning</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => setNaming(false)}>Cancel</Button>
-          </div>
-          {session && <p className="muted small">“{session.name}” is ended first.</p>}
-        </form>
-      )}
-      {!session && !naming && (
-        <>
-          {ended
-            ? <p className="small">Ended “{ended.name}” ({plural(ended.scanned, 'card')}).{ended.scanned > 0 && <> <Link to={`/scan/add?sessions=${ended.id}`}>Add its cards</Link></>}</p>
-            : <p className="muted small">One session per deck or pile, so they can be added one at a time.</p>}
-          <div className="scan-session-actions">
-            <Button variant="primary" size="lg" onClick={() => setNaming(true)}>Start session</Button>
-          </div>
-        </>
-      )}
-      {error && <p className="down small">{error}</p>}
-    </Panel>
+    <p className="muted small">
+      {waiting > 0 || !reading ? `${plural(waiting, 'card')} to add` : null}{waiting > 0 && reading > 0 && ', '}
+      {reading > 0 && `${reading} still being recognised`}
+    </p>
   )
 }

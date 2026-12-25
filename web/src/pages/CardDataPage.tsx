@@ -6,6 +6,7 @@ import CardTile from '../components/CardTile'
 import { ErrorBox, Loading } from '../components/Loading'
 import Stat from '../components/Stat'
 import { Badge, Button, PageHeader, Panel, Segmented } from '../components/ui'
+import { count } from '../lib/format'
 import { linkMethodInfo, linkMethodOrder } from '../lib/linkMethod'
 
 /** Certain matches in the text's tints, light to dark; the ones to check in the accent; not found in the loss colour. */
@@ -40,17 +41,13 @@ export default function CardDataPage() {
 
   return (
     <div className="stack">
-      <PageHeader title="Card data" subtitle={<>
-        Cardmarket and Scryfall number cards differently. Every Cardmarket expansion is anchored to one Scryfall set,
-        and every card records how it was matched, so nothing is a silent guess.
-      </>} />
+      <PageHeader title="Matching" subtitle="How Cardmarket's prices were matched to Scryfall's cards." />
 
       <section className="stats">
-        <Stat label="Your cards, certain" value={`${ownedCertain} / ${owned}`} sub="exact id, same number or printing, or pinned by you" />
-        <Stat label="All products, certain" value={`${Math.round(100 * certain.reduce((s, m) => s + m.products, 0) / Math.max(total, 1))}%`}
-              sub={`of ${total.toLocaleString()} Magic singles`} />
-        <Stat label="Expansions anchored" value={`${expansions.filter((e) => e.anchorSetCode).length} / ${expansions.length}`}
-              sub="tied to a Scryfall set" />
+        <Stat label="Yours, certain" value={`${ownedCertain} / ${owned}`} />
+        <Stat label="All cards, certain" value={`${Math.round(100 * certain.reduce((s, m) => s + m.products, 0) / Math.max(total, 1))}%`}
+              sub={`of ${count(total)} `} />
+        <Stat label="Sets matched" value={`${expansions.filter((e) => e.anchorSetCode).length} / ${expansions.length}`} />
       </section>
 
       <Panel title="How cards were matched">
@@ -70,7 +67,7 @@ export default function CardDataPage() {
                 <tr key={m}>
                   <td><span className="method-dot" style={{ background: methodColor[m] }} />{linkMethodInfo[m].label}</td>
                   <td className="muted small">{linkMethodInfo[m].explain}</td>
-                  <td className="num">{c.products.toLocaleString()}</td>
+                  <td className="num">{count(c.products)}</td>
                   <td className="num">{c.owned}</td>
                 </tr>
               )
@@ -80,7 +77,7 @@ export default function CardDataPage() {
       </Panel>
 
       <Panel title="Your cards that aren't certain" count={mine.data?.length}>
-        <p className="muted small panel-intro">Open a card and use “Pick the right printing” to settle it. Your picks are kept in your backup.</p>
+        <p className="muted small panel-intro">Open one to pick the right printing.</p>
         {mine.isLoading ? <Loading what="Loading" /> : mine.error ? <ErrorBox error={mine.error} /> :
           mine.data!.length === 0 ? <p className="muted">All of your cards are matched exactly.</p> : (
             <div className="grid">{mine.data!.map((c) => <CardTile key={c.idProduct} card={c} />)}</div>

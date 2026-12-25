@@ -35,7 +35,7 @@ export default function AddCard({ deckId, onAdded }: { deckId: number; onAdded: 
         <label className="deck-add-input">
           <span className="deck-add-plus" aria-hidden>+</span>
           <input ref={input} value={text} onChange={(e) => setText(e.target.value)} aria-label="Add a card"
-                 placeholder="Add a card: a name, or a search like t:creature i:wb"
+                 placeholder="Add a card"
                  onKeyDown={(e) => { if (e.key === 'Enter' && list[0]) add.mutate(list[0].idProduct) }} />
         </label>
       </div>

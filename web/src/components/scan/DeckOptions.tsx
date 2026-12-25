@@ -26,13 +26,10 @@ export default function DeckOptions({ value, onChange, cards, defaultName }: {
       <label className="check">
         <input type="checkbox" checked={value.on}
                onChange={(e) => set({ on: e.target.checked, name: value.name || defaultName || defaultDeckName() })} />
-        Also save these as a deck
+        Also save all {plural(cards.length, 'card')} as a deck
       </label>
       {value.on && (
         <>
-          <p className="small muted">
-            All {plural(cards.length, 'card')} go into the deck, also the ones you already own and skip for the collection.
-          </p>
           <Segmented label="Which deck" value={value.mode} options={[['new', 'New deck'], ['existing', 'Existing deck']] as const}
                      onChange={(mode) => set({ mode })} />
           {value.mode === 'new' ? (
@@ -73,7 +70,7 @@ function CommanderPicker({ cards, value, onChange }: { cards: ScanToAdd[]; value
   const chosenPrintings = new Set(chosen.map((e) => e.photo.printingId))
   const options = commanderChoices(cards, typed).filter((e) => !chosenPrintings.has(e.photo.printingId)).slice(0, 12)
   return (
-    <Field label="Commander" hint={chosen.length ? 'Everything else goes in the main deck.' : 'Pick your commander (both, for partners).'}>
+    <Field label="Commander">
       {chosen.length > 0 && (
         <div className="commander-chosen">
           {chosen.map((e) => (

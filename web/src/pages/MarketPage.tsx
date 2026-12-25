@@ -26,19 +26,19 @@ export default function MarketPage() {
     <div className="stack">
       <PageArt src={topRiser?.imageArtCrop} artist={topRiser?.artist} />
       <PageHeader title="Market movers"
-                  subtitle={movers.data?.from ? <>Card value {date(movers.data.from)} → {date(movers.data.to)} (the higher of trend and low, like your collection)</> : 'Biggest value changes over the last week.'}
+                  subtitle={movers.data?.from ? `${date(movers.data.from)} to ${date(movers.data.to)}` : undefined}
                   actions={<>
                     <Segmented label="Era" value={era} onChange={setEra} options={ERAS} />
                     <Segmented label="Finish" value={foil ? 'foil' : 'nonfoil'} onChange={(v) => setFoil(v === 'foil')}
                                options={[['nonfoil', 'Non-foil'], ['foil', 'Foil']]} />
                     <select value={minCents} onChange={(e) => setMin(Number(e.target.value))} aria-label="Minimum price">
-                      {THRESHOLDS.map((t) => <option key={t} value={t}>Worth at least {money(t)}</option>)}
+                      {THRESHOLDS.map((t) => <option key={t} value={t}>From {money(t, { short: true })}</option>)}
                     </select>
                   </>} />
       {movers.isLoading && <Loading />}
       {movers.error && <ErrorBox error={movers.error} />}
       {movers.data && movers.data.risers.length === 0 && (
-        <p className="empty">Need at least two price guides on different days to show movers.</p>
+        <p className="empty">Shows up once there are prices from two different days.</p>
       )}
       {movers.data && movers.data.risers.length > 0 && (
         <div className="two-col">

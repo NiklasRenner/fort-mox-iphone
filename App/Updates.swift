@@ -4,11 +4,27 @@ import UIKit
 @MainActor
 final class Updates {
     enum What: String { case needed, everything, links }
-    struct State: Encodable {
-        var step: String?, part: Double?, error: String?
+    /// See UpdateState in web/src/api/types.ts.
+    enum State: Encodable {
+        case idle(error: String?)
+        /// `part` of 1 when it is known how long the step takes.
+        case running(step: String, part: Double?)
+
+        var step: String? { if case .running(let step, _) = self { step } else { nil } }
+        var error: String? { if case .idle(let error) = self { error } else { nil } }
+
+        private enum Keys: CodingKey { case step, part, error }
+        func encode(to encoder: any Encoder) throws {
+            var out = encoder.container(keyedBy: Keys.self)
+            try out.encode(step, forKey: .step)
+            switch self {
+            case .idle(let error): try out.encode(error, forKey: .error)
+            case .running(_, let part): try out.encode(part, forKey: .part)
+            }
+        }
     }
 
-    private(set) var state = State()
+    private(set) var state = State.idle(error: nil)
     /// The scanner's card list has changed.
     var onNewCards: (() -> Void)?
 
@@ -31,14 +47,14 @@ final class Updates {
             linksAsked = linksAsked || what == .links
             return
         }
-        state = State(step: what == .links ? "Matching cards and prices" : "Looking for new cards and prices")
+        state = .running(step: what == .links ? "Matching cards and prices" : "Looking for new cards and prices", part: nil)
         Task {
             // so that it can finish when you leave the app for a moment
             let time = UIApplication.shared.beginBackgroundTask()
             defer { UIApplication.shared.endBackgroundTask(time) }
             var error: String?
             do { error = try await run(what) } catch let failure { error = failure.localizedDescription }
-            state = State(error: error)
+            state = .idle(error: error)
             if linksAsked {
                 linksAsked = false
                 start(.links)
@@ -83,7 +99,7 @@ final class Updates {
         defer { for file in [files.cards, files.tags, files.products, files.prices].compactMap({ $0 }) { try? FileManager.default.removeItem(atPath: file) } }
         let vault = vault
         try await Task.detached(priority: .userInitiated) {
-            try vault.update(files) { step in Task { @MainActor in self.state.step = step } }
+            try vault.update(files) { step in Task { @MainActor in self.state = .running(step: step, part: nil) } }
             if files.cards != nil || !Files.exists(Files.cardList) {
                 let fresh = Files.data.appending(path: "cards.new")
                 try vault.writeCardList(fresh.path)
@@ -129,10 +145,8 @@ final class Updates {
 
     /// Downloads to a file and returns its path.
     private func download(_ address: String, as name: String, _ step: String, size: Double? = nil) async throws -> String {
-        state.step = step
-        state.part = size == nil ? nil : 0
-        defer { state.part = nil }
-        let watcher = ProgressWatcher(total: size) { part in Task { @MainActor in if self.state.step == step { self.state.part = part } } }
+        state = .running(step: step, part: size == nil ? nil : 0)
+        let watcher = ProgressWatcher(total: size) { part in Task { @MainActor in if self.state.step == step { self.state = .running(step: step, part: part) } } }
         let (temporary, response) = try await URLSession.shared.download(for: Self.request(address), delegate: watcher)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw Problem("\(step) failed: \(URL(string: address)?.host() ?? "the site") answered \((response as? HTTPURLResponse)?.statusCode ?? 0).")

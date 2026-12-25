@@ -143,12 +143,17 @@ cv::Mat photo(CVPixelBufferRef buffer) {
 @implementation ScanResult
 @end
 
+@implementation CardOutline {
+@public
+    fortmox::Outline value;
+}
+@end
+
 @implementation CardScanner {
     CardPictures *pictures;
     std::unique_ptr<CardList> cards;
     std::unique_ptr<fortmox::Recognizer> recognizer;
     std::unique_ptr<CardWatcher> watcher;
-    fortmox::Outline outline;  // of the picture last looked at
 }
 
 + (CGRect)guide { return CGRectMake(GUIDE.x, GUIDE.y, GUIDE.w, GUIDE.h); }
@@ -189,29 +194,28 @@ cv::Mat photo(CVPixelBufferRef buffer) {
 - (Seen)look:(CVPixelBufferRef)picture {
     try {
         cv::Mat now = photo(picture);
-        return [self lookAt:now];
+        _outline = [CardOutline new];
+        _outline->value = recognizer->findCard(now);
+        auto seen = watcher->look(now, _outline->value.corners);
+        if (seen == CardWatcher::See::Moving) recognizer->prepare(now, _outline->value.corners);
+        return (Seen)seen;
     } catch (const std::exception &e) {
         NSLog(@"look: %s", e.what());
         return SeenNothing;
     }
 }
 
-- (Seen)lookAt:(const cv::Mat &)picture {
-    outline = recognizer->findCard(picture);
-    auto seen = watcher->look(picture, outline.corners);
-    if (seen == CardWatcher::See::Moving) recognizer->prepare(picture, outline.corners);
-    return (Seen)seen;
-}
+- (BOOL)sameAgain { return watcher->sameAgain(); }
 
 - (void)scanAgain { watcher->again(); }
 
-- (ScanResult *)scan:(CVPixelBufferRef)picture error:(NSError **)error { return [self scanPhoto:photo(picture) error:error]; }
-
-- (ScanResult *)scanPhoto:(const cv::Mat &)picture error:(NSError **)error {
+- (ScanResult *)recognize:(NSData *)jpeg outline:(CardOutline *)outline error:(NSError **)error {
     try {
         NSInteger before = pictures.downloaded;
         CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
-        auto found = recognizer->recognize(picture, GUIDE, &outline);
+        cv::Mat picture = decoded(jpeg);
+        if (picture.empty()) throw std::runtime_error("the photo can't be read");
+        auto found = recognizer->recognize(picture, GUIDE, outline ? &outline->value : nullptr);
         NSMutableDictionary *times = [NSMutableDictionary dictionaryWithObject:@((CFAbsoluteTimeGetCurrent() - start) * 1000) forKey:@"total"];
         for (auto &[step, ms] : found.millis) times[text(step)] = @(ms);
 
@@ -245,12 +249,12 @@ cv::Mat photo(CVPixelBufferRef buffer) {
     }
 }
 
-- (ScanResult *)scanDrawnPhotoOf:(NSString *)set number:(NSString *)number error:(NSError **)error {
-    try {
+- (CVPixelBufferRef)drawnTableWith:(NSString *)set number:(NSString *)number {
+    cv::Mat table(1920, 1080, CV_8UC3, cv::Scalar(120, 140, 150));
+    if (set && number) {
         auto *card = cards->find(set.UTF8String, number.UTF8String);
-        cv::Mat picture = card ? cards->picture(card->id) : cv::Mat();
-        if (picture.empty()) throw std::runtime_error("no picture for " + std::string(set.UTF8String) + " " + number.UTF8String);
-        cv::Mat table(1920, 1080, CV_8UC3, cv::Scalar(120, 140, 150)), warped, mask;
+        cv::Mat picture = card ? cards->picture(card->id) : cv::Mat(), warped, mask;
+        if (picture.empty()) return nullptr;
         float w = picture.cols, h = picture.rows;
         std::vector<cv::Point2f> from{{0, 0}, {w, 0}, {w, h}, {0, h}}, to{{232, 530}, {850, 514}, {866, 1390}, {214, 1402}};
         auto turn = cv::getPerspectiveTransform(from, to);
@@ -258,16 +262,14 @@ cv::Mat photo(CVPixelBufferRef buffer) {
         cv::warpPerspective(cv::Mat(picture.size(), CV_8U, cv::Scalar(255)), mask, turn, table.size());
         warped.copyTo(table, mask);
         cv::GaussianBlur(table, table, {0, 0}, 1.2);
-        for (int i = 0; i < 2; i++) watcher->look(table, {});  // an empty table first
-        if ([self lookAt:table] != SeenMoving) throw std::runtime_error("first look: expected a moving card");
-        if ([self lookAt:table] != SeenScan) throw std::runtime_error("second look: expected a scan");
-        auto *result = [self scanPhoto:table error:error];
-        if ([self lookAt:table] != SeenSameCard) throw std::runtime_error("third look: expected the same card");
-        return result;
-    } catch (const std::exception &e) {
-        if (error) *error = failure(e);
-        return nil;
     }
+    CVPixelBufferRef out = nullptr;
+    CVPixelBufferCreate(nullptr, table.cols, table.rows, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)@{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}}, &out);
+    CVPixelBufferLockBaseAddress(out, 0);
+    cv::Mat bgra(table.rows, table.cols, CV_8UC4, CVPixelBufferGetBaseAddress(out), CVPixelBufferGetBytesPerRow(out));
+    cv::cvtColor(table, bgra, cv::COLOR_BGR2BGRA);
+    CVPixelBufferUnlockBaseAddress(out, 0);
+    return out;
 }
 
 @end

@@ -65,7 +65,7 @@ describe('Orders', () => {
 describe('Import', () => {
   const status: Status = {
     products: 3, scryfallCards: 2, orders: 1, orderLines: 2, collectionCards: 4, prices: { snapshots: 2, first: '2026-12-19', last: '2026-12-20' },
-    cardsMade: '2026-12-18T10:00:00Z', tagsMade: null, update: { step: null, part: null, error: null },
+    cardsMade: '2026-12-18T10:00:00Z', tagsMade: null, update: { step: null, error: null },
   }
   const line = {
     id: 31, idProduct: 1, name: 'Sol Ring', expansion: null, quantity: 2, foil: false, unitPriceCents: 80, purchasedAt: '2026-01-10',

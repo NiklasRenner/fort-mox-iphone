@@ -15,8 +15,7 @@ export default function PrintingPicker({ card, onDone }: { card: CardSummary; on
     <section className="printings picker">
       <h2>Which printing is this? <span className="muted">Cardmarket calls it “{card.name}” in {card.setName ?? 'an unknown set'}</span></h2>
       <p className="muted small panel-intro">
-        Pick the Scryfall printing that matches. Your pick is kept in your backup and wins over the automatic match,
-        also after new catalog downloads. The current match is outlined.
+        Your pick is kept, also when the cards are updated.
       </p>
       {candidates.isLoading ? <Loading what="Finding printings" /> : candidates.error ? <ErrorBox error={candidates.error} /> : (
         candidates.data!.length === 0 ? <p className="muted">Scryfall has no card with this name.</p> : (

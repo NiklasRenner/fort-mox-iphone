@@ -2,6 +2,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/features2d.hpp>
 #include <opencv2/imgproc.hpp>
+#include <mutex>
 #include <vector>
 
 namespace fortmox {
@@ -27,7 +28,7 @@ public:
         int inliers = 0;
         std::vector<cv::Point2f> corners;  // in the whole photo
     };
-    /// Looks everywhere in the area.
+    /// Looks everywhere in the area. Both may be asked from several threads.
     Match match(const Details& reference);
     /// Looks only near where each detail should be, given the card's corners in the photo (top left, clockwise).
     Match matchNear(const Details& reference, const std::vector<cv::Point2f>& corners);
@@ -39,6 +40,7 @@ private:
     cv::Size size;
     Details details;
     cv::Ptr<cv::FlannBasedMatcher> matcher;
+    std::once_flag ready;  // of the matcher
 };
 
 /// Could these four corners be a card? Stops an empty table from matching a plain land.

@@ -137,52 +137,96 @@ struct SimulatorCheck {
 
     // MARK: scanner
 
+    private var model: ScanModel { shell.scanner }
+
+    /// Lays drawn cards under the camera one after the other, and closes the scanner while the last ones are still unknown.
     private func scan() async throws {
-        let scanner = try await Task.detached { try SendableScanner.make() }.value
-        for (set, number) in Self.cards {
-            let r = try scanner.value.scanDrawnPhoto(of: set, number: number)
-            let found = r.versions.map { "\($0.set) \($0.number)" }
-            print("\(set) \(number): sure \(r.verdict == .sure), found \(found), asks \(r.askVersion), \(Int(truncating: r.milliseconds["total"] ?? 0)) ms, \(r.picturesDownloaded) downloads")
-            try check(r.verdict == .sure && found.contains("\(set) \(number)") && (r.askVersion || found.first == "\(set) \(number)"), "wrong answer for \(set) \(number)")
-            shell.scanner.add(.init(id: UUID(), result: r))
+        let scanner = try await model.scanner()
+        await javaScript("window.webkit.messageHandlers.shell.postMessage(['scan']).then(() => { window.scannerClosed = 'closed' }); ''")
+        try await wait("the scanner opens") { model.stage == .ready }
+        model.set(zoom: 3)
+        model.set(light: true)
+        try await wait("zoom and light change") { model.settings == .init(zoom: 3, light: true) }
+        model.set(light: false)
+        guard let table = scanner.drawnTable(with: nil, number: nil) else { throw Problem("no table drawn") }
+        for (i, card) in Self.cards.enumerated() {
+            guard let picture = scanner.drawnTable(with: card.0, number: card.1) else { throw Problem("\(card) wasn't drawn") }
+            let start = Date.now
+            try await show(picture) { model.items.count == i + 1 }
+            print("\(card.0) \(card.1): photographed after \(Self.seconds(start)), \(try number("SELECT COUNT(*) FROM scan WHERE state = 'new'")) not known yet")
+            for _ in 0..<3 {
+                await model.camera.show(table)
+                try await Task.sleep(for: .milliseconds(160))
+            }
         }
-        try await scannerScreen(scanner)
-        try await waitFor("6 cards waiting", at: "/scan", "10-scan")
-        try await waitFor("6 scans picked", at: "/scan/add", "11-scan-add")
-        let start = Date.now, r = try scanner.value.scanDrawnPhoto(of: "ltr", number: "322")
-        for _ in 0..<100 {
-            let scan = ScanWorker.Scan(id: UUID(), result: r)
-            shell.scanner.add(scan)
-            shell.scanner.add(scan)  // sent twice, saved once
+        try check(model.items.count == Self.cards.count, "\(model.items.count) cards were taken")
+        try check(model.count == Self.cards.count, "the scanner counts \(model.count) cards")
+        try await Task.sleep(for: .seconds(1))
+        try photograph("12-scanner")
+        try await wait("every card is known", seconds: 90) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
+        for (item, card) in zip(model.items, Self.cards) {
+            guard case .known(let r, let finishes, _) = item.state else { throw Problem("\(card) ended as \(item.state)") }
+            let found = r.versions.map { "\($0.set) \($0.number)" }, wanted = "\(card.0) \(card.1)"
+            print("\(wanted): \(r.verdict), found \(found), asks \(r.askVersion), \(finishes), \(r.milliseconds.mapValues(Int.init).sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")) ms")
+            try check(r.verdict == .sure && found.contains(wanted) && (r.askVersion || found.first == wanted), "wrong answer for \(wanted)")
         }
-        print("100 scans saved behind the page: \(Self.seconds(start))")
-        try check(shell.scanner.trouble == nil, shell.scanner.trouble ?? "")
-        try check(try number("SELECT COUNT(*) FROM scan") == 106, "not every scan was saved exactly once")
+        try await Task.sleep(for: .seconds(2))  // for the card pictures
+        try photograph("13-scanner-known")
+
+        let bear = model.items[2].id  // mh3 226 comes in foil too
+        model.setFinish("foil", for: bear)
+        try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(bear.uuidString)' AND finish = 'foil'") == 1, "the finish wasn't saved")
+        model.remove(model.items[5].id)
+        try check(model.count == 5, "a removed card still counts")
+        let twice = CardPhoto(id: UUID(), jpeg: try Data(contentsOf: ScanLog.photo(bear)), outline: nil)
+        model.take(twice)
+        model.take(twice)
+        try check(try number("SELECT COUNT(*) FROM scan") == 7, "a photo sent twice was saved twice")
+        shell.closeScanner()
+        try await wait("the scanner closes") { model.stage == .closed }
+        try await wait("a card is recognised after the scanner closed", seconds: 30) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
+        try await Task.sleep(for: .seconds(1))
+        try check(await javaScript("window.scannerClosed") == "closed", "the page wasn't told that the scanner closed")
+
+        // as after the phone stopped the app: one with its photo, one without
+        let left = UUID(), lost = UUID()
+        try FileManager.default.copyItem(at: ScanLog.photo(bear), to: ScanLog.photo(left))
+        for id in [left, lost] {
+            try shell.vault.change([("INSERT INTO scan (uuid, session_id, taken_at, state) VALUES (:id, (SELECT MAX(id) FROM scan_session), '2026-01-01T10:00:00Z', 'new')", ["id": id.uuidString])])
+        }
+        model.finishWaiting()
+        try await wait("the cards that were left are looked at", seconds: 30) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
+        try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(left.uuidString)' AND printing_id IS NOT NULL") == 1, "the card that was left isn't known")
+        try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(lost.uuidString)' AND printing_id IS NULL") == 1, "a card without a photo got a name")
         try check(try number("SELECT COUNT(*) FROM scan_session") == 1, "the scans are in more than one session")
+        try check(model.trouble == nil, model.trouble ?? "")
+        try await waitFor("8 cards to add", at: "/scan", "10-scan")
+        try await waitFor("Which card?", at: "/scan/add", "11-scan-add")
+        print(model.report)
     }
 
-    /// Opens the scanner as the Scan page does, changes the finish of the last card, and closes it again.
-    private func scannerScreen(_ scanner: SendableScanner) async throws {
-        await javaScript("window.webkit.messageHandlers.shell.postMessage(['scan']).then(() => { window.scannerClosed = 'closed' }); ''")
+    /// The same picture again and again, as a camera above a card that lies still.
+    private func show(_ picture: CVPixelBuffer, until done: () -> Bool) async throws {
         let start = Date.now
-        while shell.scanner.stage != .ready {
-            try check(Date.now.timeIntervalSince(start) < 20, "the scanner doesn't open: \(shell.scanner.stage)")
+        while !done() {
+            try check(Date.now.timeIntervalSince(start) < 15, "the card isn't seen: \(model.hint)")
+            await model.camera.show(picture)
+            try await Task.sleep(for: .milliseconds(33))
+        }
+    }
+
+    private func wait(_ what: String, seconds: Double = 20, until done: () throws -> Bool) async throws {
+        let start = Date.now
+        while try !done() {
+            try check(Date.now.timeIntervalSince(start) < seconds, "it takes too long until \(what)")
             try await Task.sleep(for: .milliseconds(50))
         }
-        let id = UUID()
-        shell.scanner.add(.init(id: id, result: try scanner.value.scanDrawnPhoto(of: "mh3", number: "226")))
-        shell.scanner.setFinish("foil")
-        try await Task.sleep(for: .seconds(2))
-        if let window = shell.view.window {
-            let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
-            try picture.pngData()?.write(to: URL.documentsDirectory.appending(path: "screenshots/12-scanner.png"))
-        }
-        try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(id.uuidString)' AND finish = 'foil'") == 1, "the finish wasn't saved")
-        shell.scanner.remove()
-        try shell.vault.change([("DELETE FROM scan WHERE uuid = :id AND state = 'skipped'", ["id": id.uuidString])])
-        shell.showsScanner = false
-        try await Task.sleep(for: .seconds(2))
-        try check(await javaScript("window.scannerClosed") == "closed", "the page wasn't told that the scanner closed")
+    }
+
+    private func photograph(_ name: String) throws {
+        guard let window = shell.view.window else { return }
+        let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        try picture.pngData()?.write(to: URL.documentsDirectory.appending(path: "screenshots/\(name).png"))
     }
 
     // MARK: backup

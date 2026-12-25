@@ -24,7 +24,7 @@ const CHANGES = /^(accept|add|change|create|decline|delete|end|import|pin|restor
 /** Opens the whole app at an address, on made-up answers, on a wide or a phone screen. A question without an answer fails. */
 export function openApp(address: string, answers: Answers, { phone = false } = {}) {
   const asked: [Name, ...unknown[]][] = []
-  const known: Answers = { status: { products: 3 }, updateState: { step: null, part: null, error: null }, cardTags: [], ...answers }
+  const known: Answers = { status: { products: 3 }, updateState: { step: null, error: null }, cardTags: [], ...answers }
   for (const name of Object.keys(api) as (keyof typeof api)[]) {
     if (name === 'scanImageUrl') continue
     vi.spyOn(api as Record<string, (...args: unknown[]) => unknown>, name).mockImplementation(async (...args: unknown[]) => {

@@ -72,7 +72,6 @@ export default function CardInspector({ deck, card: c, open, busy, error, onClos
           </span>
         </div>
         {error && <ErrorBox error={error} />}
-        <p className="inspector-keys muted small">In the list: ↑ ↓ move · + − copies · Delete removes</p>
       </aside>
     </>
   )
@@ -150,7 +149,7 @@ function QtyInput({ value, onChange }: { value: number; onChange: (q: number) =>
 }
 
 /**
- * Keeps the side panel in view without a scrollbar of its own. It sticks under the top bar; when it is taller than the
+ * Keeps the side panel in view without a scrollbar of its own. When it is taller than the
  * window, its sticky top goes negative by the difference, so scrolling the page first brings its bottom into view and
  * then it stays put (an inner scrollbar was what showed at high screen scaling). Sets --sticky-top on the element.
  */
@@ -160,9 +159,8 @@ function useStickyTop() {
     const el = ref.current
     if (!el) return
     const update = () => {
-      const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 60
       const gap = 16
-      el.style.setProperty('--sticky-top', `${Math.min(bar + gap, window.innerHeight - el.offsetHeight - gap)}px`)
+      el.style.setProperty('--sticky-top', `${Math.min(gap, window.innerHeight - el.offsetHeight - gap)}px`)
     }
     update()
     window.addEventListener('resize', update)

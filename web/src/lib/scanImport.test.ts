@@ -28,7 +28,7 @@ describe('decide', () => {
 
 describe('sessions', () => {
   const session = (id: number, name: string): ScanSession =>
-    ({ id, name, startedAt: '2026-12-18T20:00:00Z', endedAt: null, scanned: 0, pending: 0 })
+    ({ id, name, startedAt: '2026-12-18T20:00:00Z', endedAt: null, waiting: 0, reading: 0 })
   const at = (id: number, sessionId: number | null): ScanToAdd => ({ ...entry(1, 0), photo: { id, sessionId } as ScanPhoto })
 
   it('groups waiting scans by session, oldest first, earlier scans before all', () => {

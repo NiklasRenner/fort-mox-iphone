@@ -23,19 +23,31 @@ typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 @property(readonly) NSInteger picturesChecked, picturesDownloaded;
 @end
 
-/// The C++ scanner for Swift. Use it from one queue at a time.
+/// Where a card lies in a picture.
+@interface CardOutline : NSObject
+@end
+
+/// The C++ scanner for Swift. `look:` and what belongs to it on one queue, `recognize:` on another.
 @interface CardScanner : NSObject
 - (nullable instancetype)initWithModels:(NSString *)models cardList:(NSString *)list pictures:(NSString *)pictures error:(NSError **)error;
 @property(readonly) NSInteger printings, fingerprints;
 /// The part of the camera picture the card should be in, as fractions.
 @property(class, readonly) CGRect guide;
 
-/// Looks at a camera picture (BGRA, upright). `SeenScan` means: call `scan:` with this same picture.
+/// Looks at a camera picture (BGRA, upright). `SeenScan` means: this is a new card, lying still.
 - (Seen)look:(CVPixelBufferRef)picture;
+/// Of the picture last looked at.
+@property(readonly) CardOutline *outline;
+/// Whether that picture shows the last new card once more, lying still.
+@property(readonly) BOOL sameAgain;
+/// Take the card that lies there for a new one.
 - (void)scanAgain;
-- (nullable ScanResult *)scan:(CVPixelBufferRef)picture error:(NSError **)error;
-/// Puts a card's Scryfall picture on a table, scans it and says what it found. For the simulator, which has no camera.
-- (nullable ScanResult *)scanDrawnPhotoOf:(NSString *)set number:(NSString *)number error:(NSError **)error;
+
+/// Which card is in this photo (a JPEG)? Takes about a second. `outline` saves some of that.
+- (nullable ScanResult *)recognize:(NSData *)photo outline:(nullable CardOutline *)outline error:(NSError **)error;
+
+/// A camera picture of an empty table, or with this card's Scryfall picture lying on it. For the simulator, which has no camera.
+- (nullable CVPixelBufferRef)drawnTableWith:(nullable NSString *)set number:(nullable NSString *)number CF_RETURNS_RETAINED;
 @end
 
 NS_ASSUME_NONNULL_END

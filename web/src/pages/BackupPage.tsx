@@ -11,11 +11,11 @@ export default function BackupPage() {
   const save = useMutation({ mutationFn: () => api.saveBackup() })
   return (
     <div className="stack">
-      <PageHeader title="Backup" subtitle="Your cards, orders, decks and their price history live only on this phone. A backup is one file with all of it." />
+      <PageHeader title="Backup" />
       <Panel title="Save a backup" actions={<Button variant="primary" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save a copy'}</Button>}>
-        <p className="muted small">Keep it in iCloud Drive or send it to your computer. It holds what you paid, so don't share it.</p>
-        <p className="muted small">The app also keeps a copy of each of the last 7 days you used it, in the Files app under Fort Mox, Backups.
-          Those are lost with the phone.</p>
+        <p className="muted small">Your cards, orders and decks are only on this phone. Keep a copy somewhere else, such as iCloud Drive. It
+          shows what you paid, so don't share it.</p>
+        <p className="muted small">Copies of the last 7 days are in the Files app, under Fort Mox.</p>
         {save.error && <ErrorBox error={save.error} />}
         {save.data?.copies != null && <p className="up small" role="status">Saved, with {plural(save.data.copies, 'card')}.</p>}
       </Panel>

@@ -4,7 +4,10 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import type { CollectionEntry } from '../api/types'
 import CardTile from '../components/CardTile'
+import { GearIcon } from '../components/icons'
+import Legal from '../components/Legal'
 import { ErrorBox, Loading } from '../components/Loading'
+import Logo from '../components/Logo'
 import PageArt from '../components/PageArt'
 import PriceChart from '../components/PriceChart'
 import Stat from '../components/Stat'
@@ -22,6 +25,19 @@ const SHOWCASE = 6
  * and panel opens the Cards page sorted to match, where the full list lives.
  */
 export default function HomePage() {
+  return (
+    <>
+      <header className="home-bar">
+        <span className="brand"><Logo /><span>Fort Mox</span></span>
+        <Link to="/settings" className="icon-link" aria-label="Settings"><GearIcon /></Link>
+      </header>
+      <Collection />
+      <Legal />
+    </>
+  )
+}
+
+function Collection() {
   const summary = useQuery({ queryKey: ['collection', 'summary'], queryFn: api.collectionSummary })
   const entries = useQuery({ queryKey: ['collection', 'entries'], queryFn: api.collection })
   const history = useQuery({ queryKey: ['collection', 'history'], queryFn: api.valueHistory })
@@ -46,8 +62,7 @@ export default function HomePage() {
     return (
       <div className="hero-empty">
         <h1>Your fort is empty</h1>
-        <p>Scan your cards, or import the order export from Cardmarket. Do you have a Fort Mox file from a computer or another
-          phone? Then start with that.</p>
+        <p>Scan your cards, import your Cardmarket orders, or open a Fort Mox file from a computer or another phone.</p>
         <div className="toolbar">
           <ButtonLink to="/scan" variant="primary">Scan cards</ButtonLink>
           <ButtonLink to="/settings/data">Import orders</ButtonLink>
@@ -76,13 +91,17 @@ export default function HomePage() {
         </div>
       </header>
       <section className="stats">
-        <Link className="stat-link" to="/cards?sort=value">
-          <Stat label="Paid" value={money(s.paidCents)} sub="for cards with a known price" />
-        </Link>
-        <Link className="stat-link" to="/cards?sort=gain">
-          <Stat label="Gain since bought" value={moneyDelta(totalGain)} tone={trendClass(totalGain)}
-                sub={pct(pctChange(s.paidCents, s.pricedValueCents))} />
-        </Link>
+        {s.paidCents > 0 && (
+          <>
+            <Link className="stat-link" to="/cards?sort=value">
+              <Stat label="Paid" value={money(s.paidCents)} />
+            </Link>
+            <Link className="stat-link" to="/cards?sort=gain">
+              <Stat label="Gain since bought" value={moneyDelta(totalGain)} tone={trendClass(totalGain)}
+                    sub={pct(pctChange(s.paidCents, s.pricedValueCents))} />
+            </Link>
+          </>
+        )}
         <Link className="stat-link" to="/cards?sort=change">
           <Stat label={`Since ${date(s.previousPriceDate)}`} value={moneyDelta(monthDelta)} tone={trendClass(monthDelta)}
                 sub={pct(pctChange(s.valuePrevCents, s.valueCents))} />
@@ -90,9 +109,9 @@ export default function HomePage() {
       </section>
 
       {history.data && history.data.length > 1 && (
-        <Panel title="Value over time" actions={<span className="muted small">Dashed = days without a price guide, estimated</span>}>
+        <Panel title="Value over time">
           <PriceChart points={history.data.map((p) => ({ date: p.date, value: p.valueCents, estimated: p.estimated }))}
-                      height={220} />
+                      label="Value" height={220} />
         </Panel>
       )}
 

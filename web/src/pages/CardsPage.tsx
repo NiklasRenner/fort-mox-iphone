@@ -16,7 +16,7 @@ import {
   activeCount, applyFilter, emptyFilter, filterFromParams, filterToParams, gain, monthPct, totals, type CollectionFilter, type OwnedRow,
 } from '../lib/collectionFilter'
 import { cachedImage } from '../lib/images'
-import { date, money, moneyDelta, pct, pctChange, trendClass } from '../lib/format'
+import { count as number, date, money, moneyDelta, pct, pctChange, trendClass } from '../lib/format'
 import { filterCount as countFilters, readFilters, writeFilters } from '../lib/searchQuery'
 import { copyValue } from '../lib/value'
 
@@ -98,15 +98,13 @@ export default function CardsPage() {
     <div className="stack">
       <PageArt src={firstCard?.imageArtCrop} artist={firstCard?.artist} />
       <PageHeader title="Cards"
-                  subtitle={owned ? 'Your collection. Switch to All cards to search every Magic card on Cardmarket.'
-                    : 'Every Magic card on Cardmarket. Cards you own are marked.'}
                   actions={<Segmented label="Which cards" value={owned ? 'owned' : 'all'}
                                       onChange={(v) => update({ scope: v === 'all' ? 'all' : null })}
                                       options={[['owned', 'Owned'], ['all', 'All cards']]} />} />
 
       <form className="toolbar" role="search" onSubmit={(e) => e.preventDefault()}>
         <SyncedInput type="search" className="grow big" value={q} onCommit={(v) => update({ q: v || null })}
-                     placeholder="Name, or e.g. t:goblin c:r mv<=3 otag:removal" aria-label="Search cards" />
+                     placeholder="Search" aria-label="Search cards" />
         <Button active={showSyntax} onClick={() => setShowSyntax(!showSyntax)} aria-expanded={showSyntax}>Syntax</Button>
       </form>
       {showSyntax && <SearchSyntax onPick={(example) => update({ q: example })} />}
@@ -133,9 +131,7 @@ export default function CardsPage() {
       {showFilters && (
         <>
           <SearchFilters value={searchFilters} onChange={(f) => update({ q: writeFilters(q, f) || null })} />
-          {owned
-            ? <CollectionFilters entries={entries.data ?? []} filter={filter} onChange={setFilter} />
-            : <p className="filter-note">Finish, bought date and gain filters are for your cards: switch to Owned to use them.</p>}
+          {owned && <CollectionFilters entries={entries.data ?? []} filter={filter} onChange={setFilter} />}
         </>
       )}
       {owned && <FilterChips filter={filter} onChange={setFilter} />}
@@ -189,8 +185,7 @@ function OwnedResults({ entries, shown, total, perCard, sum, filtered, waiting, 
   if (entries.isLoading || waiting) return <Loading what="Searching your cards" />
   if (entries.error) return <ErrorBox error={entries.error} />
   if ((entries.data ?? []).length === 0) {
-    return <p className="empty">You have no cards yet. Import Cardmarket orders under <Link to="/settings/data">Settings</Link>,
-      or switch to All cards to search.</p>
+    return <p className="empty">You have no cards yet. <Link to="/scan">Scan some</Link>, or <Link to="/settings/data">import your orders</Link>.</p>
   }
   return (
     <>
@@ -206,7 +201,7 @@ function OwnedResults({ entries, shown, total, perCard, sum, filtered, waiting, 
           </>
         )}
       </div>
-      {shown.length === 0 && <p className="empty">None of your cards match. Switch to All cards to search every card.</p>}
+      {shown.length === 0 && <p className="empty">None of your cards match.</p>}
       {view === 'grid' ? (
         <div className="grid">
           {shown.map((e) => (
@@ -266,7 +261,7 @@ function CatalogResults({ cards, loading, count, perCard, sort, view, owned, lim
     <>
       <div className="totals small">
         {count !== undefined && (
-          <span>{count.toLocaleString()} {perCard ? (count === 1 ? 'card' : 'cards') : (count === 1 ? 'printing' : 'printings')}</span>
+          <span>{number(count)} {perCard ? (count === 1 ? 'card' : 'cards') : (count === 1 ? 'printing' : 'printings')}</span>
         )}
         {sort.startsWith('value') && (
           <span>{perCard ? 'Each card at its cheapest printing. ' : ''}Cards without a price are left out.</span>

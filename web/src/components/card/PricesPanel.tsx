@@ -74,7 +74,6 @@ export default function PricesPanel({ listing: l, foil, finishes, onFoil, owned,
           <PriceChart points={points} color={foil ? 'var(--foil)' : 'var(--accent)'} height={phone ? 200 : 220}
                       reference={avgPaid !== null ? { value: avgPaid, label: `You paid ${money(avgPaid)}` } : null} />
         )}
-        <div className="muted small">{foil ? 'Foil' : 'Non-foil'} prices from Cardmarket. Dashed parts are estimated.</div>
       </div>
     </Panel>
   )

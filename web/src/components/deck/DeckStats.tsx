@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import type { DeckCard, DeckView } from '../../api/types'
 import { Panel } from '../ui'
 import { averageManaValue, deckTerm, frontName, manaCurve, ownership, typeCounts } from '../../lib/deck'
-import { money } from '../../lib/format'
+import { decimal, money } from '../../lib/format'
 
 /** The full curve, how many cards of each type (other faces too), and what you own of the deck. */
 export default function DeckStats({ view }: { view: DeckView }) {
@@ -28,7 +28,7 @@ export default function DeckStats({ view }: { view: DeckView }) {
             </div>
           ))}
         </div>
-        {types.some((t) => t.withBacks > t.count) && <p className="muted small">In brackets and lighter: counting the back faces of double-faced cards too.</p>}
+        {types.some((t) => t.withBacks > t.count) && <p className="muted small">In brackets: with the backs of double-faced cards.</p>}
       </Panel>
       <Panel title="Your collection" className="deck-stat-panel">
         <div className="own-bars">
@@ -36,7 +36,7 @@ export default function DeckStats({ view }: { view: DeckView }) {
           <OwnBar label="This printing" have={own.exactPrinting} of={own.cards} title="Copies you own of the very printing the deck names, either finish" />
         </div>
         <p className="muted small">{own.anyPrinting === own.cards
-          ? own.exactPrinting === own.cards ? 'You own every card in the printing the deck names.' : 'You own every card, some in another printing.'
+          ? own.exactPrinting === own.cards ? 'You own every card in this printing.' : 'You own every card, some in another printing.'
           : `${own.cards - own.anyPrinting} missing in any printing, ${money(summary.missingValueCents)} to complete.`}</p>
         {own.anyPrinting < own.cards && (
           <Link className="small" to={`/cards?scope=all&q=${encodeURIComponent(`${deckTerm(view.deck)} !is:ownedcard`)}`}>Show the missing cards in search →</Link>
@@ -79,7 +79,7 @@ function ManaCurve({ cards }: { cards: DeckCard[] }) {
           </div>
         ))}
       </div>
-      <p className="muted small">Non-land cards in the deck, by mana value{avg !== null && `. Average ${avg.toFixed(2)}`}.</p>
+      <p className="muted small">Without lands{avg !== null && `, average ${decimal(avg)}`}.</p>
     </Panel>
   )
 }

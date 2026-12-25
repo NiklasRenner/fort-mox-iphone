@@ -19,8 +19,7 @@ export function ExportPanel({ deckId, onClose }: { deckId: number; onClose: () =
       </Button>
       <Button variant="ghost" onClick={onClose}>Close</Button>
     </>}>
-      <p className="muted small panel-intro">Moxfield's format: paste it into Moxfield's <b>Import</b> box (or any site that takes "1 Card (SET) 123").
-        The maybeboard goes under SIDEBOARD.</p>
+      <p className="muted small panel-intro">Paste it into Moxfield's Import box.</p>
       {text.error && <ErrorBox error={text.error} />}
       <textarea className="deck-text" readOnly value={text.data ?? ''} onFocus={(e) => e.target.select()} />
     </Panel>
@@ -48,7 +47,7 @@ export function ImportPanel({ deckId, onClose }: { deckId: number; onClose: () =
       {run.error && <ErrorBox error={run.error} />}
       <div className="toolbar">
         <label className="check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-          Replace the deck's cards (otherwise add to them)</label>
+          Replace the deck's cards</label>
         <Button variant="primary" onClick={() => run.mutate()} disabled={lines === 0 || run.isPending}>
           {run.isPending ? 'Importing…' : `Import ${plural(lines, 'line')}`}
         </Button>

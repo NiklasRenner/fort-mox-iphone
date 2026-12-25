@@ -12,7 +12,7 @@ const notHere = () => Promise.reject(new Error('Only in the iPhone app'))
 export const devShell: Shell = {
   query: (request) => post('/db/query', request),
   change: (request) => post('/db/change', request),
-  updateState: () => Promise.resolve({ step: null, part: null, error: null }),
+  updateState: () => Promise.resolve({ step: null, error: null }),
   update: notHere,
   scan: notHere,
   saveBackup: notHere,

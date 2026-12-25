@@ -33,7 +33,7 @@ public:
     virtual std::vector<const Card*> printings(const std::string& oracle) const = 0;
     /// Every scannable name, also each half of "A // B", as lower-case a-z0-9 -> the full names it stands for.
     virtual const std::map<std::string, std::vector<std::string>>& nameKeys() const = 0;
-    /// Scryfall's picture for a key; empty when it can't be had.
+    /// Scryfall's picture for a key; empty when it can't be had. Asked from several threads at once.
     virtual cv::Mat picture(const std::string& key) = 0;
     /// These pictures may be asked for next, most likely first: a source that downloads can start now.
     virtual void soon(const std::vector<std::string>&) {}
@@ -108,6 +108,7 @@ struct Outline {
     std::vector<cv::Point2f> corners;  // top left first, clockwise
 };
 
+/// recognize() may run on one thread while another uses the rest.
 class Recognizer {
 public:
     Recognizer(const Models& models, CardSource& cards, Settings settings, int threads = 1);

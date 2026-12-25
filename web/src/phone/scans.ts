@@ -1,5 +1,6 @@
-/** Scanned cards that wait to be added to the collection. The scanner writes them (App/ScanStore.swift); the rest is here. */
+/** Scanned cards that wait to be added to the collection. The scanner writes them (App/ScanModel.swift); the rest is here. */
 import type { ScanCard, ScanDeckTarget, ScanFinish, ScanImportOutcome, ScanSession, ScanToAdd } from '../api/types'
+import { dayTime } from '../lib/format'
 import { addStep } from './collection'
 import { Refused, change, first, now, query, type Step } from './db'
 import { addCardStep, createStep, touch } from './decks'
@@ -79,12 +80,13 @@ export async function acceptScans(add: number[], skip: number[], deck?: ScanDeck
   const good = entries(add).filter((e) => !e.problem)
   const leaving = entries([...skip, ...remove]).map((e) => e.photo.id)
   const steps: Step[] = []
+  if (leaving.length) steps.push(leaveList(leaving))
+  // after the others have left, so that the last one added ends the session
   for (const e of good) {
     steps.push(addStep({ idProduct: e.idProduct!, quantity: 1, foil: e.foil, note: 'Scanned' }), {
       sql: "UPDATE scan SET state = 'added', copy_no = :copy WHERE id = :id", params: { id: e.photo.id, copy: { step: steps.length } },
     })
   }
-  if (leaving.length) steps.push(leaveList(leaving))
   let deckStep: number | null = null
   const forDeck = deck ? entries([...add, ...skip]).filter((e) => e.photo.printingId) : []
   if (deck) {
@@ -104,42 +106,23 @@ export async function acceptScans(add: number[], skip: number[], deck?: ScanDeck
 
 // ----- sessions -----
 
-const SESSION = `
-  SELECT s.id, s.name, s.started_at, s.ended_at, COUNT(c.id) AS scanned, COUNT(IIF(c.state = 'pending', 1, NULL)) AS pending
-  FROM scan_session s LEFT JOIN scan c ON c.session_id = s.id`
+const SESSIONS = `
+  SELECT s.id, s.name, s.started_at, s.ended_at, COUNT(IIF(c.state = 'pending', 1, NULL)) AS waiting, COUNT(IIF(c.state = 'new', 1, NULL)) AS reading
+  FROM scan_session s LEFT JOIN scan c ON c.session_id = s.id GROUP BY s.id
+  HAVING s.ended_at IS NULL OR waiting + reading > 0 ORDER BY s.id DESC`
 
-/** Newest first. */
-export const scanSessions = () => query<ScanSession>(`${SESSION} GROUP BY s.id ORDER BY s.id DESC`)
+/** The open session, if there is one, and the ones with cards still waiting. Newest first. */
+export const scanSessions = () => query<ScanSession>(SESSIONS)
 
-/** The open session; without one, the next card scanned starts one. */
-export const currentScanSession = async (): Promise<ScanSession | null> =>
-  await first<ScanSession>(`${SESSION} WHERE s.ended_at IS NULL GROUP BY s.id ORDER BY s.id DESC LIMIT 1`) ?? null
-
-/** Ends the open session and starts a new one, named after the time when it gets no name. */
-export async function startScanSession(name?: string): Promise<ScanSession> {
-  const time = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', '')
-  const [, added] = await change([
-    { sql: 'UPDATE scan_session SET ended_at = :now WHERE ended_at IS NULL', params: { now: now() } },
-    { sql: 'INSERT INTO scan_session (name, started_at) VALUES (:name, :now)', params: { name: name?.trim() || `Scan session ${time}`, now: now() } },
-  ])
-  return session(added.row)
-}
-
-export async function endScanSession(id: number): Promise<ScanSession> {
-  await change([{ sql: 'UPDATE scan_session SET ended_at = :now WHERE id = :id AND ended_at IS NULL', params: { id, now: now() } }])
-  return session(id)
-}
-
-async function session(id: number): Promise<ScanSession> {
-  const found = await first<ScanSession>(`${SESSION} WHERE s.id = :id GROUP BY s.id`, { id })
-  if (!found) throw new Refused('No such session')
-  return found
+/** Starts a session, which ends the open one; without a name it is called after the time. */
+export async function startScanSession(name?: string): Promise<void> {
+  await change([{ sql: 'INSERT INTO scan_session (name, started_at) VALUES (:name, :now)', params: { name: name?.trim() || dayTime(now()), now: now() } }])
 }
 
 /** Its waiting cards leave the list without being added; cards already added stay. null: the scans without a session. */
 export async function deleteScanSession(id: number | null): Promise<void> {
   await change([
-    { sql: "UPDATE scan SET state = 'skipped' WHERE state = 'pending' AND session_id IS :id", params: { id } },
-    { sql: 'DELETE FROM scan_session WHERE id = :id', params: { id } },
+    { sql: "UPDATE scan SET state = 'skipped' WHERE state IN ('new', 'pending') AND session_id IS :id", params: { id } },
+    { sql: 'UPDATE scan_session SET ended_at = :now WHERE id = :id AND ended_at IS NULL', params: { id, now: now() } },
   ])
 }

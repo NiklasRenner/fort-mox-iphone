@@ -27,8 +27,7 @@ export default function DecksPage() {
   return (
     <div className="stack">
       <PageArt {...DECKS_ART} />
-      <PageHeader title="Decks" subtitle="Build decks from any card, see what you already own, and move them to and from Moxfield."
-                  actions={<>
+      <PageHeader title="Decks" actions={<>
                     <ButtonLink to="/decks/import">Import from Moxfield</ButtonLink>
                     <Button variant="primary" onClick={() => create.mutate()} disabled={create.isPending}>New deck</Button>
                   </>} />
@@ -38,7 +37,7 @@ export default function DecksPage() {
       {decks.data?.length === 0 && (
         <div className="hero-empty">
           <h2>No decks yet</h2>
-          <p>Start an empty deck, or paste a deck list exported from Moxfield (Export → Copy plain text).</p>
+          <p>Start with an empty one, or paste a list from Moxfield.</p>
           <ButtonLink to="/decks/import" variant="primary">Import from Moxfield</ButtonLink>
         </div>
       )}

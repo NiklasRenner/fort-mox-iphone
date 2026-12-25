@@ -13,6 +13,16 @@ export function moneyDelta(cents: number | null | undefined): string {
   return (cents > 0 ? '+' : cents < 0 ? '−' : '') + money(Math.abs(cents))
 }
 
+/** 2.5 -> "2,50" */
+export function decimal(value: number, digits = 2): string {
+  return value.toLocaleString('da-DK', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+
+/** 97123 -> "97.123" */
+export function count(n: number): string {
+  return n.toLocaleString('da-DK')
+}
+
 /** Percentage change from a to b, or null when it can't be computed. */
 export function pctChange(from: number | null | undefined, to: number | null | undefined): number | null {
   if (from === null || from === undefined || to === null || to === undefined || from === 0) return null
@@ -21,9 +31,9 @@ export function pctChange(from: number | null | undefined, to: number | null | u
 
 export function pct(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '–'
-  const abs = Math.abs(value).toFixed(digits)
-  // a change that rounds to zero gets no sign: "−0.0%" reads as a loss
-  const sign = Number(abs) === 0 ? '' : value > 0 ? '+' : '−'
+  const abs = decimal(Math.abs(value), digits)
+  // a change that rounds to zero gets no sign: "−0,0%" reads as a loss
+  const sign = !/[1-9]/.test(abs) ? '' : value > 0 ? '+' : '−'
   return `${sign}${abs}%`
 }
 
@@ -38,9 +48,9 @@ export function shortDate(iso: string): string {
   return new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('da-DK', { month: 'short', day: 'numeric' })
 }
 
-/** A moment as day, month and time, in the browser's own language. */
+/** A moment as day, month and time, written like the app's other dates. */
 export function dayTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleString('da-DK', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
 /** The local calendar day as yyyy-MM-dd, as date inputs want it. */
@@ -55,8 +65,8 @@ export function plural(n: number, word: string): string {
 
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
+  if (n < 1024 * 1024) return `${decimal(n / 1024, 1)} KB`
+  return `${decimal(n / 1024 / 1024, 1)} MB`
 }
 
 /** Class for a change in value: colour and an arrow (styles.css .gain / .loss), so it never relies on colour alone. */

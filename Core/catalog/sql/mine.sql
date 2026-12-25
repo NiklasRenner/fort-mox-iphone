@@ -118,8 +118,8 @@ CREATE TABLE IF NOT EXISTS price_history (
     PRIMARY KEY (id_product, guide_date)
 ) WITHOUT ROWID;
 
--- Cards the scanner has seen, waiting to be added to your collection. A session is one sitting, a deck for example; at most one
--- is open. `uuid` names the photo, which is kept while the card waits, and two weeks.
+-- Cards the scanner has seen, waiting to be added to your collection. A session is one sitting, a deck for example. `uuid`
+-- names the photo, which is kept while the card waits, and two weeks.
 CREATE TABLE IF NOT EXISTS scan_session (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
@@ -134,10 +134,27 @@ CREATE TABLE IF NOT EXISTS scan (
     printing_id     TEXT,
     finish          TEXT,
     version_options TEXT,                             -- the printings it could be, while that is still to be picked
-    state           TEXT NOT NULL DEFAULT 'pending',  -- pending, added or skipped
+    state           TEXT NOT NULL DEFAULT 'pending',  -- see scan_moves
     copy_no         INTEGER REFERENCES copy(no)
 );
 CREATE INDEX IF NOT EXISTS scan_state ON scan(state);
+
+-- new: photographed, the card isn't known yet; pending: waits to be added; added: is copy_no in the collection; skipped: you didn't
+-- want it. These are the only ways from one to another, so a card can't be added twice or come back.
+CREATE TRIGGER IF NOT EXISTS scan_moves BEFORE UPDATE OF state, copy_no ON scan
+WHEN NOT (NEW.state = OLD.state AND NEW.copy_no IS OLD.copy_no
+          OR OLD.state = 'new' AND NEW.state IN ('pending', 'skipped') AND NEW.copy_no IS NULL
+          OR OLD.state = 'pending' AND NEW.state = 'skipped' AND NEW.copy_no IS NULL
+          OR OLD.state = 'pending' AND NEW.state = 'added' AND NEW.copy_no IS NOT NULL)
+BEGIN SELECT RAISE(ABORT, 'This scan is no longer waiting.'); END;
+
+-- One session is open at most: a new one ends the one before.
+CREATE TRIGGER IF NOT EXISTS session_starts AFTER INSERT ON scan_session WHEN NEW.ended_at IS NULL
+BEGIN UPDATE scan_session SET ended_at = NEW.started_at WHERE ended_at IS NULL AND id <> NEW.id; END;
+-- Adding a session's last waiting card ends it.
+CREATE TRIGGER IF NOT EXISTS session_is_added AFTER UPDATE OF state ON scan
+WHEN NEW.state = 'added' AND NOT EXISTS (SELECT 1 FROM scan WHERE session_id = NEW.session_id AND state IN ('new', 'pending'))
+BEGIN UPDATE scan_session SET ended_at = strftime('%Y-%m-%dT%H:%M:%SZ') WHERE id = NEW.session_id AND ended_at IS NULL; END;
 
 -- Every change the screens asked for, so that one sent twice is done once.
 CREATE TABLE IF NOT EXISTS done_change (

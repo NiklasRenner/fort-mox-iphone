@@ -1,28 +1,40 @@
 import AVFoundation
 import SwiftUI
 
-/// The back camera, as upright 1080 x 1920 pictures.
+/// The back camera, as upright 1080 x 1920 pictures. You set how it should be; `onSettings` says how it then really is.
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    struct Settings: Equatable, Sendable {
+        /// 1 is the main lens.
+        var zoom = 2.0
+        var light = false
+    }
+
     let session = AVCaptureSession()
-    /// Called on the camera's queue. Pictures that arrive meanwhile are dropped.
+    /// Called on the pictures' own queue. Pictures that arrive meanwhile are dropped.
     var onPicture: ((CVPixelBuffer) -> Void)?
+    /// What the camera does now, and why that isn't what was asked.
+    var onSettings: (@Sendable (Settings, _ problem: String?) -> Void)?
 
-    private let queue = DispatchQueue(label: "camera", qos: .userInitiated)
+    // Separate, so that zoom and light never wait for a picture to be looked at.
+    private let control = DispatchQueue(label: "camera", qos: .userInitiated), pictures = DispatchQueue(label: "camera pictures", qos: .userInitiated)
     private var device: AVCaptureDevice?
-
-    /// Zoom 1 is the main lens. Cameras with an ultra wide lens count from that one, so their numbers differ.
+    private var wanted = Settings()
+    private var watches: [NSKeyValueObservation] = []
+    /// Cameras with an ultra wide lens count zoom from that one, so their numbers differ.
     private var mainLens: CGFloat = 1
+    private static let lightLevel: Float = 0.5  // full light glares on a sleeve
 
-    func start(zoom: CGFloat) async throws {
+    func start(_ settings: Settings) async throws {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             throw Problem("The camera is off for this app. Turn it on in the iPhone's Settings, under Fort Mox.")
         }
+        try Task.checkCancellation()
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-            queue.async {
+            control.async {
                 do {
                     if self.device == nil { try self.setUp() }
-                    self.setZoomNow(zoom)
                     self.session.startRunning()
+                    self.apply(settings)
                     done.resume()
                 } catch {
                     done.resume(throwing: error)
@@ -31,13 +43,15 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         }
     }
 
-    func stop() { queue.async { self.session.stopRunning() } }
-
-    func setZoom(_ zoom: CGFloat) { queue.async { self.setZoomNow(zoom) } }
-
-    func setLight(_ on: Bool) {
-        change { $0.hasTorch ? ($0.torchMode = on ? .on : .off) : () }
+    /// Turns the light off too.
+    func stop() {
+        control.async {
+            self.wanted.light = false
+            self.session.stopRunning()
+        }
     }
+
+    func set(_ settings: Settings) { control.async { self.apply(settings) } }
 
     private func setUp() throws {
         let kinds: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
@@ -50,7 +64,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         let input = try AVCaptureDeviceInput(device: device), output = AVCaptureVideoDataOutput()
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         output.alwaysDiscardsLateVideoFrames = true
-        output.setSampleBufferDelegate(self, queue: queue)
+        output.setSampleBufferDelegate(self, queue: pictures)
         guard session.canAddInput(input), session.canAddOutput(output) else { throw Problem("The camera can't be used.") }
         session.addInput(input)
         session.addOutput(output)
@@ -58,26 +72,45 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         if [.builtInTripleCamera, .builtInDualWideCamera].contains(device.deviceType) {
             mainLens = device.virtualDeviceSwitchOverVideoZoomFactors.first.map { CGFloat($0.doubleValue) } ?? 1
         }
-        self.device = device
         try device.lockForConfiguration()
         if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
         if device.isAutoFocusRangeRestrictionSupported { device.autoFocusRangeRestriction = .near }
         device.unlockForConfiguration()
+        self.device = device
+        // the phone turns the light off by itself when it gets too hot, or when you leave the app
+        watches = [device.observe(\.isTorchActive) { [weak self] _, _ in self?.control.async { self?.tell(nil) } }]
     }
 
-    private func setZoomNow(_ zoom: CGFloat) {
+    private func apply(_ settings: Settings) {
+        wanted = settings
+        #if targetEnvironment(simulator)  // which has no camera
+        onSettings?(settings, nil)
+        #else
         guard let device else { return }
-        try? device.lockForConfiguration()
-        device.videoZoomFactor = min(max(zoom * mainLens, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
-        device.unlockForConfiguration()
+        var problem: String?
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            device.videoZoomFactor = min(max(settings.zoom * mainLens, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+            if !device.hasTorch {
+                if settings.light { problem = "This phone has no light." }
+            } else if !settings.light {
+                device.torchMode = .off
+            } else if device.isTorchAvailable {
+                try device.setTorchModeOn(level: Self.lightLevel)
+            } else {
+                problem = "The phone is too hot for its light."
+            }
+        } catch {
+            problem = "The camera can't change that now: \(error.localizedDescription)"
+        }
+        tell(problem)
+        #endif
     }
 
-    private func change(_ work: @escaping (AVCaptureDevice) -> Void) {
-        queue.async {
-            guard let device = self.device, (try? device.lockForConfiguration()) != nil else { return }
-            work(device)
-            device.unlockForConfiguration()
-        }
+    private func tell(_ problem: String?) {
+        guard let device else { return }
+        onSettings?(Settings(zoom: device.videoZoomFactor / mainLens, light: device.torchMode == .on), problem)
     }
 
     /// Which lens took the last picture; the phone changes it by itself when a card is close.
@@ -85,6 +118,17 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         if let picture = CMSampleBufferGetImageBuffer(sample) { onPicture?(picture) }
+    }
+
+    /// A picture from elsewhere, treated like the camera's own (SimulatorCheck).
+    func show(_ picture: CVPixelBuffer) async {
+        nonisolated(unsafe) let picture = picture
+        await withCheckedContinuation { done in
+            pictures.async {
+                self.onPicture?(picture)
+                done.resume()
+            }
+        }
     }
 }
 

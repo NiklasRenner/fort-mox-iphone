@@ -14,6 +14,7 @@ constexpr double SMALLEST = .55, LARGEST = 1.4;  // card width against the guide
 }  // namespace
 
 CardWatcher::See CardWatcher::look(const cv::Mat& photo, const std::vector<cv::Point2f>& corners) {
+    again_ = false;
     if (corners.size() != 4) {
         before.clear();
         if (++empty >= GONE) armed = true, scanned.clear();
@@ -40,6 +41,7 @@ CardWatcher::See CardWatcher::look(const cv::Mat& photo, const std::vector<cv::P
         double alike = std::inner_product(now.begin(), now.end(), scanned.begin(), 0.);
         different = alike < SAME_CARD ? different + 1 : 0;
         if (different >= CHANGED) armed = true;
+        again_ = different == 0 && moved <= STILL;
     }
     if (moved > STILL) return armed ? See::Moving : See::SameCard;
     if (!armed) return See::SameCard;

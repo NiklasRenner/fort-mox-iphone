@@ -23,8 +23,7 @@ export default function RestoreBackup({ replaces }: { replaces: number }) {
         <>
           <p>This file holds {plural(found.copies!, 'card')}, {plural(found.decks ?? 0, 'deck')} and {plural(found.orders ?? 0, 'order')}
             {found.savedAt && <>, saved {dayTime(found.savedAt)}</>}.</p>
-          {replaces > 0 && <p className="small">It takes the place of the {plural(replaces, 'card')} on this phone now. The phone keeps a copy of those,
-            in the Files app under Fort Mox, Backups.</p>}
+          {replaces > 0 && <p className="small">It replaces the {plural(replaces, 'card')} on this phone. A copy of those is kept in the Files app, under Fort Mox.</p>}
           <div className="toolbar">
             <Button variant="primary" disabled={restore.isPending} onClick={() => restore.mutate()}>{restore.isPending ? 'Opening…' : 'Use this file'}</Button>
             <Button variant="ghost" disabled={restore.isPending} onClick={() => open.reset()}>Cancel</Button>
@@ -33,7 +32,7 @@ export default function RestoreBackup({ replaces }: { replaces: number }) {
       ) : (
         <div className="toolbar">
           <Button disabled={open.isPending} onClick={() => open.mutate()}>Choose a file</Button>
-          {restore.isSuccess && <span className="up small" role="status">Done: the phone now has what was in the file.</span>}
+          {restore.isSuccess && <span className="up small" role="status">Done.</span>}
         </div>
       )}
     </>

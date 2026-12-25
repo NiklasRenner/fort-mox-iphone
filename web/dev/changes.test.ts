@@ -5,7 +5,7 @@ import { importOrders, orders, setOrderStatus } from '../src/phone/orders'
 import { acceptPending, addItem, declinePending, deleteItem, entries, itemsForProduct, pending, updateItem } from '../src/phone/collection'
 import { change, connectDatabase, query } from '../src/phone/db'
 import { addDeckCard, changeDeckCard, createDeck, deck, exportDeck, importDeck, importIntoDeck } from '../src/phone/decks'
-import { acceptScans, currentScanSession, deleteScanSession, scanSessions, scansToAdd, startScanSession, updateScan } from '../src/phone/scans'
+import { acceptScans, deleteScanSession, scanSessions, scansToAdd, startScanSession, updateScan } from '../src/phone/scans'
 import { makePhone, program } from './phone'
 
 const phone = () => makePhone([
@@ -126,10 +126,10 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
   })
 
   describe('scanned cards', () => {
-    const scan = (uuid: string, printing: string | null, more: { finish?: string; versions?: string } = {}) => p.write(`
-      INSERT INTO scan (uuid, session_id, taken_at, printing_id, finish, version_options)
+    const scan = (uuid: string, printing: string | null, more: { finish?: string; versions?: string; state?: string } = {}) => p.write(`
+      INSERT INTO scan (uuid, session_id, taken_at, printing_id, finish, version_options, state)
       VALUES ('${uuid}', (SELECT id FROM scan_session WHERE ended_at IS NULL), '2026-12-24T10:00:00Z', ${printing ? `'${printing}'` : 'NULL'},
-              ${more.finish ? `'${more.finish}'` : 'NULL'}, ${more.versions ? `'${more.versions}'` : 'NULL'})`)
+              ${more.finish ? `'${more.finish}'` : 'NULL'}, ${more.versions ? `'${more.versions}'` : 'NULL'}, '${more.state ?? 'pending'}')`)
 
     it('adds what was decided, as a deck too, and only once', async () => {
       await startScanSession('Gix deck')
@@ -154,7 +154,7 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       expect(await acceptScans([a, c], [])).toMatchObject({ added: 0, notAdded: [a, c] })
       expect(await owned()).toHaveLength(3)
       expect((await scansToAdd()).map((x) => x.photo.id)).toEqual([d, e])
-      expect(await scanSessions()).toMatchObject([{ name: 'Gix deck', scanned: 6, pending: 2 }])
+      expect(await scanSessions()).toMatchObject([{ name: 'Gix deck', waiting: 2, endedAt: null }])
     })
 
     it('asks for the version until it is picked', async () => {
@@ -168,16 +168,42 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
     })
 
     it('keeps one session open at a time, and deletes only what still waits', async () => {
-      const first = await startScanSession('One')
+      await startScanSession('One')
       scan('a', 'ring')
-      const second = await startScanSession()
+      await startScanSession()
       scan('b', 'gix')
-      expect(second.name).toMatch(/^Scan session \d/)
-      expect((await currentScanSession())?.id).toBe(second.id)
-      expect((await scanSessions()).map((s) => s.endedAt === null)).toEqual([true, false])
-      await deleteScanSession(first.id)
+      scan('c', null, { state: 'new' })
+      const sessions = await scanSessions()
+      expect(sessions).toMatchObject([{ waiting: 1, reading: 1, endedAt: null }, { name: 'One', waiting: 1, reading: 0 }])
+      expect(sessions[0].name).toMatch(/^\d/)
+      expect(sessions[1].endedAt).not.toBeNull()
+      await deleteScanSession(sessions[1].id)
       expect((await scansToAdd()).map((e) => e.photo.uuid)).toEqual(['b'])
       expect(await scanSessions()).toHaveLength(1)
+    })
+
+    it('ends a session once its last card is added, and starts the next one empty', async () => {
+      await startScanSession('One')
+      scan('a', 'ring')
+      scan('b', 'gix')
+      scan('c', null, { state: 'new' })
+      const [a, b] = (await scansToAdd()).map((e) => e.photo.id)
+      await acceptScans([a, b], [])
+      expect(await scanSessions()).toMatchObject([{ name: 'One', waiting: 0, reading: 1 }])
+      p.write("UPDATE scan SET state = 'pending', printing_id = 'ring' WHERE uuid = 'c' AND state = 'new'")
+      await acceptScans([(await scansToAdd())[0].photo.id], [])
+      expect(await scanSessions()).toEqual([])
+      expect(await owned()).toHaveLength(3)
+    })
+
+    it('refuses to add a card twice, or to bring back one that is done', async () => {
+      await startScanSession('One')
+      scan('a', 'ring')
+      const [e] = await scansToAdd()
+      await acceptScans([e.photo.id], [])
+      for (const to of ["state = 'pending', copy_no = NULL", "state = 'new', copy_no = NULL", "state = 'skipped'", 'copy_no = copy_no + 1']) {
+        expect(() => p.write(`UPDATE scan SET ${to}`), to).toThrow(/no longer waiting/)
+      }
     })
   })
 

@@ -15,6 +15,8 @@ interface Props {
   /** Optional horizontal line, e.g. what you paid. */
   reference?: { value: number; label: string } | null
   height?: number
+  /** What the numbers are, for the bubble. */
+  label?: string
   color?: string
 }
 
@@ -22,7 +24,7 @@ interface Props {
  * Line chart where real data points are solid and interpolated gaps are dashed, so you can always
  * tell measured prices from estimated ones.
  */
-export default function PriceChart({ points, reference, height = 280, color = 'var(--accent)' }: Props) {
+export default function PriceChart({ points, reference, height = 280, label = 'Price', color = 'var(--accent)' }: Props) {
   const data = useMemo(() => points.map((p, i) => {
     const prevEst = points[i - 1]?.estimated
     const nextEst = points[i + 1]?.estimated
@@ -54,6 +56,7 @@ export default function PriceChart({ points, reference, height = 280, color = 'v
 
   const gradientId = `g-${color.replace(/[^a-z0-9]/gi, '')}`
   return (
+    <>
     <div className="chart" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 10, right: 0, bottom: 0, left: 4 }}>
@@ -74,7 +77,7 @@ export default function PriceChart({ points, reference, height = 280, color = 'v
             labelFormatter={(l) => shortDate(String(l))}
             formatter={(value, _name, item) => {
               const est = (item?.payload as { estimated?: boolean })?.estimated
-              return [`${money(Math.round(Number(value) * 100))}${est ? '  (estimated)' : ''}`, 'Price']
+              return [`${money(Math.round(Number(value) * 100))}${est ? '  (estimated)' : ''}`, label]
             }}
           />
           <Area type="monotone" dataKey="area" stroke="none" fill={`url(#${gradientId})`} isAnimationActive={false} />
@@ -90,5 +93,7 @@ export default function PriceChart({ points, reference, height = 280, color = 'v
         </ComposedChart>
       </ResponsiveContainer>
     </div>
+    {realCount < points.length && <p className="muted small">Dashed: estimated, no price that day.</p>}
+    </>
   )
 }

@@ -7,11 +7,13 @@ struct ScanRecord: Codable, Identifiable {
         var printing: String?
         var label: String { "\(name), \(set.uppercased()) \(number)" }
     }
+    /// What the scanner thought of its answer.
+    enum Verdict: String, Codable { case none, check, sure }
     enum Mark: String, Codable { case none, wrongCard, wrongVersion }
 
     let id: UUID
     let date: Date
-    let verdict: String
+    let verdict: Verdict
     let versions: [Version]
     let askVersion, nameDisagrees: Bool
     let namesRead: [String]
@@ -25,6 +27,8 @@ struct ScanRecord: Codable, Identifiable {
     var picked: Version?
 
     var answer: Version? { picked ?? versions.first }
+    /// Nothing about it needs you.
+    var isClear: Bool { verdict == .sure && !nameDisagrees && (!askVersion || picked != nil) }
     var total: Double { milliseconds["total"] ?? 0 }
 }
 
@@ -63,15 +67,15 @@ enum ScanLog {
             return sorted.isEmpty ? 0 : Int(sorted[min(sorted.count - 1, Int(Double(sorted.count) * p))])
         }
         func times(_ records: [ScanRecord], _ step: String) -> String {
-            let values = records.map { $0.milliseconds[step] ?? 0 }
+            let values = records.compactMap { $0.milliseconds[step] }
             return "\(percentile(values, 0.5)) / \(percentile(values, 0.9)) / \(Int(values.max() ?? 0))"
         }
         let known = records.filter { $0.picturesDownloaded == 0 }
         var lines = [
             "Fort Mox scans, \(phone)",
-            "Scans: \(records.count), sure \(records.count { $0.verdict == "sure" }), check \(records.count { $0.verdict == "check" }), not found \(records.count { $0.verdict == "none" })",
+            "Scans: \(records.count), sure \(records.count { $0.verdict == .sure }), check \(records.count { $0.verdict == .check }), not found \(records.count { $0.verdict == .none })",
             "Asked for the version: \(records.count { $0.askVersion })",
-            "Marked wrong card: \(records.count { $0.mark == .wrongCard }) (sure: \(records.count { $0.mark == .wrongCard && $0.verdict == "sure" })), wrong version: \(records.count { $0.mark == .wrongVersion }) (without asking: \(records.count { $0.mark == .wrongVersion && !$0.askVersion }))",
+            "Marked wrong card: \(records.count { $0.mark == .wrongCard }) (sure: \(records.count { $0.mark == .wrongCard && $0.verdict == .sure })), wrong version: \(records.count { $0.mark == .wrongVersion }) (without asking: \(records.count { $0.mark == .wrongVersion && !$0.askVersion }))",
             "Milliseconds, middle / 9 in 10 / slowest:",
             "  all scans: \(times(records, "total"))",
             "  nothing to download (\(known.count)): \(times(known, "total"))",
@@ -81,8 +85,8 @@ enum ScanLog {
         lines.append("Heat: \(Set(records.map(\.heat)).sorted().joined(separator: ", ")), most memory \(records.map(\.megabytes).max() ?? 0) MB")
         lines.append("Lenses: \(Set(records.map { "\($0.lens) \($0.zoom)x" }).sorted().joined(separator: ", "))")
         lines.append("Not simply right:")
-        for r in records where r.verdict != "sure" || r.mark != .none || r.askVersion || r.nameDisagrees {
-            lines.append("  \(r.id.uuidString.prefix(4)) \(r.verdict), \(r.versions.first?.label ?? "-")"
+        for r in records where r.verdict != .sure || r.mark != .none || r.askVersion || r.nameDisagrees {
+            lines.append("  \(r.id.uuidString.prefix(4)) \(r.verdict.rawValue), \(r.versions.first?.label ?? "-")"
                 + (r.mark == .none ? "" : ", \(r.mark.rawValue)")
                 + (r.askVersion ? ", asked among \(r.versions.count)" + (r.picked.map { ", picked \($0.set.uppercased()) \($0.number)" } ?? "") : "")
                 + (r.nameDisagrees ? ", name differs" : "")

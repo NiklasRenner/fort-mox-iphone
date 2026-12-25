@@ -129,11 +129,11 @@ PhotoArea::Match PhotoArea::fit(const std::vector<cv::Point2f>& from, const std:
 
 PhotoArea::Match PhotoArea::match(const Details& reference) {
     if ((int)reference.points.size() < FEWEST || (int)details.points.size() < FEWEST) return {};
-    if (!matcher) {
+    std::call_once(ready, [&] {
         matcher = cv::makePtr<cv::FlannBasedMatcher>();
         matcher->add(std::vector<cv::Mat>{details.looks});
         matcher->train();
-    }
+    });
     std::vector<std::vector<cv::DMatch>> pairs;
     matcher->knnMatch(reference.looks, pairs, 2);
     std::vector<cv::Point2f> from, to;

@@ -89,7 +89,7 @@ export function deckView(cards: DeckCard[], deck: Partial<Deck> = {}): DeckView 
 }
 
 export function session(over: Partial<ScanSession> = {}): ScanSession {
-  return { id: 3, name: 'Gix deck', startedAt: '2026-12-01T10:00:00Z', endedAt: null, scanned: 3, pending: 3, ...over }
+  return { id: 3, name: 'Gix deck', startedAt: '2026-12-01T10:00:00Z', endedAt: null, waiting: 3, reading: 0, ...over }
 }
 
 /** A scan waiting to be added; `printingId: null` is one that wasn't recognised. */

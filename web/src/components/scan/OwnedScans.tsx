@@ -4,8 +4,8 @@ import type { DuplicateChoice, DuplicateGroup } from '../../lib/scanImport'
 import { FINISH_LABEL, cardOf } from '../../lib/scanLabel'
 
 /** "You already have some of these": per card, skip, add only the extra copies, or add again. */
-export default function OwnedScans({ groups, choice, deck, onChange, onAll }: {
-  groups: DuplicateGroup[]; choice: (g: DuplicateGroup) => DuplicateChoice; deck: boolean
+export default function OwnedScans({ groups, choice, onChange, onAll }: {
+  groups: DuplicateGroup[]; choice: (g: DuplicateGroup) => DuplicateChoice
   onChange: (key: string, c: DuplicateChoice) => void; onAll: (f: (g: DuplicateGroup) => DuplicateChoice) => void
 }) {
   return (
@@ -14,9 +14,6 @@ export default function OwnedScans({ groups, choice, deck, onChange, onAll }: {
              <Button size="sm" variant="ghost" onClick={() => onAll(() => 'skip')}>Skip all</Button>
              <Button size="sm" variant="ghost" onClick={() => onAll(() => 'all')}>Add all again</Button>
            </>}>
-      <p className="small muted">
-        These cards are already in your collection (usually from your Cardmarket orders). Skipped scans leave the list.{deck && ' Either way, every one of them goes into the deck.'}
-      </p>
       <ul className="live-list">
         {groups.map((g) => {
           const p = g.entries[0].photo

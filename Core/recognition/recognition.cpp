@@ -8,9 +8,12 @@
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <list>
+#include <mutex>
 #include <set>
+#include <thread>
 #include <unordered_map>
 
 namespace fortmox {
@@ -38,6 +41,7 @@ constexpr double CLEARLY = 1.5;          // times `sure`: no need to check the r
 const cv::Size TITLE_CARD(976, 1360);    // the card flattened large enough to read its title
 constexpr int TITLE_HEIGHT = 224;
 constexpr size_t PRINTINGS_PER_NAME = 40, KEPT_REFERENCES = 400;
+constexpr size_t AT_ONCE = 3;             // pictures compared side by side
 
 using Clock = cv::TickMeter;
 
@@ -56,6 +60,18 @@ std::vector<cv::Point2f> scaled(const std::vector<cv::Point2f>& corners, float b
     return out;
 }
 
+/// Runs work(0) to work(count - 1), some of them at the same time.
+template <class Work> void sideBySide(size_t count, Work&& work) {
+    std::atomic<size_t> next{0};
+    auto some = [&] {
+        for (size_t i; (i = next++) < count;) work(i);
+    };
+    std::vector<std::thread> helpers;
+    for (size_t i = 1; i < std::min(count, AT_ONCE); i++) helpers.emplace_back(some);
+    some();
+    for (auto& h : helpers) h.join();
+}
+
 }  // namespace
 
 struct Recognizer::Impl {
@@ -66,7 +82,9 @@ struct Recognizer::Impl {
     TextReader text;
     NameMatcher names;
     std::vector<char> hidden;
-    std::list<std::pair<std::string, Details>> references;  // most recently used first
+    using Reference = std::shared_ptr<const Details>;
+    std::mutex keeping;                                       // of the two below
+    std::list<std::pair<std::string, Reference>> references;  // most recently used first
     std::unordered_map<std::string, decltype(references)::iterator> kept;
 
     Impl(const Models& m, CardSource& cards, Settings settings, int threads)
@@ -83,17 +101,23 @@ struct Recognizer::Impl {
     bool isHidden(const std::string& key) const { return hides && hides(key); }
     std::function<bool(const std::string&)> hides;
 
-    const Details* reference(const std::string& key) {
-        if (auto it = kept.find(key); it != kept.end()) {
-            references.splice(references.begin(), references, it->second);
-            return &references.front().second;
+    /// The details of a card's picture; null when it can't be had. From several threads, each with another key.
+    Reference reference(const std::string& key) {
+        {
+            std::lock_guard lock(keeping);
+            if (auto it = kept.find(key); it != kept.end()) {
+                references.splice(references.begin(), references, it->second);
+                return references.front().second;
+            }
         }
         cv::Mat picture = cards.picture(key);
         if (picture.empty()) return nullptr;
-        references.emplace_front(key, referenceDetails(picture, set.referencePoints));
+        auto details = std::make_shared<const Details>(referenceDetails(picture, set.referencePoints));
+        std::lock_guard lock(keeping);
+        references.emplace_front(key, details);
         kept[key] = references.begin();
         if (references.size() > KEPT_REFERENCES) kept.erase(references.back().first), references.pop_back();
-        return &references.front().second;
+        return details;
     }
 
     bool leads(const Candidate& best, const std::vector<Candidate>& others) const {
@@ -223,29 +247,41 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide, const
     std::unique_ptr<PhotoArea> area;
     timed("photo details", [&] { area = std::make_unique<PhotoArea>(photo, pixels(photo, around), set.photoSide, set.photoPoints); });
     std::set<std::string> done;
-    auto check = [&](const std::string& key) {
-        if (!done.insert(key).second) return;
-        const Details* reference = nullptr;
-        timed("card picture", [&] { reference = my.reference(key); });
-        timed("check", [&] {
-            PhotoArea::Match best;
-            if (reference) {
-                if (set.guided && !r.outline.empty()) best = area->matchNear(*reference, r.outline);
-                if (!set.guided || best.inliers < set.sure)
-                    if (auto m = area->match(*reference); m.inliers > best.inliers) best = m;
+    /// Compares the photo with these pictures, in their order, until `enough` says so.
+    auto check = [&](const std::vector<std::string>& keys, const std::function<bool()>& enough = {}) {
+        std::vector<std::string> todo;
+        std::set<std::string> seen = done;
+        for (auto& key : keys)
+            if (seen.insert(key).second) todo.push_back(key);
+        for (size_t from = 0, count; from < todo.size(); from += count) {
+            count = enough ? std::min(AT_ONCE, todo.size() - from) : todo.size() - from;
+            std::vector<Candidate> found(count);
+            timed("compare", [&] {
+                sideBySide(count, [&](size_t i) {
+                    auto& key = todo[from + i];
+                    PhotoArea::Match best;
+                    if (auto reference = my.reference(key)) {
+                        if (set.guided && !r.outline.empty()) best = area->matchNear(*reference, r.outline);
+                        if (!set.guided || best.inliers < set.sure)
+                            if (auto m = area->match(*reference); m.inliers > best.inliers) best = m;
+                    }
+                    auto s = similarity.find(key);
+                    found[i] = {key, best.inliers, s == similarity.end() ? 0 : s->second, best.corners};
+                });
+            });
+            for (auto& f : found) {
+                done.insert(f.key);
+                r.checked.push_back(std::move(f));
+                if (enough && enough()) return;
             }
-            auto s = similarity.find(key);
-            r.checked.push_back({key, best.inliers, s == similarity.end() ? 0 : s->second, best.corners});
-        });
+        }
     };
     int most = 0;
-    for (auto& key : shortlist) {
-        check(key);
+    check(shortlist, [&] {
         most = std::max(most, r.checked.back().inliers);
-        if (set.stopEarly && most >= CLEARLY * set.sure &&
-            std::any_of(r.checked.begin(), r.checked.end(), [&](auto& c) { return !my.sameCard(c.key, r.checked[0].key); }))
-            break;
-    }
+        return set.stopEarly && most >= CLEARLY * set.sure &&
+               std::any_of(r.checked.begin(), r.checked.end(), [&](auto& c) { return !my.sameCard(c.key, r.checked[0].key); });
+    });
     my.decide(r);
 
     // 4. what does it say?
@@ -255,8 +291,18 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide, const
         read = true;
         timed("text", [&] { r.names = my.names.match(my.text.read(photo(pixels(photo, grow(guide, .1))))); });
     };
+    auto readTitle = [&](const std::vector<cv::Point2f>& corners) {
+        std::vector<ReadName> names;
+        timed("title", [&] { names = my.names.match(my.text.read(flatten(photo, TITLE_CARD, corners).rowRange(0, TITLE_HEIGHT), TITLE_HEIGHT)); });
+        return names;
+    };
     if (r.verdict != Verdict::Sure) {
-        for (auto& key : shortlist) check(key);
+        check(shortlist);
+        // the title alone is read much quicker than everything on the card
+        if (!set.pcCrops && !r.outline.empty()) {
+            auto names = readTitle(r.outline);
+            if (std::any_of(names.begin(), names.end(), [](auto& n) { return n.score >= NAME_READ; })) r.names = names, read = true;
+        }
         readNames();
         std::vector<std::string> named;
         for (auto& n : r.names)
@@ -265,7 +311,7 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide, const
                 if (c->hasBack && !my.isHidden(backOf(c->id))) named.push_back(backOf(c->id));
             }
         my.cards.soon(named);
-        for (auto& key : named) check(key);
+        check(named);
         my.decide(r);
     }
     if (set.allSameArt && !r.versions.empty()) {
@@ -279,18 +325,14 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide, const
                 if (p->hasBack && p->backArt == art && !my.isHidden(p->id)) alike.push_back(backOf(p->id));
             }
         my.cards.soon(alike);
-        for (auto& key : alike) check(key);
+        check(alike);
         my.decide(r);
     }
     if (set.nameMustAgree && r.verdict == Verdict::Sure) {
         // a card too new for the index can be mistaken for a lookalike; its printed name gives that away
         auto best = r.versions[0];
         bool agrees = my.wasRead(best.key, r.names, NAME_AGREES);
-        if (!agrees && !read)
-            timed("title", [&] {
-                cv::Mat title = flatten(photo, TITLE_CARD, best.corners).rowRange(0, TITLE_HEIGHT);
-                agrees = my.wasRead(best.key, my.names.match(my.text.read(title, TITLE_HEIGHT)), NAME_AGREES);
-            });
+        if (!agrees && !read) agrees = my.wasRead(best.key, readTitle(best.corners), NAME_AGREES);
         if (!agrees) readNames();
         bool other = std::any_of(r.names.begin(), r.names.end(), [&](auto& n) { return n.score >= NAME_READ; });
         r.nameDisagrees = other && !agrees && !my.wasRead(best.key, r.names, NAME_AGREES);

@@ -285,11 +285,10 @@ export interface Status {
 }
 
 /** Getting new cards and prices. step: what it is doing now, null when nothing; part: how far a download is, 0 to 1. */
-export interface UpdateState {
-  step: string | null
-  part: number | null
-  error: string | null
-}
+export type UpdateState =
+  /** `part` of 1, when it is known how long the step takes */
+  | { step: string; part: number | null }
+  | { step: null; error: string | null }
 
 export interface Mover {
   card: CardSummary
@@ -379,10 +378,10 @@ export interface ScanSession {
   name: string
   startedAt: string
   endedAt: string | null
-  /** cards the scanner kept in it */
-  scanned: number
-  /** of those, still waiting on Add scanned cards */
-  pending: number
+  /** cards to add */
+  waiting: number
+  /** photos the scanner is still working on */
+  reading: number
 }
 
 /** A scanned card waiting to be added to the collection (Scan > Add scanned cards). */

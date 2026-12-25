@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router'
 import { api } from '../api/client'
 import type { OrderStatus } from '../api/types'
 import { ErrorBox, Loading } from '../components/Loading'
-import { date, money } from '../lib/format'
+import { date, money, plural } from '../lib/format'
 import { orderStatusLabel } from '../lib/orderStatus'
 import { Button, PageHeader, Panel } from '../components/ui'
 
@@ -33,7 +33,7 @@ export default function OrderPage() {
     <div className="stack order-page">
       <PageHeader title={`Order ${o.orderId}`} back={{ to: '/settings/orders', label: 'All orders' }}
                   subtitle={<>
-                    {date(o.purchasedAt)} · imported from <span className="small">{o.sourceFile}</span>
+                    {date(o.purchasedAt)}
                   </>}
                   actions={<div className="order-total">
                     <div className="big">{money(o.totalCents)}</div>
@@ -47,8 +47,7 @@ export default function OrderPage() {
             {o.statusAt && <span className="muted small"> · marked {date(o.statusAt)}</span>}
             {o.statusNote && <p className="small">{o.statusNote}</p>}
             <p className="muted small">
-              The {o.collectionCards} card{o.collectionCards === 1 ? '' : 's'} from this order don't count as part of your
-              collection or its value. Nothing is deleted: undo this and they're back as they were.
+              {plural(o.collectionCards, 'card')} set aside, not counted in your collection.
             </p>
           </div>
           <Button disabled={mark.isPending} onClick={() => mark.mutate({ status: null })}>Undo</Button>
@@ -56,10 +55,10 @@ export default function OrderPage() {
       ) : (
         <section className="panel mark-order">
           <div className="muted small">
-            Fake cards and got refunded, or it never arrived? Mark the order and its cards leave your collection.
+            Refunded, or never arrived? Then its cards leave your collection.
           </div>
           <div className="toolbar">
-            <input className="grow" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional), e.g. fake, refunded by Cardmarket" />
+            <input className="grow" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" />
             <Button disabled={mark.isPending} onClick={() => mark.mutate({ status: 'REFUNDED' })}>Mark refunded</Button>
             <Button disabled={mark.isPending} onClick={() => mark.mutate({ status: 'NOT_RECEIVED' })}>Mark never received</Button>
           </div>

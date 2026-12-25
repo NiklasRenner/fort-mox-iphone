@@ -30,8 +30,7 @@ export default function OrderImport() {
     <>
       <Panel title="Orders from Cardmarket" actions={
         <Button variant="primary" disabled={read.isPending} onClick={() => input.current?.click()}>{read.isPending ? 'Reading…' : 'Choose files'}</Button>}>
-        <p className="muted small panel-intro">On Cardmarket: My Account, Statistics, Export, then save the CSV on this phone. Orders you
-          already imported are never counted twice.</p>
+        <p className="muted small panel-intro">On Cardmarket: My Account, Statistics, Export. Orders you already imported are skipped.</p>
         {/* every type: iPhones don't always know a .csv for what it is */}
         <input ref={input} type="file" multiple hidden aria-label="Order files" onChange={(e) => {
           const files = [...e.target.files ?? []]
@@ -69,8 +68,7 @@ function PendingCards() {
   const value = p.preview.reduce((s, l) => s + l.unitPriceCents * l.quantity, 0)
   return (
     <Panel tone="attention" title={`Add ${plural(p.cards, 'card')} to your collection?`}>
-      <p className="muted">{plural(p.lines, 'order line')} from your imported orders {p.lines === 1 ? "isn't" : "aren't"} in your collection yet.
-        Sealed products, accessories and non-Magic cards are left out.</p>
+      <p className="muted">{plural(p.lines, 'order line')} from your imported orders {p.lines === 1 ? "isn't" : "aren't"} in your collection yet.</p>
       <div className="pending-preview">
         {p.preview.slice(0, 12).map((l) => <Badge key={l.id}>{l.quantity}× {l.name}{l.foil ? ' ✦' : ''}</Badge>)}
         {p.lines > 12 && <span className="muted small">and {p.lines - 12} more{p.preview.length === p.lines ? ` (${money(value)})` : ''}</span>}

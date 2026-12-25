@@ -7,7 +7,7 @@ export default function DeckImportReport({ report, onDone }: { report: Report; o
     <Panel title={`Imported ${report.cards} cards`} tone={report.problems.length > 0 ? 'attention' : undefined}
            actions={onDone ? <Button variant="primary" onClick={onDone}>Done</Button>
              : <ButtonLink variant="primary" to={`/decks/${report.deckId}`}>Open the deck</ButtonLink>}>
-      {report.problems.length === 0 && report.notes.length === 0 && <p className="muted">Every line was found, printing and finish as written.</p>}
+      {report.problems.length === 0 && report.notes.length === 0 && <p className="muted">Every line was found.</p>}
       {report.problems.length > 0 && (
         <div className="subsection">
           <h3>Left out ({report.problems.length})</h3>

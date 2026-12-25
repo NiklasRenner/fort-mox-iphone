@@ -9,7 +9,6 @@ import { pricedFoilOnly } from '../../lib/value'
 export default function ListingsPanel({ card, listings }: { card: CardSummary; listings: CardSummary[] }) {
   return (
     <Panel title="Cardmarket listings" count={listings.length}>
-      <p className="muted small panel-intro">Cardmarket sells this printing as separate listings, one per finish. Prices above use the right one for each finish.</p>
       <table className="table compact">
         <thead><tr><th>Finish</th><th className="num">Trend</th><th className="num">Low</th><th></th></tr></thead>
         <tbody>

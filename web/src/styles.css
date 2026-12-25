@@ -82,7 +82,6 @@
 
   /* the notch and the home bar */
   --safe-top: env(safe-area-inset-top); --safe-right: env(safe-area-inset-right); --safe-bottom: env(safe-area-inset-bottom); --safe-left: env(safe-area-inset-left);
-  --topbar-h: calc(56px + var(--safe-top));
   --nav-h: calc(56px + var(--safe-bottom));
   --page-max: 1480px;
   color-scheme: dark;
@@ -332,16 +331,13 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 /* ========== 4. layout ========== */
 /* No isolation here: the page art's z-index -1 puts it on the page's own background, and in one isolated layer as tall as
    the Cards page (over 100,000 px) Chrome stops blurring what scrolls under the top bar. */
-.shell { position: relative; display: flex; flex-direction: column; min-height: 100vh; }
-/* the bar sits on the art; once the page scrolls under it, it turns to glass (Layout sets .stuck) */
-.topbar {
-  position: sticky; top: 0; z-index: 10; height: var(--topbar-h);
-  display: flex; align-items: center; gap: 28px; padding: var(--safe-top) var(--space-6) 0; transition: background .2s;
-}
-.topbar.stuck { background: rgb(var(--ground) / .86); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 1px 0 var(--line); }
+.shell { position: relative; display: flex; flex-direction: column; min-height: 100vh; padding-top: var(--safe-top); }
+.clock-fade { position: fixed; inset: 0 0 auto; z-index: 10; height: var(--safe-top); pointer-events: none;
+  background: linear-gradient(rgb(var(--ground) / .9), rgb(var(--ground) / .7) 60%, transparent); }
+/* the app's name and the settings, at the top of Home; they scroll away with it */
+.home-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-5); }
+.home-bar .icon-link { color: var(--text); margin-right: -8px; }
 .brand { display: flex; align-items: center; gap: 9px; color: var(--text); font-family: var(--name); font-size: 21px; font-weight: 500; line-height: 1; white-space: nowrap; }
-.brand:hover { color: var(--text); }
-.brand, .brand:focus { outline: none; user-select: none; -webkit-user-select: none; }
 /* the tabs, at the bottom where a thumb reaches; each a mark over its name */
 .nav { position: fixed; inset: auto 0 0; z-index: 10; display: flex; justify-content: space-around; padding: 6px var(--safe-right) var(--safe-bottom) var(--safe-left);
   background: rgb(var(--ground) / .88); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 -1px 0 var(--line); }
@@ -349,9 +345,7 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 .nav a svg { box-sizing: content-box; padding: 2px 16px; border-radius: 14px; }
 .nav a.active { color: var(--text); }
 .nav a.active svg { background: var(--chosen); color: var(--on-chosen); }
-.topbar .icon-link:not(.active) { color: var(--text); }
-.topbar-end { margin-left: auto; display: flex; align-items: center; gap: var(--space-3); }
-.page { flex: 1; width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 20px var(--space-6) var(--space-7); }
+.page { flex: 1; width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 20px var(--space-6) calc(var(--nav-h) + var(--space-5)); }
 .stack { display: flex; flex-direction: column; gap: var(--space-5); }
 /* a page's groups stand apart by space instead of by boxes */
 .stack > .panel:not(:first-child) { margin-top: var(--space-4); }
@@ -377,9 +371,9 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 /* the tabs sit on the art: darken it behind them, softly enough that no bar shows */
 .page-art::after { content: ''; position: absolute; inset: 0 0 auto; height: 120px;
   background: linear-gradient(rgb(var(--ground) / .62), rgb(var(--ground) / .52) 35%, rgb(var(--ground) / .22) 68%, transparent); }
-/* who made the art: a faint brush under the gear, in the page's own top margin, with the words in a bubble. Comes before
+/* who made the art: a faint brush above the page's top right corner, with the words in a bubble. Comes before
    the page in .shell, so a button that reaches up there stays on top; only its open bubble lies over the page. */
-.page-art-credit { position: absolute; top: var(--topbar-h); right: calc(var(--space-6) + 11px); color: var(--text); }
+.page-art-credit { position: absolute; top: max(4px, var(--safe-top) - 8px); right: calc(var(--space-6) + 11px); color: var(--text); }
 .page-art-credit > svg { opacity: .45; transition: opacity .12s; }
 .page-art-credit:hover > svg, .page-art-credit.open > svg, .page-art-credit:focus-visible > svg { opacity: 1; }
 .page-art-credit:hover, .page-art-credit.open, .page-art-credit:focus-visible { z-index: 3; }
@@ -390,40 +384,31 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 @media (pointer: coarse) { .page-art-credit { padding: 2px 14px 12px; margin: -2px -14px -12px; } .page-art-credit .tip-bubble { right: calc(100% - 8px); } }
 @media (max-width: 700px) { .page-art-picture { width: 100%; height: 250px; opacity: .5; } .page-art-picture.tall { height: 400px; opacity: .38; } }
 @media (prefers-reduced-motion: reduce) { .page-art { animation: none; } .page-art.leaving { transition: none; } }
-.footer { padding: var(--space-4) var(--space-6) calc(var(--nav-h) + var(--space-4)); color: var(--muted); font-size: var(--text-xs); border-top: 1px solid var(--line); text-align: center; }
-.footer a { text-decoration: underline; }
+.legal { margin-top: var(--space-7); color: var(--muted); font-size: var(--text-xs); text-align: center; }
+.legal a { text-decoration: underline; }
 .update-banner {
-  position: sticky; top: var(--topbar-h); z-index: 9;
   display: flex; align-items: center; justify-content: center; gap: var(--space-3);
   padding: var(--space-2) var(--space-6); font-size: var(--text-sm); background: var(--panel-2); border-bottom: 1px solid var(--line);
 }
 
 /* --- settings: side menu + page --- */
 .settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
-.side-nav { position: sticky; top: calc(var(--topbar-h) + var(--space-6)); display: flex; flex-direction: column; gap: var(--space-1); }
-.side-nav-title { font-size: var(--text-xs); color: var(--muted); padding: 0 var(--space-3) var(--space-2); }
+.side-nav { position: sticky; top: calc(var(--safe-top) + var(--space-6)); display: flex; flex-direction: column; gap: var(--space-1); }
 .side-nav a { display: flex; flex-direction: column; padding: var(--space-2) var(--space-3); border-radius: var(--radius); }
 .side-nav a:hover { background: var(--control); color: var(--text); }
 .side-nav a.active { background: var(--chosen); color: var(--on-chosen); }
-.side-nav a.active .side-nav-hint { color: inherit; opacity: .75; }
-.side-nav-hint { font-size: var(--text-xs); color: var(--muted); }
 .settings-body { min-width: 0; }
+.settings > .back-link { grid-column: 1 / -1; }
 .settings .page-art-picture { opacity: .5; } /* tables start high on these pages */
 
 @media (max-width: 960px) {
   .two-col, .settings { grid-template-columns: minmax(0, 1fr); }
   .side-nav { position: static; flex-direction: row; flex-wrap: wrap; }
-  .side-nav-title, .side-nav-hint { display: none; }
-  .topbar { gap: var(--space-4); padding: var(--safe-top) var(--space-4) 0; }
-  .page { padding: var(--space-4); }
-  .update-banner { top: 0; position: relative; }
 }
 
 @media (max-width: 640px) {
   .panel > .table { display: block; overflow-x: auto; }
-  :root { --topbar-h: calc(48px + var(--safe-top)); }
-  .topbar { gap: var(--space-3); padding: var(--safe-top) var(--space-3) 0; }
-  .side-nav { flex-wrap: nowrap; gap: 0; }
+    .side-nav { flex-wrap: nowrap; gap: 0; }
   .side-nav a { padding: var(--space-2); white-space: nowrap; font-size: var(--text-sm); }
 }
 
@@ -485,7 +470,6 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 /* Home: the figures open the Cards page */
 a.stat-link { color: inherit; display: block; }
 a.stat-link:hover .stat-label { color: var(--text); }
-.filter-note { color: var(--muted); font-size: var(--text-sm); }
 .filters { align-items: flex-start; }
 .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-5); width: 100%; }
 
@@ -524,9 +508,9 @@ a.stat-link:hover .stat-label { color: var(--text); }
    only legal formats and links; copies are a list with an add sheet. The image is sized by the window height, so name, text and image fit above the fold. */
 .page:has(> .card-page) { max-width: 2000px; padding-top: var(--space-5); }
 .card-page { display: flex; flex-direction: column; gap: 40px; }
-.card-page :target { scroll-margin-top: calc(var(--topbar-h) + var(--space-4)); }
+.card-page :target { scroll-margin-top: calc(var(--safe-top) + var(--space-4)); }
 .card-band { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(240px, 300px); gap: 40px; align-items: start; }
-.card-visual { width: clamp(220px, calc((100vh - var(--topbar-h) - 2 * var(--space-5) - 56px) * 488 / 680), 380px);
+.card-visual { width: clamp(220px, calc((100vh - var(--safe-top) - 2 * var(--space-5) - 56px) * 488 / 680), 380px);
   display: flex; flex-direction: column; gap: var(--space-2); }
 .card-visual-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-1) var(--space-3); }
 .card-text { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; max-width: 760px; }
@@ -818,7 +802,7 @@ a.stat-link:hover .stat-label { color: var(--text); }
   border-radius: var(--radius-lg); overflow: hidden; background: var(--panel); }
 .deck-tile:hover { color: inherit; }
 .deck-tile-art { position: absolute; inset: 0; z-index: -1; display: grid; place-items: center; }
-.deck-tile-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; transition: transform .5s; }
+.deck-tile-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; transition: transform .5s; }
 .deck-tile:hover .deck-tile-art img { transform: scale(1.035); }
 .deck-tile-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 20%, rgb(var(--ground) / .66) 58%, rgb(var(--ground) / .95)); }
 .deck-tile-body { display: flex; flex-direction: column; gap: 2px; padding: var(--space-4) 20px; color: var(--text); }
@@ -945,7 +929,7 @@ a.stat-link:hover .stat-label { color: var(--text); }
 
 /* the selected card */
 /* sticky without a scrollbar of its own: CardInspector useStickyTop sets --sticky-top (negative when the panel is taller than the window) */
-.deck-inspector { position: sticky; top: var(--sticky-top, calc(var(--topbar-h) + var(--space-4)));
+.deck-inspector { position: sticky; top: var(--sticky-top, calc(var(--safe-top) + var(--space-4)));
   display: flex; flex-direction: column; gap: var(--space-4); }
 .deck-inspector.busy { opacity: .75; }
 .inspector-card { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
@@ -964,9 +948,7 @@ a.stat-link:hover .stat-label { color: var(--text); }
 .inspector-qty { display: flex; align-items: center; gap: var(--space-2); }
 .inspector-qty .qty-input { width: 56px; height: var(--control-h-sm); text-align: center; }
 .inspector-remove { margin-left: auto; }
-.inspector-keys { margin: 0; }
 @media (pointer: coarse) {
-  .inspector-keys { display: none; }
   .inspector-qty .btn { height: var(--control-h-lg); min-width: var(--control-h-lg); }
   .inspector-qty .qty-input { height: var(--control-h-lg); }
 }
@@ -995,7 +977,7 @@ a.stat-link:hover .stat-label { color: var(--text); }
   .deck-page:not(.stats-on) .deck-stats { display: none; }
   .deck-work { grid-template-columns: 1fr; }
   /* on the title's line; measured from .shell, because a positioned .deck-page would clip the page art */
-  .deck-actions { position: absolute; top: calc(var(--topbar-h) + var(--space-4)); right: var(--space-4); }
+  .deck-actions { position: absolute; top: calc(var(--safe-top) + var(--space-4)); right: var(--space-4); }
   .stats-toggle { display: none; } /* the Cards / Stats tabs do it */
   .deck-page .page-head-text { padding-right: 60px; }
   .deck-toolbar .deck-add { flex-basis: 100%; }

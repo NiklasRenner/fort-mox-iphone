@@ -36,7 +36,7 @@ export default function IdentityNote({ card, picking, onPick }: { card: CardSumm
   return (
     <div className="identity variant-note small">
       <div><strong>{info.label}.</strong> {card.linkNote ?? info.explain}</div>
-      <div className="muted">The art may not be this exact version, so check Cardmarket. Prices and history are for this product.</div>
+      <div className="muted">The picture may be another version. The prices are right.</div>
       <div><Button size="sm" onClick={onPick}>{picking ? 'Close picker' : 'Pick the right printing'}</Button></div>
     </div>
   )
