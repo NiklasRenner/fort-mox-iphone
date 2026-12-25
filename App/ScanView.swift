@@ -56,13 +56,14 @@ struct ScanView: View {
         .animation(.snappy, value: model.count)
     }
 
+    /// Low enough to leave the frame free, until you tap a card.
     @ViewBuilder private var bottom: some View {
         if model.stage == .ready {
             VStack(spacing: 8) {
                 CameraButtons(model: model)
                 if let item = model.shown {
                     VStack(alignment: .leading, spacing: 10) {
-                        if model.items.count > 1 { Strip(model: model, shown: item.id) }
+                        Strip(model: model, shown: item.id)
                         ItemPanel(model: model, item: item)
                     }
                     .padding(12)
@@ -206,49 +207,61 @@ private struct ItemPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                ItemPicture(item: item).frame(width: 52)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.headline).lineLimit(2)
-                    details
-                }
-                Spacer(minLength: 0)
-            }
-            if case .known(let record, let finishes, let finish) = item.state {
-                if record.askVersion, record.picked == nil { versions(record) }
-                if finishes.count > 1 {
-                    Picker("Finish", selection: Binding { finish } set: { model.setFinish($0, for: item.id) }) {
-                        ForEach(finishes, id: \.self) { Text($0 == "nonfoil" ? "Normal" : $0.capitalized).tag($0) }
+            Button { model.chosen = open ? nil : item.id } label: {
+                HStack(spacing: 12) {
+                    if open { ItemPicture(item: item).frame(width: 74) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title).font(.headline).lineLimit(open ? 2 : 1)
+                        details.font(.subheadline)
                     }
-                    .pickerStyle(.segmented)
+                    Spacer(minLength: 0)
+                    Image(systemName: open ? "chevron.down" : "chevron.up").foregroundStyle(.secondary)
                 }
+                .contentShape(.rect)
             }
-            if !item.isRemoved {
-                HStack {
-                    Button("Remove") { model.remove(item.id) }
-                    if item.id == model.items.last?.id {
-                        Button("Scan again") {
-                            model.remove(item.id)
-                            model.scanAgain()
-                        }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "Closes" : "Opens to change it")
+            if open { changes }
+        }
+    }
+
+    private var open: Bool { model.chosen == item.id }
+
+    @ViewBuilder private var changes: some View {
+        if case .known(let record, let finishes, let finish) = item.state {
+            if record.askVersion, record.picked == nil { versions(record) }
+            if finishes.count > 1 {
+                Picker("Finish", selection: Binding { finish } set: { model.setFinish($0, for: item.id) }) {
+                    ForEach(finishes, id: \.self) { Text($0 == "nonfoil" ? "Normal" : $0.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        if !item.isRemoved {
+            HStack {
+                Button("Remove") { model.remove(item.id) }
+                if item.id == model.items.last?.id {
+                    Button("Scan again") {
+                        model.remove(item.id)
+                        model.scanAgain()
                     }
                 }
-                .buttonStyle(.bordered).font(.subheadline)
             }
+            .buttonStyle(.bordered).font(.subheadline)
         }
     }
 
     @ViewBuilder private var details: some View {
         switch item.state {
         case .known(let record, let finishes, _):
-            if let answer = record.answer {
+            if record.isClear || open, let answer = record.answer {
                 Text("\(answer.set.uppercased()) \(answer.number)\(finishes == ["foil"] ? ", foil" : finishes == ["etched"] ? ", etched" : "")").foregroundStyle(.secondary)
             }
             if !record.isClear {
                 Label(record.verdict != .sure ? "Is this the card?" : record.nameDisagrees ? "The printed name differs" : "Which version is it?", systemImage: "questionmark.circle")
             }
         case .notFound: Text("Pick the card when you add it.").foregroundStyle(.secondary)
-        case .looking, .removed: EmptyView()
+        case .looking, .removed: Text(" ")
         }
     }
 

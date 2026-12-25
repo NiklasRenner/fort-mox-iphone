@@ -23,7 +23,7 @@ final class ScanModel {
     private(set) var stage = Stage.closed
     private(set) var hint = ""
     private(set) var items: [Item] = []
-    /// The card you tapped; without one, the newest is shown.
+    /// The card you opened; without one, the newest is shown.
     var chosen: UUID?
     private(set) var session = ""
     private(set) var count = 0

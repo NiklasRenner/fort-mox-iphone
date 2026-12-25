@@ -197,7 +197,6 @@ cv::Mat photo(CVPixelBufferRef buffer) {
         _outline = [CardOutline new];
         _outline->value = recognizer->findCard(now);
         auto seen = watcher->look(now, _outline->value.corners);
-        if (seen == CardWatcher::See::Moving) recognizer->prepare(now, _outline->value.corners);
         return (Seen)seen;
     } catch (const std::exception &e) {
         NSLog(@"look: %s", e.what());

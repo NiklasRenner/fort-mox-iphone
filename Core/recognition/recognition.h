@@ -117,8 +117,6 @@ public:
     Result recognize(const cv::Mat& photoBgr, const Guide& guide, const Outline* known = nullptr);
     /// Only looks where the card is: quick enough to run on a camera picture all the time.
     Outline findCard(const cv::Mat& photoBgr);
-    /// Tells the card source which pictures a scan of this card will probably need, so that it can start on them.
-    void prepare(const cv::Mat& photoBgr, const std::vector<cv::Point2f>& corners);
     size_t knownPictures() const;
     /// The fingerprint of a Scryfall picture, for printings newer than the shipped index.
     std::vector<float> fingerprint(const cv::Mat& pictureBgr);

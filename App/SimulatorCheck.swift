@@ -173,6 +173,9 @@ struct SimulatorCheck {
         }
         try await Task.sleep(for: .seconds(2))  // for the card pictures
         try photograph("13-scanner-known")
+        model.chosen = model.items[2].id
+        try await Task.sleep(for: .seconds(1))
+        try photograph("14-scanner-open")
 
         let bear = model.items[2].id  // mh3 226 comes in foil too
         model.setFinish("foil", for: bear)
