@@ -330,8 +330,13 @@ extension ScanRecord {
         var times = result?.milliseconds.mapValues(\.doubleValue) ?? [:]
         times["until answered"] = answered
         if let photo, photo.milliseconds > 0 { times["until photographed"] = photo.milliseconds }
+        let verdict: Verdict = switch result?.verdict {
+        case .sure: .sure
+        case .maybe: .check
+        default: .none
+        }
         self.init(
-            id: id, date: .now, verdict: switch result?.verdict { case .sure: .sure; case .maybe: .check; default: .none },
+            id: id, date: .now, verdict: verdict,
             versions: result?.versions.map { .init(key: $0.key, name: $0.name, set: $0.set, number: $0.number, address: $0.address, printing: $0.printing) } ?? [],
             askVersion: result?.askVersion ?? false, nameDisagrees: result?.nameDisagrees ?? false, namesRead: result?.namesRead ?? [],
             milliseconds: times, picturesChecked: result?.picturesChecked ?? 0, picturesDownloaded: result?.picturesDownloaded ?? 0,

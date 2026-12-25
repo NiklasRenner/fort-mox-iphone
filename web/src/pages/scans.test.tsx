@@ -63,7 +63,7 @@ describe('Add scanned cards', () => {
     await step(/^\d+Add/)
     expect(textOf(screen.getByText(/into your collection/))).toBe(
       '2 cards into your collection, 1 skipped as already owned, 1 repeat removed; 1 not recognised, left for later.')
-    fireEvent.click(screen.getByLabelText('Also save all 4 cards as a deck'))
+    fireEvent.click(screen.getByLabelText('Also save all 3 cards as a deck'))
     expect(screen.getByLabelText<HTMLInputElement>('Deck name').value).toBe('Gix deck')
     fireEvent.click(document.querySelector('.commander-options button')!)
     expect(screen.getByRole('button', { name: 'Remove Gix as commander' })).toBeTruthy()

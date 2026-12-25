@@ -47,17 +47,14 @@ export function iphone(): Shell | undefined {
 }
 
 export async function status(): Promise<Status> {
-  const [update, n] = await Promise.all([
-    theShell().updateState(),
-    first<Omit<Status, 'prices' | 'update'> & { snapshots: number; firstDate: string | null; lastDate: string | null }>(`
+  const n = await first<Omit<Status, 'prices'> & { snapshots: number; firstDate: string | null; lastDate: string | null }>(`
       SELECT (SELECT COUNT(*) FROM product) AS products,
              (SELECT CAST(value AS INTEGER) FROM app_state WHERE key = 'cards.count') AS scryfall_cards,
              (SELECT COUNT(*) FROM purchase_order) AS orders, (SELECT COUNT(*) FROM order_line) AS order_lines,
              (SELECT COUNT(*) FROM owned_item o JOIN product p ON p.id_product = o.id_product AND p.is_mtg = 1 AND p.hidden = 0) AS collection_cards,
              (SELECT value FROM app_state WHERE key = 'cards.made') AS cards_made,
              (SELECT value FROM app_state WHERE key = 'tags.made') AS tags_made,
-             COUNT(*) AS snapshots, MIN(guide_date) AS first_date, MAX(guide_date) AS last_date FROM price_snapshot`),
-  ])
+             COUNT(*) AS snapshots, MIN(guide_date) AS first_date, MAX(guide_date) AS last_date FROM price_snapshot`)
   const { snapshots, firstDate, lastDate, ...counts } = n!
-  return { ...counts, scryfallCards: counts.scryfallCards ?? 0, prices: { snapshots, first: firstDate, last: lastDate }, update }
+  return { ...counts, scryfallCards: counts.scryfallCards ?? 0, prices: { snapshots, first: firstDate, last: lastDate } }
 }

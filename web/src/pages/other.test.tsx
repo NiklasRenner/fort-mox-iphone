@@ -13,8 +13,8 @@ describe('Home', () => {
 
   it('shows the value, what you paid and the cards that moved', async () => {
     openApp('/', { collectionSummary: summary, collection: [entry(card())], valueHistory: [] })
-    expect(textOf((await screen.findByText('Gain since bought')).closest('a')!)).toBe('Gain since bought+4,00 €+80.0%')
-    expect(textOf(screen.getByText(/^Since 20/).closest('a')!)).toBe('Since 20. nov. 2026+2,00 €+20.0%')
+    expect(textOf((await screen.findByText('Gain since bought')).closest('a')!)).toBe('Gain since bought+4,00 €+80,0%')
+    expect(textOf(screen.getByText(/^Since 20/).closest('a')!)).toBe('Since 20. nov. 2026+2,00 €+20,0%')
     expect(screen.getByText('Recently added')).toBeTruthy()
     expect(screen.getByText('Rising this month')).toBeTruthy()
     expect(screen.queryByText(/^paid/)).toBeNull()
@@ -65,7 +65,7 @@ describe('Orders', () => {
 describe('Import', () => {
   const status: Status = {
     products: 3, scryfallCards: 2, orders: 1, orderLines: 2, collectionCards: 4, prices: { snapshots: 2, first: '2026-12-19', last: '2026-12-20' },
-    cardsMade: '2026-12-18T10:00:00Z', tagsMade: null, update: { step: null, error: null },
+    cardsMade: '2026-12-18T10:00:00Z', tagsMade: null,
   }
   const line = {
     id: 31, idProduct: 1, name: 'Sol Ring', expansion: null, quantity: 2, foil: false, unitPriceCents: 80, purchasedAt: '2026-01-10',
@@ -93,7 +93,7 @@ describe('Import', () => {
   })
 
   it('fetches new prices when asked, and says why the last time failed', async () => {
-    const app = openApp('/settings/data', { status: { ...status, update: { ...status.update, error: 'No internet' } }, files: [], pending: none, update: undefined })
+    const app = openApp('/settings/data', { status, updateState: { step: null, error: 'No internet' }, files: [], pending: none, update: undefined })
     expect(await screen.findByText('No internet')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Update now' }))
     await waitFor(() => expect(app.asked('update')[0][0]).toBe('everything'))
@@ -103,7 +103,7 @@ describe('Import', () => {
 describe('First start', () => {
   it('fetches the cards before anything else', async () => {
     let step: string | null = null
-    const app = openApp('/', { status: { products: 0 }, update: () => { step = "Getting Scryfall's cards" }, updateState: () => ({ step, part: 0.42, error: null }) })
+    const app = openApp('/', { status: { products: 0 }, update: () => { step = "Getting Scryfall's cards" }, updateState: () => (step ? { step, part: 0.42 } : { step, error: null }) })
     fireEvent.click(await screen.findByRole('button', { name: 'Get the cards' }))
     expect(await screen.findByText("Getting Scryfall's cards 42%")).toBeTruthy()
     expect(app.asked('update')).toEqual([['needed']])
@@ -128,7 +128,7 @@ describe('Backup', () => {
     const app = openApp('/settings/backup', { status, openBackup: { copies: 2481, decks: 3, orders: 529 }, restoreBackup: undefined })
     fireEvent.click(await screen.findByRole('button', { name: 'Choose a file' }))
     expect(await screen.findByText(/2481 cards, 3 decks and 529 orders/)).toBeTruthy()
-    expect(screen.getByText(/takes the place of the 4 cards/)).toBeTruthy()
+    expect(screen.getByText(/replaces the 4 cards/)).toBeTruthy()
     expect(app.changes()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Use this file' }))
     expect(await screen.findByText(/^Done/)).toBeTruthy()

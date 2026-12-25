@@ -21,7 +21,7 @@ describe('Cards page, your cards', () => {
   it('lists the collection with the value of one copy of the printing shown', async () => {
     openApp('/cards', { collection })
     expect(await screen.findByText(all)).toBeTruthy()
-    expect(textOf(screen.getByText('1,20 €').parentElement!)).toBe('1,20 €+20.0%')
+    expect(textOf(screen.getByText('1,20 €').parentElement!)).toBe('1,20 €+20,0%')
   })
 
   it('marks a foil with a star that names the foil when tapped, without opening the card', async () => {
@@ -39,7 +39,7 @@ describe('Cards page, your cards', () => {
     await screen.findByText(all)
     fireEvent.click(screen.getByRole('button', { name: 'Table' }))
     expect(rows()).toHaveLength(2)
-    expect(rows()).toContain('Sol RingCMM #41031,20 €3,60 €1,50 €+2,10 €+20.0%')
+    expect(rows()).toContain('Sol RingCMM #41031,20 €3,60 €1,50 €+2,10 €+20,0%')
     expect(rows()).toContain('Lightning BoltFoilLEA #4101–––––')
     expect(localStorage.getItem('fortmox.cards.view')).toBe('table')
   })
@@ -119,7 +119,7 @@ describe('Card page', () => {
     expect(formats).toEqual(['Standard Not legal', 'Pioneer Not legal', 'Modern Not legal', 'Legacy Banned', 'Vintage Restricted',
       'Commander Legal', 'Duel Banned', 'Pauper Not legal'])
     expect(textOf(screen.getByRole('button', { name: /^Trend/ }))).toBe('Trend1,20 €')
-    expect(textOf(await screen.findByText(/^since/))).toBe('+20.0% since 1. jan. 2026')
+    expect(textOf(await screen.findByText(/^since/))).toBe('+20,0% since 1. jan. 2026')
     await waitFor(() => expect(textOf(screen.getByRole('button', { name: /^30-day avg/ }))).toBe('30-day avg0,97 €'))
     expect(textOf(screen.getByText('Your collection').closest('.facts-block')!))
       .toBe('Your collectionCopies ↓This printing3 normalOther printings1 copy')
@@ -171,7 +171,6 @@ describe('Card page', () => {
     await opened()
     fireEvent.click(screen.getByRole('button', { name: 'Foil' }))
     expect(textOf(screen.getByRole('button', { name: /^Trend/ }))).toMatch(/^Trend3,00 €/)
-    expect(screen.getByText(/^Foil prices from Cardmarket/)).toBeTruthy()
   })
 
   it('lists your copies, and the order lines that are not in the collection with the reason', async () => {

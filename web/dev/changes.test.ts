@@ -193,7 +193,7 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       p.write("UPDATE scan SET state = 'pending', printing_id = 'ring' WHERE uuid = 'c' AND state = 'new'")
       await acceptScans([(await scansToAdd())[0].photo.id], [])
       expect(await scanSessions()).toEqual([])
-      expect(await owned()).toHaveLength(3)
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor', '2 Sol Ring'])
     })
 
     it('refuses to add a card twice, or to bring back one that is done', async () => {

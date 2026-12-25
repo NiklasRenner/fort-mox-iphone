@@ -281,7 +281,6 @@ export interface Status {
   /** when Scryfall made the card and tag files that were read last */
   cardsMade: string | null
   tagsMade: string | null
-  update: UpdateState
 }
 
 /** Getting new cards and prices. step: what it is doing now, null when nothing; part: how far a download is, 0 to 1. */
