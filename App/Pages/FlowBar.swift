@@ -153,7 +153,7 @@ struct FlowBar: View {
         let now = part.map { shape(front).toward(shape(under), still ? $0.rounded() : $0) } ?? shape(front)
         let pieces = part.map { [Piece(key: front, look: look, shown: clamp(1 - 2.2 * $0)), Piece(key: under, look: navigator.look(under), shown: clamp(2.2 * $0 - 1.2))] } ?? [Piece(key: front, look: look, shown: 1)]
 
-        Blobs(shape: now, total: total, pieces: pieces, front: front, look: look, typing: typing, navigator: navigator, onScan: onScan, place: $place)
+        Blobs(shape: now, total: total, pieces: pieces, front: front, look: look, typing: typing, swiping: part != nil, navigator: navigator, onScan: onScan, place: $place)
             .animation(part == nil && !still ? Animation(Patient()) : nil, value: now)
             .animation(.snappy(duration: 0.25), value: typing)
             .id(still ? front : nil)  // without motion, one bar fades into the next
@@ -173,13 +173,23 @@ private struct Piece: Identifiable {
 }
 
 private struct Blobs: View, Animatable {
+    /// How the middle gets from one shape to the next. They only differ on the way, so this may change while nothing moves.
+    private enum Way {
+        case straight
+        /// Between two tabs: the field rises out of the tab you tapped as a drop, comes loose and spreads; or the other way round.
+        case drop
+        /// From the field above the tabs to a page: it draws together first and then comes down, clear of the left part.
+        case arc
+    }
+
     var shape: BarShape
     let total: Double
     let pieces: [Piece]
     let front: BarKey, look: BarLook
-    let typing: Bool
+    let typing: Bool, swiping: Bool
     let navigator: Navigator
     let onScan: () -> Void
+    @State private var way = Way.straight
     @Binding var place: Double
     /// The first drawing of the necks takes the phone a good while, so that is done when the app starts, where you can't see it.
     @State private var warm = false
@@ -192,12 +202,42 @@ private struct Blobs: View, Animatable {
 
     private var tabs: Bool { front.route == nil }
     /// Closes faster than the rest moves, so that the middle comes loose from it on the way and not at the very end.
-    private var left: CGRect { CGRect(x: 0, y: 0, width: 60 + (total - 130) * pow(max(0, shape.tabs), 3) + 50 * min(0, shape.tabs), height: 60) }
-    private var middle: CGRect { CGRect(x: shape.x, y: (60 - shape.height) / 2 - shape.up, width: max(40, shape.width), height: shape.height) }
+    private var left: CGRect {
+        CGRect(x: 0, y: 0, width: 60 + (total - 130) * pow(max(0, shape.tabs), way == .arc ? 4 : 3) + 50 * min(0, shape.tabs), height: 60)
+    }
+    private var middle: CGRect {
+        var (x, width, height, up) = (shape.x, shape.width, shape.height, shape.up)
+        switch way {
+        case .straight: break
+        case .arc:
+            let part = clamp(1 - shape.tabs), end = (total - x - width) * (2 - part)
+            x *= 2 - part
+            width = total - x - end
+            if up > 0 { up *= 1 + part }
+        case .drop:
+            // all of it on the tabs, less as they go
+            let part = clamp(spread), wide = clamp(2 * part - 1), open = wide * wide * (3 - 2 * wide), much = clamp(shape.tabs)
+            let tab = (total - 78) / Double(Tab.allCases.count), from = 4 + tab * (Double(Tab.allCases.firstIndex(of: navigator.tab) ?? 0) + 0.5)
+            let size = 64 + (width - 64) * open, center = from + (x + width / 2 - from) * open
+            x += (center - size / 2 - x) * much
+            width += (size - width) * much
+            height += (56 + 4 * open - height) * much
+            up *= 1 + 1.8 * (1 - part) * much
+        }
+        return CGRect(x: x, y: (60 - height) / 2 - up, width: max(40, width), height: height)
+    }
+    /// Between two tabs: 0 without a field, 1 with it.
+    private var spread: Double { (shape.width - (total - 70)) / 70 }
     /// 0 at rest, 1 half-way: how much the parts stick together.
-    private var sticky: Double { clamp(4 * shape.tabs * (1 - shape.tabs)) }
+    private var sticky: Double {
+        switch way {
+        case .straight: clamp(4 * shape.tabs * (1 - shape.tabs))
+        case .drop: clamp(5 * spread * (1 - spread))
+        case .arc: 0
+        }
+    }
     /// The middle is somewhere else than hidden under the left part.
-    private var apart: Double { clamp((abs(middle.minX) + abs(middle.width - left.width) + abs(middle.minY) + abs(60 - middle.height)) / 8) }
+    private var apart: Double { way == .drop && tabs ? clamp(shape.up / 4) : clamp((abs(middle.minX) + abs(middle.width - left.width) + abs(middle.minY) + abs(60 - middle.height)) / 8) }
     /// While you type on a tab, the tabs make room for the field.
     private var hidden: Bool { typing && tabs }
     /// VoiceOver still finds what is only transparent. One of these at each part, as an outer "not hidden" wins over an inner "hidden".
@@ -212,7 +252,15 @@ private struct Blobs: View, Animatable {
         }
         .frame(maxHeight: .infinity, alignment: .bottom)
         .task { if (try? await Task.sleep(for: .seconds(1))) != nil { warm = true } }
+        .onChange(of: front) { old, new in
+            guard resting else { return }
+            way = new.route != nil ? (old.route == nil && shape.up > 0 ? .arc : .straight) : old.route == nil ? .drop : .straight
+        }
+        .onChange(of: swiping) { if swiping, resting { way = .straight } }
     }
+
+    /// Near enough to a shape where all ways meet.
+    private var resting: Bool { abs(shape.tabs - 0.5) > 0.47 && abs(shape.up - 35) > 30 }
 
     private var row: some View {
         ZStack(alignment: .topLeading) {
@@ -273,7 +321,7 @@ private struct Blobs: View, Animatable {
 
     /// What is in the middle only shows once that has come out from under the left part.
     private func room(for piece: Piece) -> Double {
-        piece.key.route != nil ? clamp(1.8 - 2.6 * shape.tabs) : typing ? 1 : clamp(shape.up / 35 - 1)
+        piece.key.route != nil ? clamp(1.8 - 2.6 * shape.tabs) : typing ? 1 : way == .drop ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
     }
 
     private var tabRow: some View {

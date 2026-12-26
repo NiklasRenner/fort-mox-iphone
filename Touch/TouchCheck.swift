@@ -50,6 +50,8 @@ final class TouchCheck: XCTestCase {
         step("back") { tab("Back").tap() }
         step("back home") { tab("Back").tap() }
         XCTAssert(tab("Decks").isHittable, "the tabs aren't back")
+        step("to cards again") { tab("Cards").tap() }
+        step("home again") { tab("Home").tap() }
     }
 
     private func at(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
