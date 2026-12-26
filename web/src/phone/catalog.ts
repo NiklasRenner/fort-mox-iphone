@@ -43,7 +43,7 @@ export interface Search { q?: string; unique?: boolean; sort?: SearchSort; limit
  * leave out cards without a price. Runs on the narrow table card_search; only the page's rows get the full summary.
  */
 export async function search(s: Search): Promise<SearchResult> {
-  const params: Params = { limit: Math.min(s.limit ?? 60, 200), offset: Math.max(s.offset ?? 0, 0) }
+  const params: Params = { limit: Math.min(s.limit ?? 60, 2000), offset: Math.max(s.offset ?? 0, 0) }
   const { rows, order } = searchSql(s, params)
   const page = await query<{ idProduct: number; count: number }>(
     `SELECT id_product, COUNT(*) OVER () AS count FROM (${rows}) ORDER BY ${order}, id_product LIMIT :limit OFFSET :offset`, params)

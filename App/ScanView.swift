@@ -1,76 +1,190 @@
 import SwiftUI
 
+/// The camera above a sheet with what has been scanned. Everything on the sheet is saved already; adding puts it in the collection.
 struct ScanView: View {
     let model: ScanModel
+    @State private var scanned: Scanned?
+    /// The card you tapped, by its scan.
+    @State private var chosen: Int?
+    @State private var finding: ScannedCard?
+    @State private var asking = false
+    @State private var clearing = false
+    @State private var added: Int?
+    @State private var busy = false
+    @State private var trouble: String?
+    @Environment(Shell.self) private var shell
+    @Environment(Navigator.self) private var navigator
+    @Environment(\.screen) private var screen
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack {
-            CameraView(session: model.camera.session)
-            if model.stage == .ready { GuideFrame(taken: model.items.count) }
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            // the camera's picture fills the width; the place for the card lies just under the clock
+            CameraView(session: model.camera.session).frame(width: screen.width, height: pictureHeight).offset(y: -lift).ignoresSafeArea()
+            if model.stage == .ready { Guide(taken: model.items.count, size: guide).padding(.top, Self.above) } else { waiting.frame(height: guide.height).padding(.top, Self.above) }
+            topRow
+            VStack(spacing: 14) {
+                Color.clear.frame(height: Self.above + guide.height).allowsHitTesting(false)
+                    .overlay(alignment: .bottom) { hint.padding(.bottom, 14) }
+                CameraButtons(model: model).opacity(model.stage == .ready ? 1 : 0)
+                bottom
+            }
         }
-        .ignoresSafeArea()
-        .overlay { if model.stage != .ready { waiting } }
-        .overlay(alignment: .top) { top }
-        .overlay(alignment: .bottom) { bottom }
-        .background(.black)
+        .foregroundStyle(Color.ink).font(.geist(15)).tint(.ember).buttonStyle(Pressed())
         .preferredColorScheme(.dark)
-        .tint(.ember)
         .task { await model.open() }
+        .reading(model.changes) {
+            let read = try await shell.rules.scanned()
+            try Task.checkCancellation()
+            withAnimation(.snappy) { scanned = read }
+            if !read.cards.isEmpty { added = nil }
+        }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             model.close()
         }
+        .sheet(item: $finding) { card in FindScannedSheet(card: card) }
+        .sheet(isPresented: $asking) { AddScansSheet { added = $0 } }
+        .confirmationDialog("Remove every scanned card?", isPresented: $clearing, titleVisibility: .visible) {
+            Button("Remove all", role: .destructive) { act { for session in try await shell.rules.scanSessions() { try await shell.rules.deleteScanSession(session.id) } } }
+        }
+        .trouble($trouble)
     }
+
+    // MARK: the camera
+
+    private static let above: CGFloat = 8
+    private var pictureHeight: CGFloat { screen.width * 1920 / 1080 }
+    private var guide: CGSize { CGSize(width: CardScanner.guide.width * screen.width, height: CardScanner.guide.height * pictureHeight) }
+    /// How far the picture moves up, from the top of the screen.
+    private var lift: CGFloat { CardScanner.guide.minY * pictureHeight - screen.top - Self.above }
 
     @ViewBuilder private var waiting: some View {
-        if case .failed(let why) = model.stage {
-            ContentUnavailableView("The scanner can't start", systemImage: "camera.fill", description: Text(why))
-        } else {
-            ProgressView("Getting the scanner ready…")
-        }
+        if case .failed(let why) = model.stage { Text(why).multilineTextAlignment(.center).padding(.horizontal, 60) } else { ProgressView("Getting the scanner ready") }
     }
 
-    private var top: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Button("Done") { dismiss() }.buttonStyle(.borderedProminent).foregroundStyle(.black)
-                Spacer()
-                VStack {
-                    Text(model.session.isEmpty ? "New session" : model.session).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text("\(model.count) \(model.count == 1 ? "card" : "cards")").font(.caption).monospacedDigit().contentTransition(.numericText())
-                }
-                Spacer()
-                ShareLink(item: model.report) { Image(systemName: "square.and.arrow.up").imageScale(.large).padding(6) }
-                    .accessibilityLabel("Share a scan report")
-            }
-            if let trouble = model.trouble {
-                Label(trouble, systemImage: "exclamationmark.triangle.fill").font(.headline).padding(10).background(.black.opacity(0.8), in: .rect(cornerRadius: 10))
-            } else if model.stage == .ready {
-                Text(model.hint).font(.headline).padding(.horizontal, 14).padding(.vertical, 6).background(.black.opacity(0.6), in: .capsule)
-            }
+    private var topRow: some View {
+        HStack {
+            RoundButton(.close, "Close") { dismiss() }
+            Spacer()
+            Menu {
+                Button("Add to a deck") { navigator.cover = .web("/scan/add") }.disabled((scanned?.ready ?? 0) == 0)
+                ShareLink("Share a scan report", item: model.report)
+                Button("Remove all", role: .destructive) { clearing = true }.disabled(scanned?.cards.isEmpty != false)
+            } label: { RoundIcon(icon: .more) }.accessibilityLabel("More")
         }
-        .foregroundStyle(.white)
-        .padding(10)
-        .animation(.snappy, value: model.count)
+        .padding(.horizontal, Screen.margin).padding(.top, 4)
     }
 
-    /// Low enough to leave the frame free, until you tap a card.
-    @ViewBuilder private var bottom: some View {
-        if model.stage == .ready {
-            VStack(spacing: 8) {
-                CameraButtons(model: model)
-                if let item = model.shown {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Strip(model: model, shown: item.id)
-                        ItemPanel(model: model, item: item)
+    @ViewBuilder private var hint: some View {
+        let text = model.trouble ?? (model.stage == .ready ? model.hint : "")
+        if !text.isEmpty { Text(text).font(.geist(14, .medium)).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 7).background(Color(hex: 0x1B1410, opacity: 0.85), in: .rect(cornerRadius: 16)).padding(.horizontal, 40) }
+    }
+
+    // MARK: what was scanned
+
+    private var bottom: some View {
+        let cards = scanned?.cards ?? [], shown = cards.first { $0.id == chosen } ?? cards.first { !$0.versions.isEmpty || $0.problem != nil }
+        return VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(added.map { "Added \(Format.plural($0, "card"))" } ?? "Scanned: \(Format.plural(cards.count, "card"))").font(.grenze(26)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let value = scanned?.valueCents, value > 0 { Text(Format.money(value)).font(.geist(17)) }
+            }
+            .monospacedDigit().contentTransition(.numericText()).frame(height: 56).padding(.horizontal, Screen.margin).padding(.top, 6)
+            ScrollView {
+                VStack(spacing: 12) {
+                    if !cards.isEmpty { strip(cards, shown: shown?.id) }
+                    if let shown {
+                        Hairline().padding(.horizontal, Screen.margin)
+                        ScannedPanel(card: shown, newest: shown.id == cards.first?.id, model: model, onFind: { finding = shown }, trouble: $trouble).id(shown.id)
                     }
-                    .padding(12)
-                    .background(.regularMaterial, in: .rect(cornerRadius: 16))
+                }
+                .padding(.bottom, 8)
+            }
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+            let ready = scanned?.ready ?? 0
+            BigButton(title: ready > 0 ? "Add \(Format.plural(ready, "card"))" : "Add", action: add).disabled(ready == 0 || busy).padding(.horizontal, Screen.margin).padding(.top, 8).padding(.bottom, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color(hex: 0x1A1411)).ignoresSafeArea() }
+        .sensoryFeedback(.success, trigger: added) { $1 != nil }
+    }
+
+    private func strip(_ cards: [ScannedCard], shown: Int?) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 10) {
+                ForEach(cards) { card in
+                    Button { chosen = card.id == chosen ? nil : card.id } label: {
+                        VStack(spacing: 5) {
+                            picture(card).overlay { if card.id == shown { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.ink, lineWidth: 2) } }
+                            Text(card.reading ? "Reading" : card.name == nil ? "Unknown" : !card.versions.isEmpty ? "Which?" : Format.money(card.valueCents)).font(.geist(13)).foregroundStyle(card.reading ? Color.quiet : .ink).lineLimit(1)
+                        }
+                        .monospacedDigit().frame(width: 76)
+                    }
+                    .accessibilityElement(children: .ignore).accessibilityLabel(card.reading ? "Being recognised" : card.name ?? "Not recognised").accessibilityAddTraits(card.id == shown ? [.isButton, .isSelected] : .isButton)
                 }
             }
-            .padding(8)
+        }
+        .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin, for: .scrollContent).frame(height: 130)
+    }
+
+    @ViewBuilder private func picture(_ card: ScannedCard) -> some View {
+        if card.reading || card.image == nil {
+            Color.field.frame(width: 76, height: 106)
+                .overlay { if let photo = model.items.first(where: { $0.id.uuidString == card.uuid })?.photo { Image(decorative: photo, scale: 1).resizable().scaledToFill().opacity(0.6) } }
+                .clipShape(.rect(cornerRadius: 4))
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.quiet, style: StrokeStyle(lineWidth: 1, dash: [3, 3])) }
+                .overlay { if card.reading { ProgressView().tint(.ink) } else { Text(verbatim: "?").font(.grenze(30)) } }
+        } else {
+            CardPicture(address: card.image, width: 76, name: card.name ?? "").overlay(alignment: .topTrailing) { if card.finish == .foil || card.finish == .etched { Text(verbatim: "✦").font(.system(size: 13)).foregroundStyle(Color.foil).padding(3).background(Color(hex: 0x1B1410, opacity: 0.85), in: .circle).padding(3) } }
+        }
+    }
+
+    /// Straight away when there is nothing to ask.
+    private func add() {
+        act {
+            let plan = try await shell.rules.scanPlan(false, ownedToo: false)
+            if plan.skip.isEmpty, plan.remove.isEmpty { added = try await shell.rules.acceptScans(plan.add, skip: []).added } else { asking = true }
+        }
+    }
+
+    private func act(_ work: @escaping () async throws -> Void) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await work() } catch { trouble = error.localizedDescription }
+        }
+    }
+}
+
+/// Four corners where the scanner expects the card. They flash when it was taken.
+private struct Guide: View {
+    let taken: Int, size: CGSize
+
+    var body: some View {
+        Corners().stroke(.white, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            .shadow(color: .black.opacity(0.5), radius: 2)
+            .phaseAnimator([false, true, false], trigger: taken) { corners, flash in
+                corners.background { RoundedRectangle(cornerRadius: 14).fill(.white.opacity(flash ? 0.4 : 0)) }
+            } animation: { $0 ? .easeOut(duration: 0.08) : .easeIn(duration: 0.3) }
+            .frame(width: size.width, height: size.height)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private struct Corners: Shape {
+        func path(in r: CGRect) -> Path {
+            Path { path in
+                let arm: CGFloat = 26, round: CGFloat = 13
+                for (corner, dx, dy) in [(CGPoint(x: r.minX, y: r.minY), 1.0, 1.0), (CGPoint(x: r.maxX, y: r.minY), -1, 1), (CGPoint(x: r.maxX, y: r.maxY), -1, -1), (CGPoint(x: r.minX, y: r.maxY), 1, -1)] {
+                    path.move(to: CGPoint(x: corner.x + dx * arm, y: corner.y))
+                    path.addLine(to: CGPoint(x: corner.x + dx * round, y: corner.y))
+                    path.addQuadCurve(to: CGPoint(x: corner.x, y: corner.y + dy * round), control: corner)
+                    path.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * arm))
+                }
+            }
         }
     }
 }
@@ -80,214 +194,169 @@ private struct CameraButtons: View {
     let model: ScanModel
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach([1.0, 2.0, 3.0], id: \.self) { zoom in
-                let on = abs(model.settings.zoom - zoom) < 0.05
-                Button { model.set(zoom: zoom) } label: {
-                    Text("\(zoom.formatted())×").font(.subheadline.weight(on ? .bold : .regular)).frame(width: 40, height: 40)
-                        .foregroundStyle(on ? .black : .white).background(on ? AnyShapeStyle(.white) : AnyShapeStyle(.clear), in: .circle)
-                }
-                .accessibilityLabel("Zoom \(zoom.formatted())").accessibilityAddTraits(on ? .isSelected : [])
+        HStack {
+            HStack(spacing: 0) {
+                Text("Zoom").padding(.leading, 14).padding(.trailing, 4)
+                Choice(name: "Zoom", value: Binding { [1.0, 2, 3].first { abs($0 - model.settings.zoom) < 0.05 } ?? 0 } set: { model.set(zoom: $0) }, options: [(1.0, "1×"), (2, "2×"), (3, "3×")])
             }
-            Divider().frame(height: 24).overlay(.white.opacity(0.4)).padding(.horizontal, 4)
+            .background(Color.field, in: .capsule)
+            Spacer()
             let light = model.settings.light
             Button { model.set(light: !light) } label: {
-                Image(systemName: light ? "flashlight.on.fill" : "flashlight.off.fill").frame(width: 40, height: 40)
-                    .foregroundStyle(light ? .black : .white).background(light ? AnyShapeStyle(.white) : AnyShapeStyle(.clear), in: .circle)
+                HStack(spacing: 7) {
+                    Icon.light.view(18)
+                    Text(light ? "Light on" : "Light off")
+                }
+                .padding(.horizontal, 16).frame(height: 44).background(light ? Color.chosen : .field, in: .capsule).contentShape(.capsule)
             }
-            .accessibilityLabel("Light").accessibilityAddTraits(light ? .isSelected : [])
+            .accessibilityAddTraits(light ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .padding(4)
-        .background(.black.opacity(0.6), in: .capsule)
+        .font(.geist(14, .medium)).padding(.horizontal, Screen.margin)
     }
 }
 
-extension Color {
-    /// The app's accent, as in web/src/styles.css.
-    static let ember = Color(red: 224 / 255, green: 138 / 255, blue: 74 / 255)
-}
-
-/// The frame sits where the scanner expects the card. The camera picture fills the screen, so its sides are cut off.
-private struct GuideFrame: View {
-    /// Flashes when this changes: a card was taken.
-    let taken: Int
-
-    var body: some View {
-        GeometryReader { screen in
-            let scale = max(screen.size.width / 1080, screen.size.height / 1920), g = CardScanner.guide
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(.white, lineWidth: 3)
-                .shadow(radius: 3)
-                .phaseAnimator([false, true, false], trigger: taken) { frame, flash in
-                    frame.overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white, lineWidth: 10).fill(.white.opacity(0.25)).opacity(flash ? 1 : 0) }
-                } animation: { $0 ? .easeOut(duration: 0.08) : .easeIn(duration: 0.3) }
-                .frame(width: g.width * 1080 * scale, height: g.height * 1920 * scale)
-                .position(x: screen.size.width / 2 + (g.midX - 0.5) * 1080 * scale, y: screen.size.height / 2 + (g.midY - 0.5) * 1920 * scale)
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// The cards of this sitting, newest last. A mark says how each one is doing.
-private struct Strip: View {
+/// One scanned card, and what you can put right about it.
+private struct ScannedPanel: View {
+    let card: ScannedCard
+    let newest: Bool
     let model: ScanModel
-    let shown: UUID
+    let onFind: () -> Void
+    @Binding var trouble: String?
+    @Environment(Shell.self) private var shell
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 6) {
-                ForEach(model.items) { item in
-                    Button { model.chosen = item.id } label: {
-                        ItemPicture(item: item).frame(width: 36)
-                            .overlay(alignment: .bottomTrailing) { Mark(state: item.state).offset(x: 3, y: 3) }
-                            .padding(3)
-                            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.white, lineWidth: item.id == shown ? 2 : 0) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(item.title)
-                }
-            }
-        }
-        .frame(height: 60)
-        .defaultScrollAnchor(.trailing)
-    }
-}
-
-/// A shape for each state, so it doesn't depend on colour.
-private struct Mark: View {
-    let state: ScanModel.Item.State
-
-    var body: some View {
-        Group {
-            switch state {
-            case .looking: ProgressView().controlSize(.mini)
-            case .known(let record, _, _): Image(systemName: record.isClear ? "checkmark" : "questionmark")
-            case .notFound: Image(systemName: "xmark")
-            case .removed: Image(systemName: "trash")
-            }
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(.white)
-        .frame(width: 17, height: 17)
-        .background(.black.opacity(0.85), in: .circle)
-    }
-}
-
-private struct ItemPicture: View {
-    let item: ScanModel.Item
-
-    var body: some View {
-        if case .known(let record, _, _) = item.state { CardPicture(address: record.answer?.address) } else {
-            Color.gray.opacity(0.3)
-                .overlay { if let photo = item.photo { Image(decorative: photo, scale: 1).resizable().scaledToFill() } }
-                .aspectRatio(63 / 88, contentMode: .fit)
-                .clipShape(.rect(cornerRadius: 4))
-                .opacity(item.isRemoved ? 0.4 : 1)
-        }
-    }
-}
-
-private extension ScanModel.Item {
-    var isRemoved: Bool { if case .removed = state { true } else { false } }
-    var title: String {
-        switch state {
-        case .looking: "Recognising…"
-        case .known(let record, _, _): record.answer?.name ?? ""
-        case .notFound: "Not recognised"
-        case .removed: "Removed"
-        }
-    }
-}
-
-/// One scanned card, and what you can put right about it. It is saved already.
-private struct ItemPanel: View {
-    let model: ScanModel
-    let item: ScanModel.Item
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { model.chosen = open ? nil : item.id } label: {
-                HStack(spacing: 12) {
-                    if open { ItemPicture(item: item).frame(width: 74) }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.headline).lineLimit(open ? 2 : 1)
-                        details.font(.subheadline)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: open ? "chevron.down" : "chevron.up").foregroundStyle(.secondary)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(open ? "Closes" : "Opens to change it")
-            if open { changes }
-        }
-    }
-
-    private var open: Bool { model.chosen == item.id }
-
-    @ViewBuilder private var changes: some View {
-        if case .known(let record, let finishes, let finish) = item.state {
-            if record.askVersion, record.picked == nil { versions(record) }
-            if finishes.count > 1 {
-                Picker("Finish", selection: Binding { finish } set: { model.setFinish($0, for: item.id) }) {
-                    ForEach(finishes, id: \.self) { Text($0 == "nonfoil" ? "Normal" : $0.capitalized).tag($0) }
-                }
-                .pickerStyle(.segmented)
-            }
-        }
-        if !item.isRemoved {
-            HStack {
-                Button("Remove") { model.remove(item.id) }
-                if item.id == model.items.last?.id {
-                    Button("Scan again") {
-                        model.remove(item.id)
-                        model.scanAgain()
-                    }
-                }
-            }
-            .buttonStyle(.bordered).font(.subheadline)
-        }
-    }
-
-    @ViewBuilder private var details: some View {
-        switch item.state {
-        case .known(let record, let finishes, _):
-            if record.isClear || open, let answer = record.answer {
-                Text("\(answer.set.uppercased()) \(answer.number)\(finishes == ["foil"] ? ", foil" : finishes == ["etched"] ? ", etched" : "")").foregroundStyle(.secondary)
-            }
-            if !record.isClear {
-                Label(record.verdict != .sure ? "Is this the card?" : record.nameDisagrees ? "The printed name differs" : "Which version is it?", systemImage: "questionmark.circle")
-            }
-        case .notFound: Text("Pick the card when you add it.").foregroundStyle(.secondary)
-        case .looking, .removed: Text(" ")
-        }
-    }
-
-    private func versions(_ record: ScanRecord) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
-                ForEach(record.versions, id: \.self) { version in
-                    Button { model.pick(version, for: item.id) } label: {
-                        VStack {
-                            CardPicture(address: version.address).frame(width: 74)
-                            Text("\(version.set.uppercased()) \(version.number)").font(.caption)
+        VStack(alignment: .leading, spacing: 10) {
+            if !card.versions.isEmpty {
+                HStack(alignment: .center, spacing: 12) {
+                    words("Which printing?", card.name).frame(minWidth: 110, alignment: .leading).layoutPriority(1)
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(card.versions) { version in
+                                Button { if let id = UUID(uuidString: card.uuid) { model.pick(version.id, for: id) } } label: {
+                                    VStack(spacing: 4) {
+                                        CardPicture(address: version.imageNormal, width: 70, name: version.setName)
+                                        Text("\(version.setCode.uppercased()) \(version.collectorNumber)").font(.geist(13)).lineLimit(1).minimumScaleFactor(0.7)
+                                    }
+                                    .frame(width: 70)
+                                }
+                            }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .scrollIndicators(.hidden).defaultScrollAnchor(.trailing)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    words(card.reading ? "Reading" : card.name ?? "Not recognised", card.problem ?? [card.printing, card.valueCents.map { Format.money($0) }].compactMap { $0 }.joined(separator: ", "))
+                    Spacer(minLength: 0)
+                    if card.finishes.count > 1 {
+                        Choice(name: "Finish", value: Binding { card.finish ?? .nonfoil } set: { finish in if let id = UUID(uuidString: card.uuid) { model.setFinish(finish.rawValue, for: id) } }, options: card.finishes.map { ($0, $0 == .nonfoil ? "Normal" : $0.rawValue.capitalized) })
+                    }
                 }
             }
+            HStack(spacing: 8) {
+                if !card.reading { Button(action: onFind) { Pill(title: card.name == nil ? "Find the card" : "Another card") } }
+                if newest {
+                    Button {
+                        remove()
+                        model.scanAgain()
+                    } label: { Pill(title: "Scan again") }
+                }
+                Button(action: remove) { Pill(title: "Remove") }
+            }
         }
+        .padding(.horizontal, Screen.margin)
+    }
+
+    private func remove() { if let id = UUID(uuidString: card.uuid) { model.remove(id) } }
+
+    private func words(_ title: String, _ more: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.geist(15, .semibold))
+            if let more { Text(more).font(.geist(14)).monospacedDigit().foregroundStyle(Color.quiet) }
+        }
+        .lineLimit(2)
     }
 }
 
-struct CardPicture: View {
-    let address: String?
+/// For a card the scanner didn't know, or had wrong.
+private struct FindScannedSheet: View {
+    let card: ScannedCard
+    @State private var trouble: String?
+    @Environment(Shell.self) private var shell
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        AsyncImage(url: address.flatMap(URL.init)) { $0.resizable() } placeholder: { Color.gray.opacity(0.3) }
-            .aspectRatio(63 / 88, contentMode: .fit)
-            .clipShape(.rect(cornerRadius: 4))
+        VStack(spacing: 0) {
+            SheetTitle(title: "Find the card") {}
+            CardFinder(printings: true, text: card.name ?? "") { found in
+                guard let printing = found.printingId else { return }
+                Task {
+                    do {
+                        try await shell.rules.chooseCard(card.id, printingId: printing, finish: nil, versionPicked: true)
+                        dismiss()
+                    } catch { trouble = error.localizedDescription }
+                }
+            }
+        }
+        .sheetLook()
+        .trouble($trouble)
+    }
+}
+
+/// Asks about cards that look counted twice, before the scans go into the collection.
+private struct AddScansSheet: View {
+    let done: (Int) -> Void
+    @State private var repeatsToo = false
+    @State private var ownedToo = false
+    @State private var plan: ScanPlan?
+    /// What it is without a yes to either: how many cards each question is about.
+    @State private var twice = 0
+    @State private var owned = 0
+    @State private var busy = false
+    @State private var trouble: String?
+    @Environment(Shell.self) private var shell
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SheetTitle(title: "Add to your collection") {}
+            VStack(spacing: 0) {
+                if twice > 0 { question("Scanned twice in a row", "\(Format.plural(twice, "card")). Add them as extra copies?", $repeatsToo) }
+                if owned > 0 { question("Already in your collection", "\(Format.plural(owned, "card")). Add them as extra copies?", $ownedToo) }
+            }
+            .padding(.horizontal, Screen.margin)
+            Spacer(minLength: 12)
+            BigButton(title: (plan?.add.count).map { $0 > 0 ? "Add \(Format.plural($0, "card"))" : "Add nothing, clear the scans" } ?? "Add") {
+                guard let plan else { return }
+                busy = true
+                Task {
+                    defer { busy = false }
+                    do {
+                        done(try await shell.rules.acceptScans(plan.add, skip: plan.skip, remove: plan.remove).added)
+                        dismiss()
+                    } catch { trouble = error.localizedDescription }
+                }
+            }
+            .disabled(plan == nil || busy).padding(Screen.margin)
+        }
+        .sheetLook([.height(330)])
+        .trouble($trouble)
+        .task(id: [repeatsToo, ownedToo]) {
+            do {
+                let read = try await shell.rules.scanPlan(repeatsToo, ownedToo: ownedToo)
+                if plan == nil { (twice, owned) = (read.remove.count, read.skip.count) }
+                plan = read
+            } catch { trouble = error.localizedDescription }
+        }
+    }
+
+    private func question(_ title: String, _ more: String, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.geist(15, .medium))
+                Text(more).font(.geist(13)).foregroundStyle(Color.quiet)
+            }
+        }
+        .frame(minHeight: 68).overlay(alignment: .bottom) { Hairline() }
     }
 }

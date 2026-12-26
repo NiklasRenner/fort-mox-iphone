@@ -2,20 +2,27 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-/// The app around the screens: it answers what they ask (web/src/phone/shell.ts) and shows the camera and file windows.
+/// What all pages share. It also answers what the web pages ask (web/src/phone/shell.ts).
 @MainActor @Observable
 final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored let vault: Vault
-    /// For native pages.
+    @ObservationIgnored let navigator = Navigator()
     @ObservationIgnored let rules: Rules
     @ObservationIgnored let updates: Updates
     @ObservationIgnored let scanner: ScanModel
     @ObservationIgnored let backups: Backups
+    /// Made when the first web page opens.
     @ObservationIgnored private(set) lazy var view = makeView()
+    @ObservationIgnored private var hasView = false
+    /// Goes up when your cards, decks or prices have changed: pages then read again what they show.
+    private(set) var revision = 0
 
-    /// The window over the screens, one at a time, and who waits for it to close.
+    /// For the check in the simulator: how often pages have read what they show, and what went wrong.
+    @ObservationIgnored var reads = 0
+    @ObservationIgnored var problems: [String] = []
+
+    /// The file window over a web page, and who waits for it to close.
     enum Window {
-        case scanner(CheckedContinuation<Void, Never>)
         case saving(BackupFile, CheckedContinuation<URL?, Never>)
         case choosing(CheckedContinuation<URL?, Never>)
     }
@@ -29,8 +36,8 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         backups = Backups(vault: vault)
         super.init()
         updates.onNewCards = { [scanner] in scanner.forget() }
-        // the web pages read again what a native page changed (web/src/main.tsx)
-        rules.onChange = { [weak self] in self?.view.evaluateJavaScript("dispatchEvent(new Event('changed'))") }
+        updates.onDone = { [weak self] in self?.changed() }
+        rules.onChange = { [weak self] in self?.changed() }
     }
 
     /// Whenever the app comes to the front.
@@ -39,6 +46,13 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         updates.daily()
         scanner.finishWaiting()
     }
+
+    func changed() {
+        revision += 1
+        if hasView { view.evaluateJavaScript("dispatchEvent(new Event('changed'))") }
+    }
+
+    func showWeb(_ path: String) { view.load(URLRequest(url: URL(string: path, relativeTo: WebFiles.start)!)) }
 
     private func makeView() -> WKWebView {
         let settings = WKWebViewConfiguration()
@@ -58,7 +72,7 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak view] _ in
             MainActor.assumeIsolated { view?.scrollView.contentOffset = .zero }  // iOS can leave it where the keyboard pushed it
         }
-        view.load(URLRequest(url: WebFiles.start))
+        hasView = true
         return view
     }
 
@@ -73,12 +87,13 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         let vault = vault
         switch what {
         case "query": return try await Task.detached(priority: .userInitiated) { try vault.query(value) }.value
-        case "change": return try await Task.detached(priority: .userInitiated) { try vault.change(value) }.value
+        case "change":
+            let answer = try await Task.detached(priority: .userInitiated) { try vault.change(value) }.value
+            revision += 1
+            return answer
         case "updateState": return try json(updates.state)
         case "update": updates.start(.init(rawValue: value) ?? .needed)
-        case "scan":
-            try noWindow()
-            await withCheckedContinuation { window = .scanner($0) }
+        case "open": if !navigator.open(value) { throw Problem("There is no page \(value).") }
         case "saveBackup":
             let file = try await backups.temporaryCopy()
             defer { try? FileManager.default.removeItem(at: file.url) }
@@ -102,19 +117,13 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
 
     private func noWindow() throws { if window != nil { throw Problem("Another window is still open.") } }
 
-    func closeScanner() {
-        guard case .scanner(let closed) = window else { return }
-        window = nil
-        closed.resume()
-    }
-
     /// `file` is the one that was saved or chosen, if any.
     func fileWindowClosed(_ file: URL?) {
         switch window {
         case .saving(_, let closed), .choosing(let closed):
             window = nil
             closed.resume(returning: file)
-        case .scanner, nil: break
+        case nil: break
         }
     }
 

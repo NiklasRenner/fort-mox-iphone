@@ -1,11 +1,11 @@
-import UIKit
+import SwiftUI
 
 /// Fetches cards from Scryfall and prices from Cardmarket, and has the catalogue read them.
-@MainActor
+@MainActor @Observable
 final class Updates {
     enum What: String { case needed, everything, links }
     /// See UpdateState in web/src/api/types.ts.
-    enum State: Encodable {
+    enum State: Encodable, Equatable {
         case idle(error: String?)
         /// `part` of 1 when it is known how long the step takes.
         case running(step: String, part: Double?)
@@ -26,11 +26,12 @@ final class Updates {
 
     private(set) var state = State.idle(error: nil)
     /// The scanner's card list has changed.
-    var onNewCards: (() -> Void)?
+    @ObservationIgnored var onNewCards: (() -> Void)?
+    @ObservationIgnored var onDone: (() -> Void)?
 
-    private let vault: Vault
-    private var linksAsked = false
-    private var lastTry = Date.distantPast
+    @ObservationIgnored private let vault: Vault
+    @ObservationIgnored private var linksAsked = false
+    @ObservationIgnored private var lastTry = Date.distantPast
     private nonisolated static let cardmarket = "https://downloads.s3.cardmarket.com/productCatalog/"
     private nonisolated static let cardsStayFresh: TimeInterval = 7 * 24 * 3600, tryAgainAfter: TimeInterval = 3 * 3600
 
@@ -55,6 +56,7 @@ final class Updates {
             var error: String?
             do { error = try await run(what) } catch let failure { error = failure.localizedDescription }
             state = .idle(error: error)
+            onDone?()
             if linksAsked {
                 linksAsked = false
                 start(.links)

@@ -1,0 +1,18 @@
+name: Types
+# Does the Swift code compile? One Mac minute instead of five: a commit message with "[types]" gets this in place of the build.
+on: push
+permissions:
+  contents: read
+jobs:
+  types:
+    if: contains(github.event.head_commit.message, '[types]')
+    runs-on: xcode-27
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --no-audit --no-fund --silent && npm run build:native
+        working-directory: web
+      - run: >
+          xcrun -sdk iphonesimulator swiftc -typecheck -swift-version 5 -enable-bare-slash-regex -target arm64-apple-ios18.0-simulator
+          -module-name FortMoxTest -import-objc-header App/Bridging.h -I Core $(find Core -type d | sed 's/^/-I/')
+          $(find App -name '*.swift') build/rule-types/RuleTypes.swift

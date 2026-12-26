@@ -9,8 +9,10 @@ export interface Shell extends Bridge {
    * prices again. Comes back at once, see updateState.
    */
   update(what: 'needed' | 'everything' | 'links'): Promise<void>
-  /** The camera, over the whole screen. Comes back when it closes. */
+  /** The scanner, over the whole screen. */
   scan(): Promise<void>
+  /** Only in the app: goes to one of its own pages, which stand in for the web ones. */
+  open?(path: string): Promise<void>
   /** Asks where to put a copy of your data. */
   saveBackup(): Promise<Backup>
   /** Lets you choose a copy and says what is in it; nothing changes yet. */
@@ -25,6 +27,10 @@ let shell: Shell | undefined
 export const connectShell = (s: Shell) => { shell = s }
 export const theShell = () => shell!
 
+/** The app has these pages itself (App/Pages); it shows the others over them, with a button to close them. */
+export const inApp = () => !!shell?.open
+export const isNative = (path: string) => /^\/($|cards$|card\/|market$|scan$|decks$|decks\/\d+$)/.test(path)
+
 /** The iPhone app, when the page runs in it. */
 export function iphone(): Shell | undefined {
   const port = (window as { webkit?: { messageHandlers?: { shell?: { postMessage(m: unknown): Promise<unknown> } } } }).webkit?.messageHandlers?.shell
@@ -38,7 +44,8 @@ export function iphone(): Shell | undefined {
     change: (r) => ask('change', r),
     updateState: () => json('updateState'),
     update: (what) => ask('update', what),
-    scan: () => ask('scan'),
+    scan: () => ask('open', '/scan'),
+    open: (path) => ask('open', path),
     saveBackup: () => json('saveBackup'),
     openBackup: () => json('openBackup'),
     restoreBackup: () => ask('restoreBackup'),

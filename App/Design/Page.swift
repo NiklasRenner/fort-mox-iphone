@@ -190,23 +190,32 @@ extension Heading where Trailing == EmptyView {
 
 // MARK: reading what a page shows
 
-private struct Reading<ID: Equatable & Sendable>: ViewModifier {
+private struct Reading<ID: Equatable>: ViewModifier {
     private struct Asked: Equatable {
-        let id: ID, revision: Int
+        let id: ID, revision: Int, inFront: Bool
     }
     let id: ID
     let read: () async throws -> Void
     @Environment(Shell.self) private var shell
+    @Environment(\.inFront) private var inFront
+    @State private var last: Asked?
     @State private var problem: String?
 
     func body(content: Content) -> some View {
+        let asked = Asked(id: id, revision: shell.revision, inFront: inFront)
         content
-            .task(id: Asked(id: id, revision: shell.revision)) {
+            .task(id: asked) {
+                // a page out of sight waits, and one you come back to is still right if nothing changed
+                guard inFront, asked != last else { return }
                 do {
                     try await read()
-                    problem = nil
+                    (last, problem) = (asked, nil)
+                    shell.reads += 1
                 } catch {
-                    if !Task.isCancelled, !(error is CancellationError) { problem = error.localizedDescription }
+                    if !Task.isCancelled, !(error is CancellationError) {
+                        problem = error.localizedDescription
+                        shell.problems.append(error.localizedDescription)
+                    }
                 }
             }
             .overlay(alignment: .top) { if let problem { Trouble(text: problem).padding(.top, 60) } }
@@ -215,7 +224,7 @@ private struct Reading<ID: Equatable & Sendable>: ViewModifier {
 
 extension View {
     /// Reads when the page opens, when `id` changes, and again after every change to your cards or prices.
-    func reading(_ id: some Equatable & Sendable, _ read: @escaping () async throws -> Void) -> some View { modifier(Reading(id: id, read: read)) }
+    func reading(_ id: some Equatable, _ read: @escaping () async throws -> Void) -> some View { modifier(Reading(id: id, read: read)) }
 
     /// What a button does when it may go wrong.
     func trouble(_ text: Binding<String?>) -> some View {

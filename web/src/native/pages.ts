@@ -4,7 +4,7 @@ import type {
   ValuePoint,
 } from '../api/types'
 import { groupByCard, gridSorters, ownedCounts, ownedSorters, serverSort, sortFor, type CardsSort } from '../lib/cardsView'
-import { applyFilter, emptyFilter, gain, monthPct, type OwnedRow } from '../lib/collectionFilter'
+import { applyFilter, emptyFilter, gain, gainPct, monthPct, type OwnedRow } from '../lib/collectionFilter'
 import {
   averageManaValue, deckSize, deckTerm, formatLabel, frontName, grouped, groupValue, identityCost, manaCurve, ownership, problems, typeCounts,
   type GroupBy, type SortBy,
@@ -179,7 +179,11 @@ export async function cards(a: CardsAsked): Promise<CardsFound> {
   const matches = q ? await catalog.ownedMatches(q) : null
   const rows: OwnedRow[] = applyFilter(all, { ...emptyFilter, finish: a.finish, gain: a.gain, ...boughtBetween(a.bought) }, matches && new Set(matches.ids))
   const shown = (a.everyPrinting ? rows : groupByCard(rows, new Set(matches?.preferred))).sort((!a.table && gridSorters[sort]) || ownedSorters[sort])
-  if (a.reversed) shown.reverse()
+  if (a.reversed) {
+    const known = { change: monthPct, gain, gainPct }[sort as string]
+    shown.reverse()
+    if (known) shown.sort((x, y) => Number(known(x) === null) - Number(known(y) === null))  // what isn't known stays last
+  }
   return { cards: shown.map(ownedTile), count: shown.length, sort }
 }
 

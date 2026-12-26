@@ -1,0 +1,109 @@
+import SwiftUI
+
+enum Tab: CaseIterable {
+    case home, cards, decks, market
+
+    var name: String {
+        switch self {
+        case .home: "Home"
+        case .cards: "Cards"
+        case .decks: "Decks"
+        case .market: "Market"
+        }
+    }
+    var icon: Icon {
+        switch self {
+        case .home: .home
+        case .cards: .cards
+        case .decks: .decks
+        case .market: .market
+        }
+    }
+}
+
+/// The cards you opened a card from: you can swipe to the ones beside it.
+final class CardList: Hashable {
+    let name: String, tiles: [Tile]
+    init(_ name: String, _ tiles: [Tile]) { (self.name, self.tiles) = (name, tiles) }
+    static func == (a: CardList, b: CardList) -> Bool { a === b }
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
+
+/// A page on top of a tab's own.
+enum Route: Hashable {
+    /// Without a list, the card is shown among those of its set.
+    case card(Int, foil: Bool, in: CardList? = nil)
+    case deck(Int)
+    case cards(CardsAsked)
+}
+
+/// What lies over everything.
+enum Cover: Identifiable, Hashable {
+    case scanner
+    /// One of the pages that are still made as a web page, by its path, e.g. "/settings/data".
+    case web(String)
+    var id: Self { self }
+}
+
+/// Which page is open. Each tab remembers its own.
+@MainActor @Observable
+final class Navigator {
+    private(set) var tab = Tab.home
+    var paths: [Tab: [Route]] = [:]
+    /// Tabs that have been opened, so that the others don't read anything yet.
+    private(set) var visited: Set<Tab> = [.home]
+    /// Goes up when the page should scroll to its top.
+    private(set) var toTop = 0
+    var cover: Cover?
+
+    /// The tab you are on takes you back to its own page, and from there to its top.
+    func tap(_ tapped: Tab) {
+        if tapped != tab { show(tapped) } else if paths[tab]?.isEmpty == false { paths[tab] = [] } else { toTop += 1 }
+    }
+
+    func show(_ tab: Tab, _ path: [Route]? = nil) {
+        visited.insert(tab)
+        self.tab = tab
+        if let path { paths[tab] = path }
+    }
+
+    func push(_ route: Route) { paths[tab, default: []].append(route) }
+
+    func search(_ words: String, mine: Bool = false) {
+        var asked = CardsAsked.usual
+        (asked.q, asked.mine) = (words, mine)
+        push(.cards(asked))
+    }
+
+    /// A link on a web page to one that is native. False when there is no such page.
+    @discardableResult func open(_ address: String) -> Bool {
+        guard let url = URLComponents(string: address) else { return false }
+        let parts = url.path.split(separator: "/").map(String.init), values = url.queryItems ?? []
+        switch parts.first {
+        case nil: show(.home, [])
+        case "cards":
+            var asked = CardsAsked.usual
+            asked.q = values.first { $0.name == "q" }?.value ?? ""
+            asked.mine = values.first { $0.name == "scope" }?.value != "all"
+            show(.cards, asked == .usual ? [] : [.cards(asked)])
+        case "card":
+            guard let id = parts.dropFirst().first.flatMap(Int.init) else { return false }
+            push(.card(id, foil: false))
+        case "decks": show(.decks, parts.dropFirst().first.flatMap(Int.init).map { [.deck($0)] } ?? [])
+        case "market": show(.market, [])
+        case "scan" where parts.count == 1:
+            cover = .scanner
+            return true
+        default: return false
+        }
+        cover = nil
+        return true
+    }
+}
+
+extension CardsAsked {
+    /// Your cards, without a search or filters.
+    static let usual = CardsAsked(mine: true, q: "", reversed: false, colors: "", types: [], rarities: [], finish: .all, gain: .all, bought: .any, everyPrinting: false, table: false, limit: firstCards)
+    /// How many of all cards come at once.
+    static let firstCards = 120
+}

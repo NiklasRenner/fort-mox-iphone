@@ -1,3 +1,4 @@
+import SwiftUI
 import WebKit
 
 /// What GitHub's Mac runs in a simulator: the real app, with today's real cards and prices. "--self-test" checks everything,
@@ -24,15 +25,19 @@ struct SimulatorCheck {
 
     private func run(_ everything: Bool) async throws {
         print("SELF-TEST")
-        let window = shell.view.window, edges = window?.safeAreaInsets ?? .zero
-        print("\(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "?"), window \(window?.bounds.size ?? .zero), page \(shell.view.bounds.size), edges \(edges)")
-        try await waitFor("Get the cards", at: "/", "0-welcome")
+        try await wait("there is a window") { window != nil }
+        print("\(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "?"), window \(window?.bounds.size ?? .zero), edges \(window?.safeAreaInsets ?? .zero)")
+        try await Task.sleep(for: .seconds(1))
+        try photograph("00-welcome")
         if everything { print(await Task.detached { SelfTest.run() }.value) }
         try await update(times: everything ? 2 : 1)
+        try await Task.sleep(for: .seconds(2))
+        try photograph("00-welcome-empty")
         try fillCollection()
         try await rules()
-        if everything { try await scan() }
         try await screens()
+        try await scan()
+        try await webPages()
         guard everything else { return }
         try await killPages()
         try await backup()
@@ -111,9 +116,9 @@ struct SimulatorCheck {
             throw Problem("a deck that isn't there was changed")
         } catch { try check(error.localizedDescription == "No such card in this deck", error.localizedDescription) }
 
-        try await waitFor("Test deck", at: "/decks", "5-decks")
+        let before = shell.revision
         let made = try await rules.createDeck("Made natively", format: "modern")
-        try await wait("the web page shows a deck made natively", until: "Made natively")
+        try await wait("pages hear of a change") { shell.revision > before }
         try await rules.deleteDeck(made.id)
         // many at once must neither mix up nor block each other
         let names = try await withThrowingTaskGroup(of: (Int, Int).self) { group in
@@ -123,30 +128,84 @@ struct SimulatorCheck {
         try check(names.count == 50 && names.allSatisfy { $0.0 == $0.1 }, "answers were mixed up")
     }
 
-    private func wait(_ what: String, until text: String) async throws {
-        let start = Date.now
-        while await javaScript("document.body.innerText")?.contains(text) != true {
-            try check(Date.now.timeIntervalSince(start) < 10, "it takes too long until \(what)")
-            try await Task.sleep(for: .milliseconds(50))
+    // MARK: screens
+
+    private var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
+
+    /// Opens every native page and takes pictures of it.
+    private func screens() async throws {
+        let navigator = shell.navigator, rules = shell.rules
+        try await look("01-home", also: 700) { navigator.show(.home, []) }
+        try await look("02-cards", also: 900) { navigator.show(.cards, []) }
+        var asked = CardsAsked.usual
+        (asked.mine, asked.q) = (false, "t:goblin")
+        try await look("03-search") { navigator.push(.cards(asked)) }
+        let found = try await rules.cards(.usual)
+        try check(found.count > 1000 && found.cards.count == found.count, "the Cards page has \(found.count) cards")
+        let list = CardList("Your cards", found.cards)
+        try await look("04-card", also: 560, 1250, 2000) { navigator.show(.cards, [.card(found.cards[4].idProduct, foil: found.cards[4].foil, in: list)]) }
+        try await look("05-card-of-set") { navigator.show(.cards, [.card(found.cards[40].idProduct, foil: false)]) }
+        try await look("06-decks") { navigator.show(.decks, []) }
+        try await look("07-deck", also: 700) { navigator.push(.deck(1)) }
+        try await look("08-market", also: 500) { navigator.show(.market, []) }
+        let page = try await rules.deckPage(1, by: .type, sort: .name)
+        try await look("09-filters", over: FilterSheet(asked: .constant(asked), table: .constant(false), count: 3, sort: .value))
+        try await look("10-deck-card", over: DeckCardSheet(deckId: 1, page: page, cardId: page.sections[0].rows[0].id))
+        try await look("11-add-card", over: AddCardSheet(deckId: 1))
+        try await look("12-deck-import", over: DeckImportSheet(into: nil))
+        let view = try await rules.cardView(found.cards[4].idProduct)
+        try await look("13-add-copy", over: AddCopySheet(view: view, foil: false))
+        navigator.show(.home, [])
+    }
+
+    /// Goes somewhere, waits until that page has read what it shows, and takes a picture: at its top, and scrolled to each of `also`.
+    private func look(_ name: String, also: CGFloat..., open: () -> Void) async throws {
+        let reads = shell.reads
+        shell.changed()
+        open()
+        try await wait("\(name) has read what it shows") { shell.reads > reads || !shell.problems.isEmpty }
+        try check(shell.problems.isEmpty, "\(name): \(shell.problems)")
+        try await Task.sleep(for: .seconds(2.5))  // for the card pictures
+        try photograph(name)
+        guard !also.isEmpty else { return }
+        guard let window, let page = Self.page(in: window) else { throw Problem("\(name) doesn't scroll") }
+        try check(page.contentSize.width <= window.bounds.width + 1, "\(name) is wider than the screen")
+        for (i, y) in also.enumerated() {
+            page.setContentOffset(CGPoint(x: 0, y: min(y, max(0, page.contentSize.height - page.bounds.height + page.adjustedContentInset.bottom)) - page.adjustedContentInset.top), animated: false)
+            try await Task.sleep(for: .seconds(1.5))
+            try photograph("\(name)-\(i + 1)")
         }
     }
 
-    // MARK: screens
+    /// The scrolling page you see.
+    private static func page(in view: UIView) -> UIScrollView? {
+        if view.isHidden || view.alpha < 0.01 || view.layer.opacity < 0.01 { return nil }
+        if let page = view as? UIScrollView, page.bounds.height > 600, page.contentSize.height > page.bounds.height { return page }
+        return view.subviews.reversed().lazy.compactMap { Self.page(in: $0) }.first
+    }
 
-    private func screens() async throws {
-        let card = try number("SELECT id_product FROM copy LIMIT 1")
-        for (text, path, name) in [("Collection value", "/", "1-home"), ("2.500 copies", "/cards", "2-cards"), ("cards", "/cards?scope=all&q=t:goblin", "3-search"),
-                                   ("Prices", "/card/\(card)", "4-card"), ("Test deck", "/decks", "5-decks"), ("/100", "/decks/1", "6-deck"), ("Market movers", "/market", "7-market"),
-                                   ("Cards and prices", "/settings/data", "8-data"), ("Save a copy", "/settings/backup", "9-backup")] {
+    /// A sheet by itself, as nothing here can tap the button that opens it.
+    private func look(_ name: String, over sheet: some View) async throws {
+        let host = UIHostingController(rootView: sheet.environment(shell).environment(shell.navigator).buttonStyle(Pressed()))
+        window?.rootViewController?.present(host, animated: false)
+        try await Task.sleep(for: .seconds(2))
+        try photograph(name)
+        await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }
+    }
+
+    private func webPages() async throws {
+        for (text, path, name) in [("Which card?", "/scan/add", "30-scan-add"), ("Cards and prices", "/settings/data", "31-data"), ("Save a copy", "/settings/backup", "32-backup")] {
             try await waitFor(text, at: path, name)
         }
+        shell.navigator.cover = nil
+        try await Task.sleep(for: .seconds(1))
     }
 
     @discardableResult private func javaScript(_ code: String) async -> String? { try? await shell.view.evaluateJavaScript(code) as? String }
 
     /// Opens a page, waits for a text on it, and takes a picture.
     private func waitFor(_ text: String, at path: String, _ picture: String) async throws {
-        shell.view.load(URLRequest(url: URL(string: path, relativeTo: WebFiles.start)!))
+        shell.navigator.cover = .web(path)
         let start = Date.now
         var page = ""
         while !page.contains(text) {
@@ -157,22 +216,16 @@ struct SimulatorCheck {
         }
         print("\(path): \(Self.seconds(start))")
         let layout = await javaScript("""
-            (() => { const page = document.querySelector('.page'), grid = document.querySelector('.grid'); if (!page) return 'fine'
+            (() => { const page = document.querySelector('.page'); if (!page) return 'fine'
               const wrong = []
-              const scroller = document.querySelector('.scroller'), tabs = document.querySelector('.nav')
-              scroller.scrollTo(0, 600)
-              if (scrollY || Math.abs(tabs.getBoundingClientRect().bottom - innerHeight) > 1) wrong.push('the tabs move along')
-              scroller.scrollTo(0, 0)
+              const scroller = document.querySelector('.scroller')
               if (Math.max(document.documentElement.scrollWidth, scroller.scrollWidth) > innerWidth) wrong.push('wider than the screen')
               if (getComputedStyle(page).paddingLeft !== '16px') wrong.push('margin ' + getComputedStyle(page).paddingLeft)
-              if (grid && getComputedStyle(grid).gridTemplateColumns.split(' ').length !== 2) wrong.push('not two cards in a row')
               return wrong.join(', ') || 'fine' })()
             """)
         try check(layout == "fine", "\(path) looks wrong: \(layout ?? "?")")
         try await Task.sleep(for: .seconds(2))  // for the card pictures
-        let folder = URL.documentsDirectory.appending(path: "screenshots")
-        try Files.make(folder)
-        try await shell.view.takeSnapshot(configuration: nil).pngData()?.write(to: folder.appending(path: "\(picture).png"))
+        try photograph(picture)
     }
 
     /// The phone stops web pages when memory runs short; also in the middle of saving.
@@ -189,7 +242,7 @@ struct SimulatorCheck {
             }
             shell.view.perform(NSSelectorFromString("_killWebContentProcess"))
             let start = Date.now
-            while await javaScript("document.querySelector('.nav') ? 'here' : ''") != "here" {
+            while await javaScript("document.querySelector('.shell') ? 'here' : ''") != "here" {
                 try check(Date.now.timeIntervalSince(start) < 20, "the page didn't come back after kill \(round)")
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -205,11 +258,12 @@ struct SimulatorCheck {
     // MARK: scanner
 
     private var model: ScanModel { shell.scanner }
+    private static let waiting = "SELECT COUNT(*) FROM scan WHERE state IN ('new', 'pending')"
 
     /// Lays drawn cards under the camera one after the other, and closes the scanner while the last ones are still unknown.
     private func scan() async throws {
         let scanner = try await model.scanner()
-        await javaScript("window.webkit.messageHandlers.shell.postMessage(['scan']).then(() => { window.scannerClosed = 'closed' }); ''")
+        shell.navigator.cover = .scanner
         try await wait("the scanner opens") { model.stage == .ready }
         model.set(zoom: 3)
         model.set(light: true)
@@ -227,10 +281,9 @@ struct SimulatorCheck {
             }
         }
         try check(model.items.count == Self.cards.count, "\(model.items.count) cards were taken")
-        try check(model.count == Self.cards.count, "the scanner counts \(model.count) cards")
+        try check(try number(Self.waiting) == Self.cards.count, "the scanner counts \(try number(Self.waiting)) cards")
         try await Task.sleep(for: .seconds(1))
-        try Files.make(URL.documentsDirectory.appending(path: "screenshots"))
-        try photograph("12-scanner")
+        try photograph("20-scanner")
         try await wait("every card is known", seconds: 90) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
         for (item, card) in zip(model.items, Self.cards) {
             guard case .known(let r, let finishes, _) = item.state else { throw Problem("\(card) ended as \(item.state)") }
@@ -239,25 +292,21 @@ struct SimulatorCheck {
             try check(r.verdict == .sure && found.contains(wanted) && (r.askVersion || found.first == wanted), "wrong answer for \(wanted)")
         }
         try await Task.sleep(for: .seconds(2))  // for the card pictures
-        try photograph("13-scanner-known")
-        model.chosen = model.items[2].id
-        try await Task.sleep(for: .seconds(1))
-        try photograph("14-scanner-open")
-
+        try photograph("21-scanner-known")
+        let scanned = try await shell.rules.scanned()
+        try check(scanned.cards.count == Self.cards.count && scanned.ready == Self.cards.count && scanned.valueCents > 0, "the scanner's sheet has \(scanned)")
         let bear = model.items[2].id  // mh3 226 comes in foil too
         model.setFinish("foil", for: bear)
         try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(bear.uuidString)' AND finish = 'foil'") == 1, "the finish wasn't saved")
         model.remove(model.items[5].id)
-        try check(model.count == 5, "a removed card still counts")
+        try check(try number(Self.waiting) == 5, "a removed card still counts")
         let twice = CardPhoto(id: UUID(), jpeg: try Data(contentsOf: ScanLog.photo(bear)), outline: nil)
         model.take(twice)
         model.take(twice)
         try check(try number("SELECT COUNT(*) FROM scan") == 7, "a photo sent twice was saved twice")
-        shell.closeScanner()
+        shell.navigator.cover = nil
         try await wait("the scanner closes") { model.stage == .closed }
         try await wait("a card is recognised after the scanner closed", seconds: 30) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
-        try await Task.sleep(for: .seconds(1))
-        try check(await javaScript("window.scannerClosed") == "closed", "the page wasn't told that the scanner closed")
 
         // as after the phone stopped the app: one with its photo, one without
         let left = UUID(), lost = UUID()
@@ -271,8 +320,6 @@ struct SimulatorCheck {
         try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(lost.uuidString)' AND printing_id IS NULL") == 1, "a card without a photo got a name")
         try check(try number("SELECT COUNT(*) FROM scan_session") == 1, "the scans are in more than one session")
         try check(model.trouble == nil, model.trouble ?? "")
-        try await waitFor("8 cards to add", at: "/scan", "10-scan")
-        try await waitFor("Which card?", at: "/scan/add", "11-scan-add")
         print(model.report)
     }
 
@@ -295,7 +342,8 @@ struct SimulatorCheck {
     }
 
     private func photograph(_ name: String) throws {
-        guard let window = shell.view.window else { return }
+        guard let window else { throw Problem("no window") }
+        try Files.make(URL.documentsDirectory.appending(path: "screenshots"))
         let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
         try picture.pngData()?.write(to: URL.documentsDirectory.appending(path: "screenshots/\(name).png"))
     }

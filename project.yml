@@ -1,7 +1,7 @@
 name: FortMoxTest
 options:
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "18.0"
 targets:
   FortMoxTest:
     type: application
@@ -37,6 +37,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Scans your cards. Photos stay on this phone.
         UIFileSharingEnabled: true
+        UIAppFonts: [Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf, Grenze-Medium.ttf]
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
     settings:

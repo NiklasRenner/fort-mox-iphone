@@ -23,15 +23,11 @@ final class ScanModel {
     private(set) var stage = Stage.closed
     private(set) var hint = ""
     private(set) var items: [Item] = []
-    /// The card you opened; without one, the newest is shown.
-    var chosen: UUID?
-    private(set) var session = ""
-    private(set) var count = 0
+    /// Goes up when something about the scanned cards was saved.
+    private(set) var changes = 0
     private(set) var settings = Camera.Settings()
     /// Something that couldn't be saved or changed.
     private(set) var trouble: String?
-
-    var shown: Item? { items.last { $0.id == chosen } ?? items.last }
 
     let camera = Camera()
     private let vault: Vault
@@ -64,7 +60,7 @@ final class ScanModel {
 
     /// Reading the models and the cards takes a second or two.
     func scanner() async throws -> CardScanner {
-        guard Files.exists(Files.cardList) else { throw Problem("The scanner needs the cards first. Get them under Settings, Update.") }
+        guard Files.exists(Files.cardList) else { throw Problem("The scanner needs the cards first. Get them on Home, under the gear.") }
         let task = loading ?? Task.detached(priority: .userInitiated) { try SendableScanner.make() }
         loading = task
         do { return try await task.value.value } catch {
@@ -74,9 +70,8 @@ final class ScanModel {
     }
 
     func open() async {
-        (stage, hint, items, chosen, trouble) = (.preparing, "", [], nil, nil)
+        (stage, hint, items, trouble) = (.preparing, "", [], nil)
         records = ScanLog.tidy(records, waiting: Set(((try? vault.rows("SELECT uuid FROM scan WHERE state IN ('new', 'pending')")) ?? []).compactMap { $0["uuid"] as? String }))
-        countCards()
         do {
             let scanner = try await scanner()
             let spotter = Spotter(scanner: scanner)
@@ -123,8 +118,6 @@ final class ScanModel {
              ["uuid": photo.id.uuidString, "now": now.ISO8601Format()]),
         ])
         items.append(Item(id: photo.id, photo: photo.thumbnail))
-        chosen = nil
-        countCards()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         AudioServicesPlaySystemSound(1057)
         work.append(Work(id: photo.id, photos: [photo]))
@@ -221,11 +214,10 @@ final class ScanModel {
 
     // MARK: putting it right
 
-    func pick(_ version: ScanRecord.Version, for id: UUID) {
-        guard let printing = version.printing, let i = records.firstIndex(where: { $0.id == id }),
-              save([("UPDATE scan SET printing_id = :printing, finish = NULL, version_options = NULL WHERE uuid = :uuid AND state = 'pending'",
-                     ["printing": printing, "uuid": id.uuidString])]) else { return }
-        records[i].picked = version
+    func pick(_ printing: String, for id: UUID) {
+        guard save([("UPDATE scan SET printing_id = :printing, finish = NULL, version_options = NULL WHERE uuid = :uuid AND state = 'pending'", ["printing": printing, "uuid": id.uuidString])]),
+              let i = records.firstIndex(where: { $0.id == id }) else { return }
+        records[i].picked = records[i].versions.first { $0.printing == printing }
         saveLog()
         update(id) { $0 = known(records[i]) }
     }
@@ -239,28 +231,19 @@ final class ScanModel {
         guard save([("UPDATE scan SET state = 'skipped' WHERE uuid = :uuid AND state IN ('new', 'pending')", ["uuid": id.uuidString])]) else { return }
         work.removeAll { $0.id == id }
         update(id) { $0 = .removed }
-        countCards()
     }
 
     @discardableResult
     private func save(id: String = UUID().uuidString, _ steps: [(sql: String, params: [String: Any])]) -> Bool {
         do {
             try vault.change(id: id, steps)
+            changes += 1
             trouble = nil
             return true
         } catch {
             trouble = "Not saved: \(error.localizedDescription)"
             return false
         }
-    }
-
-    private func countCards() {
-        let row = try? vault.rows("""
-            SELECT s.name, COUNT(c.id) AS cards FROM scan_session s LEFT JOIN scan c ON c.session_id = s.id AND c.state IN ('new', 'pending')
-            WHERE s.ended_at IS NULL GROUP BY s.id
-            """).first
-        session = row?["name"] as? String ?? ""
-        count = row?["cards"] as? Int ?? 0
     }
 
     private func saveLog() { try? ScanLog.save(records) }
