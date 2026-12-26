@@ -163,6 +163,12 @@ struct SimulatorCheck {
         var asked = CardsAsked.usual
         (asked.mine, asked.q) = (false, "t:goblin")
         try await look("03-search") { navigator.push(.cards(asked)) }
+        if let window, let field = Self.field(in: window) {
+            field.becomeFirstResponder()
+            try await Task.sleep(for: .seconds(1.5))
+            try photograph("03-typing")
+            field.resignFirstResponder()
+        } else { failed.append("no search field") }
         let found = try await rules.cards(.usual)
         try check(found.count > 1000 && found.cards.count == found.count, "the Cards page has \(found.count) cards")
         let list = CardList("Your cards", found.cards)
@@ -209,6 +215,11 @@ struct SimulatorCheck {
         if view.isHidden || view.alpha < 0.01 || view.layer.opacity < 0.01 { return nil }
         if let page = view as? UIScrollView, page.bounds.height > 600, page.contentSize.height > page.bounds.height { return page }
         return view.subviews.reversed().lazy.compactMap { Self.page(in: $0) }.first
+    }
+
+    private static func field(in view: UIView) -> UITextField? {
+        if view.isHidden || view.alpha < 0.01 || view.layer.opacity < 0.01 { return nil }
+        return view as? UITextField ?? view.subviews.reversed().lazy.compactMap { Self.field(in: $0) }.first
     }
 
     /// A sheet by itself, as nothing here can tap the button that opens it.
