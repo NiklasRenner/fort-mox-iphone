@@ -7,6 +7,10 @@ import type { Bridge } from '../src/phone/db.ts'
 import { makePhone, program } from '../dev/phone.ts'
 import { misfit, readRules, toSwift } from './swift.ts'
 
+/** The Cards page with nothing filled in. */
+const anyCard = {
+  mine: true, q: '', reversed: false, colors: '', types: [], rarities: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60,
+}
 const model = readRules(join(import.meta.dirname, '../src/native/rules.ts'))
 
 /** The rules as the app has them: their script alone in an engine without a web page. */
@@ -59,7 +63,7 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     const { id } = await ask('addItem', { idProduct: 1, quantity: 2, foil: false, unitPriceCents: 80 }) as { id: number }
     await ask('updateItem', id, { quantity: 3, condition: 'NM' })
     expect(await ask('collection')).toMatchObject([{ quantity: 3, valueCents: 300, card: { name: 'Sol Ring' } }])
-    for (const what of ['status', 'collectionSummary', 'valueHistory', 'cardTags', 'cardData', 'cardDataProducts', 'orders', 'orderFiles', 'pending']) await ask(what)
+    for (const what of ['home', 'searchSyntax', 'status', 'collectionSummary', 'valueHistory', 'cardTags', 'cardData', 'cardDataProducts', 'orders', 'orderFiles', 'pending']) await ask(what)
     await ask('search', { q: 'ring', sort: 'PRICE_DESC' })
     await ask('ownedMatches', 'ring')
     await ask('linkCandidates', 1)
@@ -68,6 +72,14 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     await ask('pinLink', 1, null)
     expect(p.rows('SELECT * FROM link_override')).toEqual([])
     await ask('history', 1)
+    expect(await ask('cards', anyCard)).toMatchObject({ count: 1, sort: 'value', cards: [{ name: 'Sol Ring', copies: 3, value: 100, total: 300, paid: 240, gain: 60 }] })
+    expect(await ask('cards', { ...anyCard, mine: false, reversed: true, sort: 'value', types: ['Creature', 'Artifact'] })).toMatchObject({ count: 2 })
+    expect(await ask('cards', { ...anyCard, types: ['Creature'] })).toMatchObject({ count: 0 })
+    expect(await ask('cardView', 1)).toMatchObject({
+      facts: ['#410'], prices: [{ foil: false, paid: 80 }, { foil: true, paid: null }], copyCount: 3, copies: [{ quantity: 3, gain: 20, orderId: null }],
+      printings: [{ current: true, tile: { copies: 3 } }],
+    })
+    expect(await ask('setOf', 3)).toMatchObject([{ name: 'Gix, Yawgmoth Praetor' }])
     await ask('movers', { limit: 5 })
 
     const text = 'OrderID;Username;Name;Street;City;Country;Is Professional;VAT Number;Date of Purchase;Article Count;Merchandise Value;Shipment Costs;Trustee service fee;Total Value;Currency;Description;Product ID;Localized Product Name\n'
@@ -88,17 +100,24 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     expect(await ask('importIntoDeck', made.id, '1 Gix, Yawgmoth Praetor (BRO) 95', false)).toMatchObject({ cards: 1 })
     await ask('importDeck', 'Other', null, '1 Sol Ring (CMM) 410\n1 No Such Card')
     expect(await ask('deck', made.id)).toMatchObject({ deck: { name: 'Gix again' } })
+    expect(await ask('deckPage', made.id, 'type', 'name')).toMatchObject({
+      size: 100, sections: [{ name: 'Creatures', count: 1 }, { name: 'Artifacts', count: 2, valueCents: 200 }], cards: 3, ownAnyPrinting: 3, missing: [],
+    })
+    expect(await ask('deckTiles')).toContainEqual(expect.objectContaining({ name: 'Gix again', cards: '3/100 cards', about: 'Commander' }))
     expect(await ask('decks')).toHaveLength(2)
     expect(await ask('exportDeck', made.id)).toContain('Sol Ring')
     await ask('deckPrintings', 'o-ring')
     await ask('deleteDeck', made.id)
 
     await ask('startScanSession')
-    p.write(`INSERT INTO scan (uuid, taken_at, session_id, state) SELECT 'photo-' || value, '2026-01-01T10:00:00Z', (SELECT MAX(id) FROM scan_session), 'pending' FROM json_each('[1, 2, 3]')`)
+    p.write(`INSERT INTO scan (uuid, taken_at, session_id, state) SELECT 'photo-' || value, '2026-01-01T10:00:00Z', (SELECT MAX(id) FROM scan_session), IIF(value = 3, 'new', 'pending') FROM json_each('[1, 2, 3]')`)
     const [a, b] = await ask('scansToAdd') as { photo: { id: number } }[]
     await ask('chooseCard', a.photo.id, 'ring', 'nonfoil', true)
     await ask('skipScan', b.photo.id)
     await ask('scanSessions')
+    expect(await ask('scanned')).toMatchObject({ ready: 1, valueCents: 100, cards: [{ reading: true, uuid: 'photo-3' }, { name: 'Sol Ring', printing: 'CMM 410', finish: 'nonfoil' }] })
+    expect(await ask('scanPlan', false, false)).toEqual({ add: [], skip: [a.photo.id], remove: [] })  // you have it already
+    expect(await ask('scanPlan', false, true)).toEqual({ add: [a.photo.id], skip: [], remove: [] })
     expect(await ask('acceptScans', [a.photo.id], [], { newName: 'Scanned' })).toMatchObject({ added: 1, deckCards: 1 })
     await ask('deleteScanSession', null)
     await ask('deleteItem', id)

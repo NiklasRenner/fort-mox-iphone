@@ -8,6 +8,8 @@ import type {
   MoversView, OrderDetail, OrderStatus, OrderSummary, OwnedMatches, PendingView, PricePoint, ScanDeckTarget, ScanFinish, ScanImportOutcome,
   ScanSession, ScanToAdd, SearchResult, SourceFile, Status, ValuePoint,
 } from '../api/types'
+import type { GroupBy, SortBy } from '../lib/deck'
+import { SEARCH_SYNTAX, type SyntaxRow } from '../lib/searchSyntax'
 import * as cards from '../phone/catalog'
 import type { Search } from '../phone/catalog'
 import * as collection from '../phone/collection'
@@ -19,12 +21,26 @@ import * as prices from '../phone/prices'
 import type { MoversAsked } from '../phone/prices'
 import * as scans from '../phone/scans'
 import { status } from '../phone/shell'
+import * as pages from './pages'
+import type { CardsAsked, CardsFound, CardView, DeckPage, DeckTile, HomeView, Scanned, ScanPlan, Tile } from './pages'
 
 /** The number of what was just made. */
 export interface Made { id: number }
 
 export interface Rules {
   status(): Promise<Status>
+
+  home(): Promise<HomeView>
+  cards(asked: CardsAsked): Promise<CardsFound>
+  /** The cards of the same set, by number, the card itself among them. */
+  setOf(idProduct: number): Promise<Tile[]>
+  cardView(idProduct: number): Promise<CardView>
+  searchSyntax(): Promise<SyntaxRow[]>
+  deckTiles(): Promise<DeckTile[]>
+  deckPage(id: number, by: GroupBy, sort: SortBy): Promise<DeckPage>
+  /** Every scanned card that isn't in the collection yet. */
+  scanned(): Promise<Scanned>
+  scanPlan(repeatsToo: boolean, ownedToo: boolean): Promise<ScanPlan>
 
   search(asked: Search): Promise<SearchResult>
   /** The owned listings that a search finds. */
@@ -83,6 +99,8 @@ export const rules: Rules = {
   ...cards,
   ...decks,
   ...scans,
+  ...pages,
+  searchSyntax: () => Promise.resolve(SEARCH_SYNTAX),
   status,
   history: prices.history,
   movers: prices.movers,

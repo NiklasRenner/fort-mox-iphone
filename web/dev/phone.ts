@@ -34,6 +34,8 @@ export function makePhone(printings: Printing[], listings: { id: number; printin
     })
     add('current_price', { id_product: l.id, value: 100, value_foil: 300, value_prev: 80, value_foil_prev: 200 })
   }
+  db.exec(readFileSync(join(sql, 'search_index.sql'), 'utf8'))
+  db.exec('UPDATE card_search SET price = 100, price_rank = card_rank')
   add('app_state', { key: 'prices.latest', value: '2026-12-22' })
   add('app_state', { key: 'prices.previous', value: '2026-11-22' })
   db.close()
