@@ -33,7 +33,7 @@ final class TouchCheck: XCTestCase {
         step("swipe back") { swipeBack(to: 0.8) }
         XCTAssert(tab("Decks").isHittable, "the bar doesn't belong to the Cards page")
         step("into a card again") { at(0.25, 0.4).tap() }
-        step("flick back") { at(0, 0.6).press(forDuration: 0.02, thenDragTo: at(0.6, 0.5), withVelocity: .fast, thenHoldForDuration: 0) }
+        step("flick back") { at(0, 0.6).press(forDuration: 0.02, thenDragTo: at(0.6, 0.6), withVelocity: .fast, thenHoldForDuration: 0) }
         XCTAssert(tab("Decks").isHittable, "a flick doesn't bring the tabs back")
 
         step("home") { tab("Home").tap() }
@@ -46,12 +46,14 @@ final class TouchCheck: XCTestCase {
     }
 
     private func at(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
-    private func swipeBack(to x: Double) { at(0, 0.6).press(forDuration: 0.05, thenDragTo: at(x, 0.5), withVelocity: 250, thenHoldForDuration: 0.5) }
+    private func swipeBack(to x: Double) { at(0, 0.6).press(forDuration: 0.05, thenDragTo: at(x, 0.6), withVelocity: 250, thenHoldForDuration: 0.5) }
 
     private func search(_ words: String) {
         step("type") {
             app.textFields.firstMatch.tap()
-            app.textFields.firstMatch.typeText(words + "\n")
+            app.textFields.firstMatch.typeText(words)
+            Thread.sleep(forTimeInterval: 0.5)
+            app.textFields.firstMatch.typeText("\n")
         }
         XCTAssertEqual(app.textFields.firstMatch.value as? String, words)
     }
