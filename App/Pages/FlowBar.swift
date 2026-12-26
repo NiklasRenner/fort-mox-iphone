@@ -267,7 +267,10 @@ private struct Blobs: View, Animatable {
             blob(middle).opacity(apart)
             blob(left).modifier(Gone(hidden: hidden))
             if sticky > 0.02 || !warm { necks.opacity(warm ? 1 : 0.02) }
-            contents
+            // what is on its way out no longer follows the middle, so it is cut off here
+            contents.frame(width: total, height: 60, alignment: .topLeading).mask(alignment: .topLeading) {
+                Capsule().frame(width: middle.width, height: middle.height).offset(x: middle.minX, y: middle.minY)
+            }
             tabRow.modifier(Gone(hidden: hidden))
             back
             button.modifier(Gone(hidden: hidden))
@@ -297,25 +300,27 @@ private struct Blobs: View, Animatable {
     // MARK: what is on it
 
     private var contents: some View {
-        ForEach(pieces) { piece in
-            Group {
-                switch piece.look.middle {
-                case .nothing: EmptyView()
-                case .search(let text, let filters): BarField(key: piece.key, text: text, filters: filters, live: piece.key == front, navigator: navigator)
-                case .place(let name, let words):
-                    VStack(spacing: 1) {
-                        Text(name).font(.geist(12)).foregroundStyle(Color.quiet).frame(maxWidth: total - 180).fixedSize()
-                        Text(words).font(.geist(14, .medium)).monospacedDigit()
+        ZStack(alignment: .topLeading) {
+            ForEach(pieces) { piece in
+                Group {
+                    switch piece.look.middle {
+                    case .nothing: EmptyView()
+                    case .search(let text, let filters): BarField(key: piece.key, text: text, filters: filters, live: piece.key == front, navigator: navigator)
+                    case .place(let name, let words):
+                        VStack(spacing: 1) {
+                            Text(name).font(.geist(12)).foregroundStyle(Color.quiet).frame(maxWidth: total - 180).fixedSize()
+                            Text(words).font(.geist(14, .medium)).monospacedDigit()
+                        }
+                        .lineLimit(1).padding(.horizontal, 20).fixedSize()
+                        .onGeometryChange(for: Double.self) { $0.size.width.rounded(.up) } action: { place = $0 }
                     }
-                    .lineLimit(1).padding(.horizontal, 20).fixedSize()
-                    .onGeometryChange(for: Double.self) { $0.size.width.rounded(.up) } action: { place = $0 }
                 }
+                .frame(width: middle.width, height: middle.height).clipShape(.capsule)
+                .offset(x: middle.minX, y: middle.minY)
+                .opacity(piece.shown * room(for: piece))
+                .allowsHitTesting(piece.key == front).accessibilityHidden(piece.key != front || look.away)
+                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)), removal: .opacity.animation(.easeOut(duration: 0.12))))
             }
-            .frame(width: middle.width, height: middle.height).clipShape(.capsule)
-            .offset(x: middle.minX, y: middle.minY)
-            .opacity(piece.shown * room(for: piece))
-            .allowsHitTesting(piece.key == front).accessibilityHidden(piece.key != front || look.away)
-            .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)), removal: .opacity.animation(.easeOut(duration: 0.12))))
         }
     }
 
