@@ -11,6 +11,12 @@ struct BarLook: Equatable {
         case search(String, filters: Int?)
         /// Where you are in a row of cards: "Your search", "28 of 120".
         case place(String, String)
+
+        /// Nothing when there are no other cards to go to.
+        static func among(_ list: CardList?, at index: Int?) -> Self {
+            guard let list, list.tiles.count > 1, let index else { return .nothing }
+            return .place(list.name, "\(Format.count(index + 1)) of \(Format.count(list.tiles.count))")
+        }
     }
     var middle = Middle.nothing
     /// There is a + at the right.
@@ -22,7 +28,7 @@ struct BarLook: Equatable {
     init(_ route: Route?) {
         switch route {
         case nil: break
-        case .card: adds = true
+        case .card(let id, let foil, let list): (middle, adds) = (.among(list, at: list?.place(of: id, foil: foil)), true)
         case .deck: (middle, adds) = (.search("", filters: nil), true)
         case .cards, .place: (middle, adds) = (.search("", filters: 0), true)
         case .adding: middle = .search("", filters: 0)
@@ -176,7 +182,7 @@ private struct Blobs: View, Animatable {
     /// How the middle gets from one shape to the next. They only differ on the way, so this may change while nothing moves.
     private enum Way {
         case straight
-        /// Between two tabs: the field rises out of the tab you tapped as a drop, comes loose and spreads; or the other way round.
+        /// Between two tabs: the field rises out of its tab as a drop, comes loose and spreads; or it goes into the one you tapped.
         case drop
         /// From the field above the tabs to a page: it draws together first and then comes down, clear of the left part.
         case arc
@@ -190,6 +196,8 @@ private struct Blobs: View, Animatable {
     let navigator: Navigator
     let onScan: () -> Void
     @State private var way = Way.straight
+    /// The tab a drop comes out of or goes into.
+    @State private var source = Tab.home
     @Binding var place: Double
     /// The first drawing of the necks takes the phone a good while, so that is done when the app starts, where you can't see it.
     @State private var warm = false
@@ -217,7 +225,7 @@ private struct Blobs: View, Animatable {
         case .drop:
             // all of it on the tabs, less as they go
             let part = clamp(spread), wide = clamp(2 * part - 1), open = wide * wide * (3 - 2 * wide), much = clamp(shape.tabs)
-            let tab = (total - 78) / Double(Tab.allCases.count), from = 4 + tab * (Double(Tab.allCases.firstIndex(of: navigator.tab) ?? 0) + 0.5)
+            let tab = (total - 78) / Double(Tab.allCases.count), from = 4 + tab * (Double(Tab.allCases.firstIndex(of: source) ?? 0) + 0.5)
             let size = 64 + (width - 64) * open, center = from + (x + width / 2 - from) * open
             x += (center - size / 2 - x) * much
             width += (size - width) * much
@@ -253,7 +261,8 @@ private struct Blobs: View, Animatable {
         .frame(maxHeight: .infinity, alignment: .bottom)
         .task { if (try? await Task.sleep(for: .seconds(1))) != nil { warm = true } }
         .onChange(of: front) { old, new in
-            guard resting else { return }
+            guard resting else { return }  // half-way it goes on, or back, the way it came
+            source = new.tab
             way = new.route != nil ? (old.route == nil && shape.up > 0 ? .arc : .straight) : old.route == nil ? .drop : .straight
         }
         .onChange(of: swiping) { if swiping, resting { way = .straight } }
@@ -268,9 +277,7 @@ private struct Blobs: View, Animatable {
             blob(left).modifier(Gone(hidden: hidden))
             if sticky > 0.02 || !warm { necks.opacity(warm ? 1 : 0.02) }
             // what is on its way out no longer follows the middle, so it is cut off here
-            contents.frame(width: total, height: 60, alignment: .topLeading).mask(alignment: .topLeading) {
-                Capsule().frame(width: middle.width, height: middle.height).offset(x: middle.minX, y: middle.minY)
-            }
+            contents.frame(width: total, height: 60, alignment: .topLeading).mask { Blob(box: middle) }
             tabRow.modifier(Gone(hidden: hidden))
             back
             button.modifier(Gone(hidden: hidden))
@@ -279,8 +286,7 @@ private struct Blobs: View, Animatable {
     }
 
     private func blob(_ box: CGRect) -> some View {
-        Capsule().fill(Color.floating).strokeBorder(Color.hairline.opacity(1 - sticky)).shadow(color: .black.opacity(0.45), radius: 12, y: 8)
-            .frame(width: box.width, height: box.height).offset(x: box.minX, y: box.minY)
+        Blob(box: box).fill(Color.floating).strokeBorder(Color.hairline.opacity(1 - sticky)).shadow(color: .black.opacity(0.45), radius: 12, y: 8)
     }
 
     /// Two drops that are blurred and then cut off at half their strength grow a neck where they are close.
@@ -378,6 +384,17 @@ private struct Blobs: View, Animatable {
         .scaleEffect(size).opacity(clamp(3 * shape.button)).offset(x: total - 60)
         .allowsHitTesting(tabs || look.adds).accessibilityLabel(tabs ? "Scan cards" : "Add cards").accessibilityHidden(noButton)
     }
+}
+
+/// A capsule at a place of its own. With .frame and .offset SwiftUI would animate that once more, and the drop be seen twice.
+private struct Blob: InsettableShape {
+    let box: CGRect
+    var inset = 0.0
+    func path(in rect: CGRect) -> Path {
+        let box = box.insetBy(dx: inset, dy: inset)
+        return Path(roundedRect: box, cornerRadius: min(box.width, box.height) / 2)
+    }
+    func inset(by amount: CGFloat) -> Blob { Blob(box: box, inset: inset + amount) }
 }
 
 private struct Gone: ViewModifier {

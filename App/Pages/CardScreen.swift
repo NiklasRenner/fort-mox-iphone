@@ -81,10 +81,7 @@ struct CardScreen: View {
 
     private var tile: Tile? { middle.flatMap { id in list?.tiles.first { $0.id == id } } }
 
-    private var place: BarLook.Middle {
-        guard let list, list.tiles.count > 1, let place = list.tiles.firstIndex(where: { $0.id == middle }) else { return .nothing }
-        return .place(list.name, "\(Format.count(place + 1)) of \(Format.count(list.tiles.count))")
-    }
+    private var place: BarLook.Middle { .among(list, at: list?.tiles.firstIndex { $0.id == middle }) }
 
     // MARK: the picture
 

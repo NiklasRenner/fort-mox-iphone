@@ -26,6 +26,7 @@ final class CardList: Hashable {
     /// Says where the cards come from: "Your search", or the name of a collection or set.
     let name: String, tiles: [Tile]
     init(_ name: String, _ tiles: [Tile]) { (self.name, self.tiles) = (name, tiles) }
+    func place(of id: Int, foil: Bool) -> Int? { tiles.firstIndex { $0.idProduct == id && $0.foil == foil } }
     static func == (a: CardList, b: CardList) -> Bool { a === b }
     func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }
