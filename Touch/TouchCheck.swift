@@ -34,14 +34,15 @@ final class TouchCheck: XCTestCase {
         XCTAssert(tab("Decks").isHittable, "the bar doesn't belong to the Cards page")
         step("into a card again") { at(0.25, 0.4).tap() }
         step("flick back") { at(0, 0.6).press(forDuration: 0.02, thenDragTo: at(0.6, 0.6), withVelocity: .fast, thenHoldForDuration: 0) }
-        XCTAssert(tab("Decks").isHittable, "a flick doesn't bring the tabs back")
+        XCTAssert(tab("Decks").isHittable, "a flick doesn't bring the tabs back; Back is \(tab("Back").exists)")
 
         step("home") { tab("Home").tap() }
         let mine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My collection'")).firstMatch
         XCTAssert(mine.waitForExistence(timeout: 5), "Home has no collection")
         step("into a collection") { mine.tap() }
         step("hold a card") { at(0.25, 0.42).press(forDuration: 0.8) }
-        XCTAssert(app.staticTexts["1 card selected"].exists && !tab("Back").exists, "holding a card doesn't select it")
+        XCTAssert(app.descendants(matching: .any)["1 card selected"].exists, "holding a card doesn't select it")
+        XCTAssertFalse(tab("Back").exists, "VoiceOver finds the page's own bar while you select")
         step("stop selecting") { tab("Stop selecting").tap() }
         step("add to it") { tab("Add cards").tap() }
         search("llanowar")
