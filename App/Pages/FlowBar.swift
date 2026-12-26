@@ -392,9 +392,9 @@ final class BackSwipe: NSObject {
                     navigator?.swipe = nil
                     return
                 }
-                // the path says it too, now or in a moment (Navigator.paths)
+                // the path says it too, now or in a moment, and that ends it (Navigator.paths); this is only in case it never does
                 Task {
-                    try? await Task.sleep(for: .milliseconds(400))
+                    try? await Task.sleep(for: .seconds(3))
                     if self?.watched == nil { navigator?.swipe = nil }
                 }
             }

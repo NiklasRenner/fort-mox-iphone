@@ -42,7 +42,8 @@ final class TouchCheck: XCTestCase {
         step("into a collection") { mine.tap() }
         step("hold a card") { at(0.25, 0.42).press(forDuration: 0.8) }
         XCTAssert(app.descendants(matching: .any)["1 card selected"].exists, "holding a card doesn't select it")
-        XCTAssertFalse(tab("Back").exists, "VoiceOver finds the page's own bar while you select")
+        // not "Back": iOS has a hidden one of its own
+        XCTAssertFalse(tab("Add cards").exists, "VoiceOver finds the page's own bar while you select")
         step("stop selecting") { tab("Stop selecting").tap() }
         step("add to it") { tab("Add cards").tap() }
         search("llanowar")
