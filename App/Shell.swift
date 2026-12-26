@@ -48,6 +48,11 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         view.backgroundColor = UIColor(red: 18 / 255, green: 14 / 255, blue: 12 / 255, alpha: 1)
         view.underPageBackgroundColor = view.backgroundColor
         view.scrollView.contentInsetAdjustmentBehavior = .never
+        // the page scrolls inside itself (web/src/lib/scroller.ts); the view around it must not move the tabs along
+        view.scrollView.bounces = false
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak view] _ in
+            MainActor.assumeIsolated { view?.scrollView.contentOffset = .zero }  // iOS can leave it where the keyboard pushed it
+        }
         view.load(URLRequest(url: WebFiles.start))
         return view
     }

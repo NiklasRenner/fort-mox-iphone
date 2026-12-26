@@ -334,23 +334,25 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 @keyframes searching { from { background-position: -50% 0 } to { background-position: 150% 0 } }
 
 /* ========== 4. layout ========== */
-/* No isolation here: the page art's z-index -1 puts it on the page's own background, and in one isolated layer as tall as
-   the Cards page (over 100,000 px) Chrome stops blurring what scrolls under the top bar. */
-.shell { position: relative; display: flex; flex-direction: column; min-height: 100vh; padding-top: var(--safe-top); }
-.clock-fade { position: fixed; inset: 0 0 auto; z-index: 10; height: var(--safe-top); pointer-events: none;
+/* The shell fills the screen and stays put; only .scroller moves (lib/scroller). The scroller has no z-index, so the page
+   art (-1) lies behind everything and a sheet opened in a page (30) still covers the tabs (10). */
+.shell { position: fixed; inset: 0; }
+.scroller { position: relative; height: 100%; padding-top: var(--safe-top); overflow: hidden auto; overscroll-behavior: contain; }
+.clock-fade { position: absolute; inset: 0 0 auto; z-index: 10; height: var(--safe-top); pointer-events: none; opacity: 0; transition: opacity .2s;
   background: linear-gradient(rgb(var(--ground) / .9), rgb(var(--ground) / .7) 60%, transparent); }
+.clock-fade.on { opacity: 1; }
 /* the app's name and the settings, at the top of Home; they scroll away with it */
 .home-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-5); }
 .home-bar .icon-link { color: var(--text); margin-right: -8px; }
 .brand { display: flex; align-items: center; gap: 9px; color: var(--text); font-family: var(--name); font-size: 21px; font-weight: 500; line-height: 1; white-space: nowrap; }
 /* the tabs, at the bottom where a thumb reaches; each a mark over its name */
-.nav { position: fixed; inset: auto 0 0; z-index: 10; display: flex; justify-content: space-around; padding: 6px var(--safe-right) var(--safe-bottom) var(--safe-left);
+.nav { position: absolute; inset: auto 0 0; z-index: 10; display: flex; justify-content: space-around; padding: 6px var(--safe-right) var(--safe-bottom) var(--safe-left);
   background: rgb(var(--ground) / .88); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 -1px 0 var(--line); }
 .nav a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-bottom: 4px; color: var(--text-2); font-size: 11px; }
 .nav a svg { box-sizing: content-box; padding: 2px 16px; border-radius: 14px; }
 .nav a.active { color: var(--text); }
 .nav a.active svg { background: var(--chosen); color: var(--on-chosen); }
-.page { flex: 1; width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 20px var(--space-6) calc(var(--nav-h) + var(--space-5)); }
+.page { width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 20px var(--space-6) calc(var(--nav-h) + var(--space-5)); }
 .stack { display: flex; flex-direction: column; gap: var(--space-5); }
 /* a page's groups stand apart by space instead of by boxes */
 .stack > .panel:not(:first-child) { margin-top: var(--space-4); }
@@ -377,7 +379,7 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 .page-art::after { content: ''; position: absolute; inset: 0 0 auto; height: 120px;
   background: linear-gradient(rgb(var(--ground) / .62), rgb(var(--ground) / .52) 35%, rgb(var(--ground) / .22) 68%, transparent); }
 /* who made the art: a faint brush above the page's top right corner, with the words in a bubble. Comes before
-   the page in .shell, so a button that reaches up there stays on top; only its open bubble lies over the page. */
+   the page in .scroller, so a button that reaches up there stays on top; only its open bubble lies over the page. */
 .page-art-credit { position: absolute; top: max(4px, var(--safe-top) - 8px); right: var(--space-6); color: var(--text); }
 .page-art-credit > svg { opacity: .45; transition: opacity .12s; }
 .page-art-credit:hover > svg, .page-art-credit.open > svg, .page-art-credit:focus-visible > svg { opacity: 1; }
@@ -991,7 +993,7 @@ a.stat-link:hover .stat-label { color: var(--text); }
   .deck-page.stats-on .deck-work { display: none; }
   .deck-page:not(.stats-on) .deck-stats { display: none; }
   .deck-work { grid-template-columns: 1fr; }
-  /* on the title's line; measured from .shell, because a positioned .deck-page would clip the page art */
+  /* on the title's line; measured from .scroller, because a positioned .deck-page would clip the page art */
   .deck-actions { position: absolute; top: calc(var(--safe-top) + var(--space-4)); right: var(--space-4); }
   .stats-toggle { display: none; } /* the Cards / Stats tabs do it */
   .deck-page .page-head-text { padding-right: 60px; }

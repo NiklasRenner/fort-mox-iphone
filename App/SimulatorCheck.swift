@@ -105,7 +105,11 @@ struct SimulatorCheck {
         let layout = await javaScript("""
             (() => { const page = document.querySelector('.page'), grid = document.querySelector('.grid'); if (!page) return 'fine'
               const wrong = []
-              if (document.documentElement.scrollWidth > innerWidth) wrong.push('wider than the screen')
+              const scroller = document.querySelector('.scroller'), tabs = document.querySelector('.nav')
+              scroller.scrollTo(0, 600)
+              if (scrollY || Math.abs(tabs.getBoundingClientRect().bottom - innerHeight) > 1) wrong.push('the tabs move along')
+              scroller.scrollTo(0, 0)
+              if (Math.max(document.documentElement.scrollWidth, scroller.scrollWidth) > innerWidth) wrong.push('wider than the screen')
               if (getComputedStyle(page).paddingLeft !== '16px') wrong.push('margin ' + getComputedStyle(page).paddingLeft)
               if (grid && getComputedStyle(grid).gridTemplateColumns.split(' ').length !== 2) wrong.push('not two cards in a row')
               return wrong.join(', ') || 'fine' })()

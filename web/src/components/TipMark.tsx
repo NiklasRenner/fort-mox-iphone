@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { onScroll } from '../lib/scroller'
 
 /**
  * A small mark whose words show in a bubble on hover, keyboard focus, or a tap (which doesn't open a link the mark
@@ -13,10 +14,10 @@ export default function TipMark({ tip, className, children }: { tip: string; cla
     if (!open) return
     const outside = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
     document.addEventListener('pointerdown', outside)
-    window.addEventListener('scroll', outside, { passive: true })
+    const stopListening = onScroll(() => setOpen(false))
     return () => {
       document.removeEventListener('pointerdown', outside)
-      window.removeEventListener('scroll', outside)
+      stopListening()
     }
   }, [open])
 

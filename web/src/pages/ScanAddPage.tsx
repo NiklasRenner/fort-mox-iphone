@@ -18,6 +18,7 @@ import {
   type RepeatGroup,
 } from '../lib/scanImport'
 import { useTask } from '../lib/useTask'
+import { scrollTo } from '../lib/scroller'
 
 /** The steps, in the order you'd naturally go: what to add, what's wrong, finishes, what you have, the deck. */
 const STEPS = [
@@ -100,7 +101,7 @@ export default function ScanAddPage() {
   const index = steps.findIndex(([s]) => s === step)
   const next = steps[index + 1]
   const prev = steps[index - 1]
-  const go = (s: Step) => { setAt(s); clearError(); window.scrollTo({ top: 0 }) }
+  const go = (s: Step) => { setAt(s); clearError(); scrollTo(0) }
 
   const add = () => run(async () => {
     const r = await api.acceptScans(plan.add, plan.skip, deckTarget(deck), removed)
@@ -110,7 +111,7 @@ export default function ScanAddPage() {
     void qc.invalidateQueries({ queryKey: ['collection'] })
     void qc.invalidateQueries({ queryKey: ['card'] })
     await refresh()
-    window.scrollTo({ top: 0 })
+    scrollTo(0)
   })
 
   return (

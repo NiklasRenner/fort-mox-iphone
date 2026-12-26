@@ -35,7 +35,7 @@ export function openApp(address: string, answers: Answers, { phone = false } = {
     })
   }
   const scrolls: number[] = []
-  vi.stubGlobal('scrollTo', (_x: number, y: number) => { scrolls.push(y) })
+  Element.prototype.scrollTo = ((_x: number, y: number) => { scrolls.push(y) }) as Element['scrollTo']
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: phone && query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {},
   }))
