@@ -45,12 +45,12 @@ struct HomeScreen: View {
         let points = range.of(home.history.map { ChartPoint(day: $0.date, cents: $0.valueCents, estimated: $0.estimated) })
         let reading = at.flatMap { points.indices.contains($0) ? points[$0] : nil }
         VStack(alignment: .leading, spacing: 4) {
-            Text("Your collection").foregroundStyle(Color.quiet)
+            Text("Your collection · \(Format.plural(home.cards, "card"))").monospacedDigit().foregroundStyle(Color.quiet)
             Text(Format.money(reading?.cents ?? home.valueCents)).font(.geist(48, .medium)).tracking(-1).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             Group {
                 if let reading { Text("\(Format.day(reading.day))\(reading.estimated ? " (estimated)" : "")").foregroundStyle(Color.quiet) } else if let change = home.changeCents, let since = home.since {
                     Text("\(Text(Format.change(cents: change)).foregroundStyle(Color.change(Double(change)))) since \(Format.day(since, year: false))").foregroundStyle(Color.quiet)
-                } else { Text("\(Format.plural(home.cards, "card"))").foregroundStyle(Color.quiet) }
+                } else { Text(" ") }
             }
             .font(.geist(16)).monospacedDigit()
             UpdateLine()
@@ -60,14 +60,13 @@ struct HomeScreen: View {
             PriceChart(points: points, at: $at).padding(.top, 22)
             RangePicker(range: $range)
         }
-        HStack(alignment: .top) {
-            Fact("Cards", Format.count(home.cards)).frame(maxWidth: .infinity, alignment: .leading)
-            if home.paidCents > 0 {
+        if home.paidCents > 0 {
+            HStack(alignment: .top) {
                 Fact("Paid", Format.money(home.paidCents)).frame(maxWidth: .infinity, alignment: .leading)
                 Fact("Gain", Text(Format.change(cents: home.gainCents)).foregroundStyle(Color.change(Double(home.gainCents)))).frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, Screen.margin).padding(.top, 20)
         }
-        .padding(.horizontal, Screen.margin).padding(.top, 20)
         ForEach(strips) { strip in
             if !strip.list.tiles.isEmpty {
                 Heading(title: strip.id) {
