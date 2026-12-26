@@ -40,7 +40,7 @@ Settings, and adding scans to a deck, are still web pages.
 GitHub builds every push and runs the app in a simulator (`App/SimulatorCheck.swift`) with today's cards. Mac minutes are scarce, so:
 
 - `[types]` in a commit message only checks that the Swift code compiles, 1 minute (`types.yml`);
-- a push to another branch opens every page and scans drawn cards; pictures of the pages are in its log;
+- a push to another branch opens every page and scans drawn cards, about 7 minutes; pictures of the pages are in its log;
 - "Run workflow" on a branch, and every push to `main`, also stops the web page while it saves and restores a backup;
 - a push to `main` that passes goes to TestFlight; `[skip ci]` in a commit message builds nothing.
 
