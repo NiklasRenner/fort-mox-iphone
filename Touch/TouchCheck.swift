@@ -37,7 +37,9 @@ final class TouchCheck: XCTestCase {
         XCTAssert(tab("Decks").isHittable, "a flick doesn't bring the tabs back")
 
         step("home") { tab("Home").tap() }
-        step("into a collection") { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My collection'")).firstMatch.tap() }
+        let mine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My collection'")).firstMatch
+        XCTAssert(mine.waitForExistence(timeout: 5), "Home has no collection")
+        step("into a collection") { mine.tap() }
         step("add to it") { tab("Add cards").tap() }
         search("llanowar")
         step("back") { tab("Back").tap() }

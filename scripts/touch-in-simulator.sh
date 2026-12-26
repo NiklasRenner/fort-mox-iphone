@@ -8,11 +8,12 @@ phones = [d for r, ds in json.load(sys.stdin)['devices'].items() if 'iOS' in r f
 print(([d for d in phones if d['name'] == 'iPhone 18 Pro'] or phones)[-1]['udid'])")
 xcrun simctl bootstatus "$phone" -b >/dev/null
 touch() {
+  busy=0
   xcodebuild test-without-building -project FortMoxTest.xcodeproj -scheme Touch -configuration Release -destination "id=$phone" -derivedDataPath build/simulator \
     -only-testing "FortMoxTouch/TouchCheck/$1" 2>&1 | grep --line-buffered -E "^TOUCH|error:|Test Case|TEST|idle|animation" | while read -r line; do
       echo "$line"
       # what keeps the app busy while a page comes in
-      if [[ $line == *"into a card" || $line == *"swipe a bit"* || $line == *"swipe back" ]]; then sample "$(pgrep -x FortMoxTest | tail -1)" 6 2 -mayDie -file "build/busy$((++busy)).txt" >/dev/null 2>&1 & fi
+      if [[ $line == *"into a card" || $line == *"swipe a bit"* || $line == *"swipe back" ]]; then sample "$(pgrep -x FortMoxTest | tail -1)" 6 2 -mayDie -file "build/busy$((busy += 1)).txt" >/dev/null 2>&1 & fi
     done
   return "${PIPESTATUS[0]}"
 }

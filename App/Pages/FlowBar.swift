@@ -159,7 +159,7 @@ struct FlowBar: View {
             .id(still ? front : nil)  // without motion, one bar fades into the next
             .transition(.opacity)
             .animation(still ? .easeOut(duration: 0.2) : nil, value: front)
-            .opacity(look.away ? 0 : 1).allowsHitTesting(!look.away).accessibilityHidden(look.away)
+            .opacity(look.away ? 0 : 1).allowsHitTesting(!look.away)
             .animation(.easeOut(duration: 0.2), value: look.away)
             // only the bar's own field lifts it, not one in a window over the page
             .ignoresSafeArea(.keyboard, edges: typing ? [] : .bottom)
@@ -322,7 +322,7 @@ private struct Blobs: View, Animatable {
 
 private struct Gone: ViewModifier {
     let hidden: Bool
-    func body(content: Content) -> some View { content.opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(hidden).animation(.easeOut(duration: hidden ? 0.08 : 0.25), value: hidden) }
+    func body(content: Content) -> some View { content.opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).animation(.easeOut(duration: hidden ? 0.08 : 0.25), value: hidden) }
 }
 
 /// The search field of the page in front, with the filters at its end.
