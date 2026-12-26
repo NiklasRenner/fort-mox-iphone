@@ -1,5 +1,5 @@
 name: Types
-# Does the Swift code compile? One Mac minute instead of five: a commit message with "[types]" gets this in place of the build.
+# Does the Swift code compile at all? One Mac minute instead of five: a commit message with "[types]" gets this in place of the build.
 on: push
 permissions:
   contents: read

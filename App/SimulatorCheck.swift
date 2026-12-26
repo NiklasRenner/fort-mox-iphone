@@ -35,12 +35,12 @@ struct SimulatorCheck {
         try photograph("00-welcome-empty")
         try fillCollection()
         try await rules()
-        try await screens()
-        try await scan()
-        try await webPages()
-        guard everything else { return }
-        try await killPages()
-        try await backup()
+        // each of these is done even if another fails: a run is too dear to learn only one thing from it
+        var wrong: [String] = []
+        for part in [screens, scan, webPages] + (everything ? [killPages, backup] : []) {
+            do { try await part() } catch { wrong.append(error.localizedDescription) }
+        }
+        try check(wrong.isEmpty, wrong.joined(separator: "; "))
     }
 
     private func check(_ good: Bool, _ what: @autoclosure () throws -> String) throws { if !good { throw Problem(try what()) } }
@@ -130,6 +130,11 @@ struct SimulatorCheck {
 
     // MARK: screens
 
+    private static var failed: [String] = []
+    private var failed: [String] {
+        get { Self.failed }
+        nonmutating set { Self.failed = newValue }
+    }
     private var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
 
     /// Opens every native page and takes pictures of it.
@@ -156,6 +161,7 @@ struct SimulatorCheck {
         let view = try await rules.cardView(found.cards[4].idProduct)
         try await look("13-add-copy", over: AddCopySheet(view: view, foil: false))
         navigator.show(.home, [])
+        try check(failed.isEmpty, failed.joined(separator: "; "))
     }
 
     /// Goes somewhere, waits until that page has read what it shows, and takes a picture: at its top, and scrolled to each of `also`.
@@ -163,13 +169,15 @@ struct SimulatorCheck {
         let reads = shell.reads
         shell.changed()
         open()
-        try await wait("\(name) has read what it shows") { shell.reads > reads || !shell.problems.isEmpty }
-        try check(shell.problems.isEmpty, "\(name): \(shell.problems)")
+        let start = Date.now
+        while shell.reads == reads, shell.problems.isEmpty, Date.now.timeIntervalSince(start) < 15 { try await Task.sleep(for: .milliseconds(50)) }
+        if shell.reads == reads || !shell.problems.isEmpty { failed.append("\(name): \(shell.problems)") }
+        shell.problems = []
         try await Task.sleep(for: .seconds(2.5))  // for the card pictures
         try photograph(name)
         guard !also.isEmpty else { return }
-        guard let window, let page = Self.page(in: window) else { throw Problem("\(name) doesn't scroll") }
-        try check(page.contentSize.width <= window.bounds.width + 1, "\(name) is wider than the screen")
+        guard let window, let page = Self.page(in: window) else { return failed.append("\(name) doesn't scroll") }
+        if page.contentSize.width > window.bounds.width + 1 { failed.append("\(name) is wider than the screen: \(page.contentSize)") }
         for (i, y) in also.enumerated() {
             page.setContentOffset(CGPoint(x: 0, y: min(y, max(0, page.contentSize.height - page.bounds.height + page.adjustedContentInset.bottom)) - page.adjustedContentInset.top), animated: false)
             try await Task.sleep(for: .seconds(1.5))

@@ -150,7 +150,7 @@ private struct SyntaxSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 SheetTitle(title: "Search syntax") {}
-                Text("Words side by side must all match: t:creature c:g mv<=3. Quotes keep words together. mv:, p:, y: and own: also take <, <=, >, >=, = and !=.")
+                Text(verbatim: "Words side by side must all match: t:creature c:g mv<=3. Quotes keep words together. mv:, p:, y: and own: also take <, <=, >, >=, = and !=.")
                     .font(.geist(14)).foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.bottom, 10)
                 LazyVStack(spacing: 0) {
                     ForEach(rows, id: \.self) { row in
