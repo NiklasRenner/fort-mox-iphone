@@ -11,7 +11,7 @@ struct EnteredBar<Middle: View>: View {
     var body: some View {
         BottomBar(typing: typing) {
             Button { dismiss() } label: { BarCircle(icon: .back) }.accessibilityLabel("Back")
-            middle.frame(maxWidth: .infinity)
+            ZStack { middle }.frame(maxWidth: .infinity)  // takes its room without a middle too
             if let onAdd { Button(action: onAdd) { BarCircle(icon: .plus, strong: true) }.accessibilityLabel("Add cards") }
         }
     }

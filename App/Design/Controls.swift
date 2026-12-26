@@ -69,7 +69,7 @@ struct Choice<Value: Hashable>: View {
                 let on = option == value
                 Button { withAnimation(.snappy(duration: 0.2)) { value = option } } label: {
                     Text(title).font(.geist(14, .medium)).monospacedDigit().lineLimit(1).foregroundStyle(Color.ink)
-                        .padding(.horizontal, 13).frame(maxWidth: wide ? .infinity : nil).frame(height: 38)
+                        .padding(.horizontal, wide ? 4 : 13).frame(maxWidth: wide ? .infinity : nil).frame(height: 38)
                         .background(on ? Color.chosen : .clear, in: .capsule)
                         .padding(.vertical, 3).contentShape(.rect)
                 }

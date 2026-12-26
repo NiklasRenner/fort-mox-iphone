@@ -28,6 +28,8 @@ Home, Cards, card, Decks, deck, Market and the scanner are native (`App/Pages`, 
 Settings, and adding scans to a deck, are still web pages.
 
 - `Navigator` says which page is open: four tabs with a stack each, and one `Cover` over everything (the scanner or a web page).
+- A tab has the bar with the tabs; a page you enter has its own (`App/Pages/Bars.swift`). Collections, lists and adding cards use the Cards page
+  (`CardsScreen`), and `Navigator.target` is where + adds to. A change that can be taken back gives its reverse steps, for `rules.undo`.
 - What a page shows is worked out in TypeScript (`web/src/native/pages.ts`), so that Swift only draws it. The Swift types and functions are made
   from `web/src/native/rules.ts` at every build.
 - `.reading(id) { ... }` reads what a page shows, and again after every change (`Shell.revision`); a page out of sight waits until you see it.

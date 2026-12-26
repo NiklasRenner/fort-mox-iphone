@@ -310,8 +310,8 @@ struct AddManySheet: View {
     }
 
     private func about(_ card: Pick) -> String {
-        let how = destination.kind == .list && any ? ["Any printing"] : [card.label, card.finish.name]
-        return (how + (destination.kind == .collection ? [card.condition ?? condition] : []) + ["\(card.quantity)×"]).joined(separator: " · ")
+        let loose = destination.kind == .list && any  // the set last, because its name can be cut off
+        return (["\(card.quantity)×", loose ? "Any printing" : card.finish.name] + (destination.kind == .collection ? [card.condition ?? condition] : []) + (loose ? [] : [card.label])).joined(separator: " · ")
     }
 
     @ViewBuilder private func details(_ pick: Binding<Pick>, _ view: AddView) -> some View {
