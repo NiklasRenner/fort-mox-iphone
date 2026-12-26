@@ -205,6 +205,13 @@ struct SimulatorCheck {
         try await look("06-decks") { navigator.show(.decks, []) }
         try await look("07-deck", also: 700) { navigator.push(.deck(1)) }
         try await look("07-deck-add") { navigator.push(.adding(PlaceKey(kind: .deck, id: 1))) }
+        if let window, let field = Self.field(in: window) {
+            field.becomeFirstResponder()
+            field.insertText("llanowar")
+            try await Task.sleep(for: .seconds(2))
+            try photograph("07-deck-add-found")
+            field.resignFirstResponder()
+        } else { failed.append("no search field for a deck") }
         var elves = CardsAsked.all
         elves.q = "llanowar"
         try check(try await rules.deckFinds(1, asked: elves).count > 3, "nothing found for a deck")
