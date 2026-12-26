@@ -24,7 +24,7 @@ struct ScanView: View {
             CameraView(session: model.camera.session).frame(width: screen.width, height: pictureHeight).offset(y: -lift).ignoresSafeArea()
             if model.stage == .ready { Guide(taken: model.items.count, size: guide).padding(.top, Self.above) } else { waiting.frame(height: guide.height).padding(.top, Self.above) }
             topRow
-            VStack(spacing: 14) {
+            VStack(spacing: 10) {
                 Color.clear.frame(height: Self.above + guide.height).allowsHitTesting(false)
                     .overlay(alignment: .bottom) { hint.padding(.bottom, 14) }
                 CameraButtons(model: model).opacity(model.stage == .ready ? 1 : 0)
@@ -55,7 +55,7 @@ struct ScanView: View {
 
     // MARK: the camera
 
-    private static let above: CGFloat = 8
+    private static let above: CGFloat = 4
     private var pictureHeight: CGFloat { screen.width * 1920 / 1080 }
     private var guide: CGSize { CGSize(width: CardScanner.guide.width * screen.width, height: CardScanner.guide.height * pictureHeight) }
     /// How far the picture moves up, from the top of the screen.
@@ -93,9 +93,9 @@ struct ScanView: View {
                 Spacer()
                 if let value = scanned?.valueCents, value > 0 { Text(Format.money(value)).font(.geist(17)) }
             }
-            .monospacedDigit().contentTransition(.numericText()).frame(height: 56).padding(.horizontal, Screen.margin).padding(.top, 6)
+            .monospacedDigit().contentTransition(.numericText()).frame(height: 50).padding(.horizontal, Screen.margin).padding(.top, 4)
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 9) {
                     if !cards.isEmpty { strip(cards, shown: shown?.id) }
                     if let shown {
                         Hairline().padding(.horizontal, Screen.margin)
@@ -122,24 +122,24 @@ struct ScanView: View {
                             picture(card).overlay { if card.id == shown { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.ink, lineWidth: 2) } }
                             Text(card.reading ? "Reading" : card.name == nil ? "Unknown" : !card.versions.isEmpty ? "Which?" : Format.money(card.valueCents)).font(.geist(13)).foregroundStyle(card.reading ? Color.quiet : .ink).lineLimit(1)
                         }
-                        .monospacedDigit().frame(width: 76)
+                        .monospacedDigit().frame(width: 64)
                     }
                     .accessibilityElement(children: .ignore).accessibilityLabel(card.reading ? "Being recognised" : card.name ?? "Not recognised").accessibilityAddTraits(card.id == shown ? [.isButton, .isSelected] : .isButton)
                 }
             }
         }
-        .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin, for: .scrollContent).frame(height: 130)
+        .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin, for: .scrollContent).frame(height: 112)
     }
 
     @ViewBuilder private func picture(_ card: ScannedCard) -> some View {
         if card.reading || card.image == nil {
-            Color.field.frame(width: 76, height: 106)
+            Color.field.frame(width: 64, height: 89)
                 .overlay { if let photo = model.items.first(where: { $0.id.uuidString == card.uuid })?.photo { Image(decorative: photo, scale: 1).resizable().scaledToFill().opacity(0.6) } }
                 .clipShape(.rect(cornerRadius: 4))
                 .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.quiet, style: StrokeStyle(lineWidth: 1, dash: [3, 3])) }
                 .overlay { if card.reading { ProgressView().tint(.ink) } else { Text(verbatim: "?").font(.grenze(30)) } }
         } else {
-            CardPicture(address: card.image, width: 76, name: card.name ?? "").overlay(alignment: .topTrailing) { if card.finish == .foil || card.finish == .etched { Text(verbatim: "✦").font(.system(size: 13)).foregroundStyle(Color.foil).padding(3).background(Color(hex: 0x1B1410, opacity: 0.85), in: .circle).padding(3) } }
+            CardPicture(address: card.image, width: 64, name: card.name ?? "").overlay(alignment: .topTrailing) { if card.finish == .foil || card.finish == .etched { Text(verbatim: "✦").font(.system(size: 13)).foregroundStyle(Color.foil).padding(3).background(Color(hex: 0x1B1410, opacity: 0.85), in: .circle).padding(3) } }
         }
     }
 
@@ -196,7 +196,7 @@ private struct CameraButtons: View {
     var body: some View {
         HStack {
             HStack(spacing: 0) {
-                Text("Zoom").padding(.leading, 14).padding(.trailing, 4)
+                Text("Zoom").fixedSize().padding(.leading, 14).padding(.trailing, 4)
                 Choice(name: "Zoom", value: Binding { [1.0, 2, 3].first { abs($0 - model.settings.zoom) < 0.05 } ?? 0 } set: { model.set(zoom: $0) }, options: [(1.0, "1×"), (2, "2×"), (3, "3×")])
             }
             .background(Color.field, in: .capsule)

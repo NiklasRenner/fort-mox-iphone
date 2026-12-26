@@ -60,7 +60,7 @@ struct CardsScreen: View {
 
     private var searchBar: some View {
         ZStack(alignment: .bottom) {
-            BarFade(height: 90).opacity(typing ? 0 : 1)
+            BarFade(height: 200).opacity(typing ? 0 : 1)
             HStack(spacing: 10) {
                 SearchField(text: $asked.q, focus: $typing).modifier(FieldLook())
                 let active = asked.active

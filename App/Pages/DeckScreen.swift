@@ -177,7 +177,7 @@ struct DeckScreen: View {
 
 // MARK: stats
 
-private struct DeckStats: View {
+struct DeckStats: View {
     let page: DeckPage
     @Environment(Navigator.self) private var navigator
 

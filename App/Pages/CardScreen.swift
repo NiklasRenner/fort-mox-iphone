@@ -139,7 +139,7 @@ struct CardScreen: View {
                 Button { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } } label: {
                     Icon.turn.view(20).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color(hex: 0x1B1410, opacity: 0.85), in: .circle)
                 }
-                .accessibilityLabel(turned ? "Show the front" : "Show the back").offset(x: Self.width / 2 - 28, y: 14)
+                .accessibilityLabel(turned ? "Show the front" : "Show the back").offset(x: Self.width / 2 - 32, y: -10)
             }
         }
     }

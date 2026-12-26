@@ -35,6 +35,7 @@ struct SimulatorCheck {
         try photograph("00-welcome-empty")
         try fillCollection()
         try await rules()
+        do { try await fillHistory() } catch { Self.failed.append(error.localizedDescription) }
         // each of these is done even if another fails: a run is too dear to learn only one thing from it
         var wrong: [String] = []
         for part in [screens, scan, webPages] + (everything ? [killPages, backup] : []) {
@@ -84,6 +85,23 @@ struct SimulatorCheck {
              """, [:]),
         ])
         try check(try number("SELECT COUNT(*) FROM owned_item") == 2500, "the collection wasn't filled")
+    }
+
+    /// Made-up prices of the past ten weeks for your cards, and of a week ago for many others, so that there are graphs and movers.
+    private func fillHistory() async throws {
+        func made(_ day: String) -> String {
+            let prices = ["low", "trend", "avg", "avg1", "avg7", "avg30", "low_foil", "trend_foil", "avg_foil", "avg1_foil", "avg7_foil", "avg30_foil"]
+            let part = "(100 + (p.id_product % 41 - 20) * \(day) / 70 + (p.id_product * 7 + \(day) * \(day) * 13) % 9 - 4) / 100"
+            return "SELECT p.id_product, DATE(p.guide_date, '-' || \(day) || ' days'), " + prices.map { "p.\($0) * \(part)" }.joined(separator: ", ")
+        }
+        try shell.vault.change([
+            ("WITH RECURSIVE d(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM d WHERE n < 70) INSERT OR IGNORE INTO price_history \(made("d.n")) FROM d CROSS JOIN price_point p WHERE p.id_product IN (SELECT id_product FROM copy)", [:]),
+            ("INSERT OR IGNORE INTO price_point \(made("7")) FROM price_point p WHERE p.id_product % 9 = 0", [:]),
+            ("INSERT INTO price_snapshot SELECT DATE(guide_date, '-7 days'), created_at, source_file_id, product_count FROM price_snapshot", [:]),
+        ])
+        shell.updates.start(.links)
+        try await wait("prices are worked out again", seconds: 60) { shell.updates.state.step == nil }
+        try check(shell.updates.state.error == nil, shell.updates.state.error ?? "")
     }
 
     // MARK: rules
@@ -154,6 +172,7 @@ struct SimulatorCheck {
         try await look("07-deck", also: 700) { navigator.push(.deck(1)) }
         try await look("08-market", also: 500) { navigator.show(.market, []) }
         let page = try await rules.deckPage(1, by: .type, sort: .name)
+        try await look("09-deck-stats", over: ScrollView { DeckStats(page: page) }.sheetLook())
         try await look("09-filters", over: FilterSheet(asked: .constant(asked), table: .constant(false), count: 3, sort: .value))
         try await look("10-deck-card", over: DeckCardSheet(deckId: 1, page: page, cardId: page.sections[0].rows[0].id))
         try await look("11-add-card", over: AddCardSheet(deckId: 1))
@@ -194,11 +213,14 @@ struct SimulatorCheck {
 
     /// A sheet by itself, as nothing here can tap the button that opens it.
     private func look(_ name: String, over sheet: some View) async throws {
-        let host = UIHostingController(rootView: sheet.environment(shell).environment(shell.navigator).buttonStyle(Pressed()))
+        let host = UIHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) { sheet }.environment(shell).environment(shell.navigator).buttonStyle(Pressed()))
+        host.view.backgroundColor = .clear
+        host.modalPresentationStyle = .overFullScreen
         window?.rootViewController?.present(host, animated: false)
         try await Task.sleep(for: .seconds(2))
         try photograph(name)
-        await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }
+        window?.rootViewController?.dismiss(animated: false)
+        try await Task.sleep(for: .seconds(0.5))
     }
 
     private func webPages() async throws {

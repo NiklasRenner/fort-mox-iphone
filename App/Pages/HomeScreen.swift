@@ -123,7 +123,7 @@ struct WelcomeScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Spacer()
-            Logo(size: 56).foregroundStyle(Color.ember)
+            Logo(size: 56).foregroundStyle(Color.ember).offset(x: -12)
             Text("Fort Mox").font(.grenze(44))
             Text("Your Magic cards, what they're worth, and your decks.").font(.geist(17))
             if case .running(let step, let part) = shell.updates.state {

@@ -407,6 +407,7 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 /* In the iPhone app a page lies over the native ones, with a round close button (44 px) at its top right. */
 .in-app { --nav-h: var(--safe-bottom); }
 .in-app .page { padding-top: 60px; }
+.in-app .page-art-credit { top: calc(var(--safe-top) + 54px); }
 .settings-title { grid-column: 1 / -1; margin: -54px 60px 0 0; line-height: 44px; }
 .settings > .back-link { grid-column: 1 / -1; margin-bottom: calc(-1 * var(--space-4)); }
 .settings .page-art-picture { opacity: .5; } /* tables start high on these pages */
