@@ -8,13 +8,8 @@ phones = [d for r, ds in json.load(sys.stdin)['devices'].items() if 'iOS' in r f
 print(([d for d in phones if d['name'] == 'iPhone 18 Pro'] or phones)[-1]['udid'])")
 xcrun simctl bootstatus "$phone" -b >/dev/null
 touch() {
-  busy=0
   xcodebuild test-without-building -project FortMoxTest.xcodeproj -scheme Touch -configuration Release -destination "id=$phone" -derivedDataPath build/simulator \
-    -only-testing "FortMoxTouch/TouchCheck/$1" 2>&1 | grep --line-buffered -E "^TOUCH|error:|Test Case|TEST|idle|animation" | while read -r line; do
-      echo "$line"
-      # what keeps the app busy while a page comes in
-      if [[ $line == *"into a card" || $line == *"swipe a bit"* || $line == *"swipe back" ]]; then sample "$(pgrep -x FortMoxTest | tail -1)" 6 2 -mayDie -file "build/busy$((busy += 1)).txt" >/dev/null 2>&1 & fi
-    done
+    -only-testing "FortMoxTouch/TouchCheck/$1" 2>&1 | grep -E "^TOUCH|error:|Test Case|TEST"
   return "${PIPESTATUS[0]}"
 }
 touch testStart || exit 1
@@ -23,13 +18,12 @@ film=$!
 sleep 2
 touch testBar
 result=$?
+kill -INT $film
+wait $film
 # once more for people who asked the phone for less motion
 xcrun simctl spawn "$phone" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
 touch testBar || result=1
-kill -INT $film
-wait $film
 avconvert --source build/touch.mov --preset Preset960x540 --output build/film.mp4 --replace >/dev/null
-for i in 1 2 3; do sed -n "/Call graph/,/Total number/p" "build/busy$i.txt" | awk '/^    [0-9]+ Thread/{n++} n<2' | head -2500 | cut -c1-330 | sed "s/^/BUSY$i /"; done
 ls -l build/touch.mov build/film.mp4
 base64 < build/film.mp4 | fold -w 60000 | sed 's/^/FILM /'
 exit "$result"

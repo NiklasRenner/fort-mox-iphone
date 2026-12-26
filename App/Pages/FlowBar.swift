@@ -200,6 +200,10 @@ private struct Blobs: View, Animatable {
     private var apart: Double { clamp((abs(middle.minX) + abs(middle.width - left.width) + abs(middle.minY) + abs(60 - middle.height)) / 8) }
     /// While you type on a tab, the tabs make room for the field.
     private var hidden: Bool { typing && tabs }
+    /// VoiceOver still finds what is only transparent. One of these at each part, as an outer "not hidden" wins over an inner "hidden".
+    private var noTabs: Bool { !tabs || hidden || look.away }
+    private var noBack: Bool { tabs || look.away }
+    private var noButton: Bool { hidden || look.away || !(tabs || look.adds) }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -262,7 +266,7 @@ private struct Blobs: View, Animatable {
             .frame(width: middle.width, height: middle.height).clipShape(.capsule)
             .offset(x: middle.minX, y: middle.minY)
             .opacity(piece.shown * room(for: piece))
-            .allowsHitTesting(piece.key == front).accessibilityHidden(piece.key != front)
+            .allowsHitTesting(piece.key == front).accessibilityHidden(piece.key != front || look.away)
             .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)), removal: .opacity.animation(.easeOut(duration: 0.12))))
         }
     }
@@ -295,7 +299,7 @@ private struct Blobs: View, Animatable {
         .frame(width: max(left.width, (total - 70) * 0.55), height: 60).frame(width: left.width, alignment: .leading).clipShape(.capsule)
         .opacity(clamp(2.4 * shape.tabs - 1.4))
         .allowsHitTesting(tabs)
-        .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar).accessibilityHidden(!tabs)
+        .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar).accessibilityHidden(noTabs)
     }
 
     private var back: some View {
@@ -304,7 +308,7 @@ private struct Blobs: View, Animatable {
             Icon.back.view(23, line: 2).scaleEffect(0.6 + 0.4 * shown).frame(width: 60, height: 60).contentShape(.circle)
         }
         .frame(width: left.width, height: 60)
-        .opacity(shown).allowsHitTesting(!tabs).accessibilityLabel("Back").accessibilityHidden(tabs)
+        .opacity(shown).allowsHitTesting(!tabs).accessibilityLabel("Back").accessibilityHidden(noBack)
     }
 
     private var button: some View {
@@ -319,7 +323,7 @@ private struct Blobs: View, Animatable {
             .contentShape(.circle)
         }
         .scaleEffect(size).opacity(clamp(3 * shape.button)).offset(x: total - 60)
-        .allowsHitTesting(tabs || look.adds).accessibilityLabel(tabs ? "Scan cards" : "Add cards").accessibilityHidden(!tabs && !look.adds)
+        .allowsHitTesting(tabs || look.adds).accessibilityLabel(tabs ? "Scan cards" : "Add cards").accessibilityHidden(noButton)
     }
 }
 
