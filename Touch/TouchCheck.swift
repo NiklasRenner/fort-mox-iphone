@@ -5,12 +5,20 @@ import XCTest
 final class TouchCheck: XCTestCase {
     private let app = XCUIApplication()
 
+    /// The first start fetches the cards. By itself, so that this isn't in the film.
+    func testStart() {
+        app.launch()
+        let start = app.buttons["Get the cards"]
+        XCTAssert(start.waitForExistence(timeout: 30), "no first start")
+        start.tap()
+        XCTAssert(app.buttons["Scan cards"].waitForExistence(timeout: 300), "the cards never came")
+    }
+
     func testBar() {
         continueAfterFailure = false
         app.launch()
-        let start = app.buttons["Get the cards"], tab = { (name: String) in self.app.buttons[name].firstMatch }
-        if start.waitForExistence(timeout: 20) { start.tap() }
-        XCTAssert(tab("Scan cards").waitForExistence(timeout: 300), "the cards never came")
+        let tab = { (name: String) in self.app.buttons[name].firstMatch }
+        XCTAssert(tab("Scan cards").waitForExistence(timeout: 30), "no tabs")
 
         step("to cards") { tab("Cards").tap() }
         tab("All cards").tap()

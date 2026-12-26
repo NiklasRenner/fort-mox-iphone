@@ -7,11 +7,17 @@ import json, sys
 phones = [d for r, ds in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in ds if 'iPhone' in d['name']]
 print(([d for d in phones if d['name'] == 'iPhone 18 Pro'] or phones)[-1]['udid'])")
 xcrun simctl bootstatus "$phone" -b >/dev/null
+touch() {
+  xcodebuild test-without-building -project FortMoxTest.xcodeproj -scheme Touch -configuration Release -destination "id=$phone" -derivedDataPath build/simulator \
+    -only-testing "FortMoxTouch/TouchCheck/$1" 2>&1 | grep -E "^TOUCH|error:|Test Case|TEST"
+  return "${PIPESTATUS[0]}"
+}
+touch testStart || exit 1
 xcrun simctl io "$phone" recordVideo --codec h264 --force build/touch.mov 2> >(while read -r line; do echo "FILMING $(python3 -c 'import time; print(time.time())') $line"; done) &
 film=$!
-xcodebuild test-without-building -project FortMoxTest.xcodeproj -scheme Touch -configuration Release -destination "id=$phone" -derivedDataPath build/simulator 2>&1 \
-  | grep -E "^TOUCH|error:|Test Case|TEST"
-result=${PIPESTATUS[0]}
+sleep 2
+touch testBar
+result=$?
 kill -INT $film
 wait $film
 avconvert --source build/touch.mov --preset Preset960x540 --output build/film.mp4 --replace >/dev/null
