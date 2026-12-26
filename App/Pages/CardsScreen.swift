@@ -41,11 +41,9 @@ struct CardsScreen: View {
     @State private var trouble: String?
     /// What a look at the top belongs to: another search starts at its top, more cards of the same don't.
     @State private var look = 0
-    @FocusState private var typing: Bool
     @AppStorage("cards.table") private var table = false
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
-    @Environment(\.screen) private var screen
     @Environment(\.dismiss) private var dismiss
 
     init(asked: CardsAsked, kind: Kind) {
@@ -73,7 +71,15 @@ struct CardsScreen: View {
             .padding(.top, place == nil ? 42 : 22)
         }
         .scrollDismissesKeyboard(.immediately)
-        .overlay(alignment: .bottom) { if screen.height > 0 { bar } }
+        .pageBar(BarLook(.search(asked.q, filters: asked.active), adds: kind != .tab && !adding, away: selected != nil), text: $asked.q, onFilter: {
+            navigator.typing = false
+            sheet = .filters
+        }, onAdd: add)
+        .overlay(alignment: .bottom) {
+            if let selected {
+                SelectBar(count: selected.count, onAll: { self.selected = Dictionary(list.tiles.map { ($0.id, $0) }) { a, _ in a } }, onClose: { withAnimation(.snappy(duration: 0.2)) { self.selected = nil } }, actions: selectActions)
+            }
+        }
         .reading(asked) {
             if started { try await Task.sleep(for: .milliseconds(120)) }  // while you type
             started = true
@@ -93,8 +99,6 @@ struct CardsScreen: View {
             look += 1
         }
         .onChange(of: table, initial: true) { asked.table = table }
-        .onChange(of: selected == nil) { if kind == .tab { navigator.selecting = selected != nil } }
-        .onDisappear { if kind == .tab { navigator.selecting = false } }
         .sheet(item: $sheet, content: open)
         .alert("Name", isPresented: $renaming) {
             TextField("Name", text: $name)
@@ -150,7 +154,7 @@ struct CardsScreen: View {
     private var actions: TileActions {
         TileActions(selected: selected.map { Set($0.keys) }, onToggle: toggle, onHold: { tile in
             guard selected == nil else { return toggle(tile) }
-            typing = false
+            navigator.typing = false
             withAnimation(.snappy(duration: 0.2)) { selected = [tile.id: tile] }
         }, onAdd: adding ? { sheet = .add($0) } : nil)
     }
@@ -200,29 +204,9 @@ struct CardsScreen: View {
         }
     }
 
-    // MARK: the bar
-
-    @ViewBuilder private var bar: some View {
-        let filters = { typing = false; sheet = .filters }
-        if let selected {
-            SelectBar(count: selected.count, onAll: { self.selected = Dictionary(list.tiles.map { ($0.id, $0) }) { a, _ in a } }, onClose: { withAnimation(.snappy(duration: 0.2)) { self.selected = nil } }, actions: selectActions)
-        } else if kind == .tab {
-            ZStack(alignment: .bottom) {
-                BarFade(height: 200).opacity(typing ? 0 : 1)
-                BarSearch(text: $asked.q, focus: $typing, active: asked.active, onFilter: filters)
-                    .padding(.horizontal, Screen.margin)
-                    .padding(.bottom, typing ? 10 : 96 - screen.bottom)
-            }
-            .frame(maxHeight: .infinity, alignment: .bottom)
-            .animation(.snappy(duration: 0.25), value: typing)
-        } else {
-            EnteredBar(onAdd: adding ? nil : add, typing: typing) { BarSearch(text: $asked.q, focus: $typing, active: asked.active, onFilter: filters) }
-        }
-    }
-
     /// From a collection or list to all cards; a search is a page to add from already.
     private func add() {
-        typing = false
+        navigator.typing = false
         if let place { navigator.push(.adding(place)) } else { withAnimation(.snappy(duration: 0.2)) { adding = true } }
     }
 

@@ -1,0 +1,54 @@
+import XCTest
+
+/// Uses the app the way a finger does, for what App/SimulatorCheck.swift can't: taps, swipes and how things move.
+/// scripts/touch-in-simulator.sh films it; the times printed here say where to look.
+final class TouchCheck: XCTestCase {
+    private let app = XCUIApplication()
+
+    func testBar() {
+        continueAfterFailure = false
+        app.launch()
+        let start = app.buttons["Get the cards"], tab = { (name: String) in self.app.buttons[name].firstMatch }
+        if start.waitForExistence(timeout: 20) { start.tap() }
+        XCTAssert(tab("Scan cards").waitForExistence(timeout: 300), "the cards never came")
+
+        step("to cards") { tab("Cards").tap() }
+        tab("All cards").tap()
+        search("delver of secrets")
+        step("into a card") { at(0.25, 0.4).tap() }
+        XCTAssert(tab("Back").waitForExistence(timeout: 5), "no way back from a card")
+        step("turn the card") { at(0.5, 0.35).tap() }
+        step("swipe a bit and let go") { swipeBack(to: 0.35) }
+        XCTAssert(tab("Back").isHittable && !tab("Scan cards").exists, "the bar doesn't belong to the card, which is still there")
+        step("swipe back") { swipeBack(to: 0.8) }
+        XCTAssert(tab("Scan cards").isHittable && !tab("Back").exists, "the bar doesn't belong to the Cards page")
+        step("into a card again") { at(0.25, 0.4).tap() }
+        step("flick back") { at(0.005, 0.5).press(forDuration: 0.02, thenDragTo: at(0.6, 0.5), withVelocity: .fast, thenHoldForDuration: 0) }
+        XCTAssert(tab("Scan cards").isHittable, "a flick doesn't bring the tabs back")
+
+        step("home") { tab("Home").tap() }
+        step("into a collection") { app.staticTexts["My collection"].firstMatch.tap() }
+        step("add to it") { tab("Add cards").tap() }
+        search("llanowar")
+        step("back") { tab("Back").tap() }
+        step("back home") { tab("Back").tap() }
+        XCTAssert(tab("Scan cards").isHittable, "the tabs aren't back")
+    }
+
+    private func at(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+    private func swipeBack(to x: Double) { at(0.005, 0.5).press(forDuration: 0.05, thenDragTo: at(x, 0.5), withVelocity: 250, thenHoldForDuration: 0.5) }
+
+    private func search(_ words: String) {
+        step("type") {
+            app.textFields.firstMatch.tap()
+            app.textFields.firstMatch.typeText(words + "\n")
+        }
+        XCTAssertEqual(app.textFields.firstMatch.value as? String, words)
+    }
+
+    private func step(_ name: String, _ work: () -> Void) {
+        print("TOUCH \(Date.now.timeIntervalSince1970) \(name)")
+        work()
+        Thread.sleep(forTimeInterval: 1.2)
+    }
+}

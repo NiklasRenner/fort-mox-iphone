@@ -13,7 +13,6 @@ struct DeckScreen: View {
     /// The rows you selected; nil while you aren't selecting.
     @State private var selected: Set<Int>?
     @State private var moving = false
-    @FocusState private var typing: Bool
     @AppStorage("deck.group") private var group = GroupBy.type
     @AppStorage("deck.sort") private var sort = SortBy.name
     @Environment(Shell.self) private var shell
@@ -38,7 +37,8 @@ struct DeckScreen: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
-        .overlay(alignment: .bottom) { bar }
+        .pageBar(BarLook(.search(q, filters: nil), adds: true, away: selected != nil), text: $q, onAdd: { navigator.push(.adding(PlaceKey(kind: .deck, id: id))) })
+        .overlay(alignment: .bottom) { selecting }
         .reading(Order(group: group, sort: sort, q: q)) {
             if page != nil, !q.isEmpty { try await Task.sleep(for: .milliseconds(120)) }  // while you type
             let read = try await shell.rules.deckPage(id, by: group, sort: sort, q: q)
@@ -155,9 +155,9 @@ struct DeckScreen: View {
         .padding(.horizontal, Screen.margin)
     }
 
-    // MARK: the bar
+    // MARK: selecting
 
-    @ViewBuilder private var bar: some View {
+    @ViewBuilder private var selecting: some View {
         if let selected {
             let rows = (page?.sections ?? []).flatMap(\.rows).filter { selected.contains($0.id) }
             SelectBar(count: rows.map(\.card.quantity).reduce(0, +), onAll: { self.selected = Set((page?.sections ?? []).flatMap(\.rows).map(\.id)) }, onClose: { withAnimation(.snappy(duration: 0.2)) { self.selected = nil } }, actions: [
@@ -172,11 +172,6 @@ struct DeckScreen: View {
                     Button(name) { change("Moved") { try await shell.rules.moveInDeck(id, nos: Array(selected), board: board) } }
                 }
             }
-        } else {
-            EnteredBar(onAdd: {
-                typing = false
-                navigator.push(.adding(PlaceKey(kind: .deck, id: id)))
-            }, typing: typing) { BarSearch(text: $q, focus: $typing) }
         }
     }
 

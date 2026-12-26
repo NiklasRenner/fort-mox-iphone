@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The tabs with their pages, the bar under them, and what lies over everything: the scanner and the last web pages.
+/// The tabs with their pages, the bar over them, and what lies over everything: the scanner and the last web pages.
 struct RootView: View {
     let shell: Shell
     @Environment(\.scenePhase) private var phase
@@ -17,13 +17,7 @@ struct RootView: View {
             case true?: WelcomeScreen()
             case false?:
                 pages(navigator)
-                ZStack(alignment: .bottom) {
-                    BarFade(height: 120)
-                    TabsBar(navigator: navigator, onScan: { navigator.cover = .scanner }).offset(y: min(screen.bottom - 10, 8))
-                }
-                .opacity(tabs ? 1 : 0).allowsHitTesting(tabs).accessibilityHidden(!tabs)
-                .animation(.easeOut(duration: 0.2), value: tabs)
-                .ignoresSafeArea(.keyboard)  // which covers the bar
+                FlowBar(navigator: navigator, onScan: { navigator.cover = .scanner })
                 NoticeBar(navigator: navigator)
             }
         }
@@ -56,9 +50,6 @@ struct RootView: View {
         .onChange(of: phase, initial: true) { if phase == .active { shell.opened() } }
     }
 
-    /// Only a tab's own page has the tabs; one you enter has a bar of its own (EnteredBar).
-    private var tabs: Bool { shell.navigator.paths[shell.navigator.tab]?.isEmpty != false && !shell.navigator.selecting }
-
     private func pages(_ navigator: Navigator) -> some View {
         ForEach(Tab.allCases.filter(navigator.visited.contains), id: \.self) { tab in
             let shown = tab == navigator.tab
@@ -74,10 +65,11 @@ struct RootView: View {
                         case .adding(let place): CardsScreen(asked: .all, kind: .adding(place))
                         }
                     }
+                    .environment(\.barKey, BarKey(tab: tab, route: route))
                     .id(route)  // another page in the same place starts afresh
                 }
             }
-            .environment(\.inFront, shown)
+            .environment(\.inFront, shown).environment(\.barKey, BarKey(tab: tab, route: nil))
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
@@ -105,42 +97,6 @@ struct BarFade: View {
     var body: some View {
         LinearGradient(stops: [.init(color: .ground.opacity(0), location: 0), .init(color: .ground.opacity(0.8), location: 0.55), .init(color: .ground, location: 1)], startPoint: .top, endPoint: .bottom)
             .frame(height: height).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea().allowsHitTesting(false)
-    }
-}
-
-private struct TabsBar: View {
-    let navigator: Navigator
-    let onScan: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 0) {
-                ForEach(Tab.allCases, id: \.self) { tab in
-                    let on = tab == navigator.tab
-                    Button { navigator.tap(tab) } label: {
-                        VStack(spacing: 3) {
-                            tab.icon.view(21, line: 1.7)
-                            Text(tab.name).font(.custom("Geist-Medium", fixedSize: 11))
-                        }
-                        .foregroundStyle(on ? Color(hex: 0xFFE6D0) : Color(hex: 0xCFC0B1))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(on ? Color.chosen : .clear, in: .capsule)
-                        .contentShape(.capsule)
-                    }
-                    .accessibilityLabel(tab.name)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(4)
-            .modifier(FieldLook(height: 60))
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isTabBar)
-            Button(action: onScan) {
-                Icon.scan.view(27, line: 2).foregroundStyle(Color.onEmber).frame(width: 60, height: 60).background(Color.ember, in: .circle).shadow(color: .black.opacity(0.45), radius: 12, y: 8)
-            }
-            .accessibilityLabel("Scan cards")
-        }
-        .padding(.horizontal, Screen.margin)
     }
 }
 
@@ -175,14 +131,4 @@ private struct WebCover: View {
 extension EnvironmentValues {
     /// The page's tab is the one you see.
     @Entry var inFront = true
-}
-
-/// Swiping back from the edge also works without Apple's bar at the top.
-extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
-    override open func viewDidLoad() {
-        super.viewDidLoad()
-        interactivePopGestureRecognizer?.delegate = self
-    }
-
-    public func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
 }

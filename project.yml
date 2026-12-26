@@ -2,7 +2,21 @@ name: FortMoxTest
 options:
   deploymentTarget:
     iOS: "18.0"
+schemes:
+  FortMoxTest:
+    build: {targets: {FortMoxTest: all}}
+    archive: {config: Release}
+  Touch:
+    build: {targets: {FortMoxTest: all, FortMoxTouch: [test]}}
+    test: {config: Release, targets: [FortMoxTouch]}
 targets:
+  # Uses the app with a finger, see Touch/TouchCheck.swift
+  FortMoxTouch:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Touch]
+    dependencies: [{target: FortMoxTest}]
+    settings: {PRODUCT_BUNDLE_IDENTIFIER: dk.renner.fortmox.touch, GENERATE_INFOPLIST_FILE: true, SWIFT_VERSION: "5.0"}
   FortMoxTest:
     type: application
     platform: iOS

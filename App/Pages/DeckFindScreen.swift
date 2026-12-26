@@ -10,8 +10,8 @@ struct DeckFindScreen: View {
     @State private var filtering = false
     @State private var look = 0
     @State private var table = false
-    @FocusState private var typing: Bool
     @Environment(Shell.self) private var shell
+    @Environment(Navigator.self) private var navigator
 
     private var nothingAsked: Bool { asked.q.trimmingCharacters(in: .whitespaces).isEmpty && asked.active == 0 }
 
@@ -22,7 +22,7 @@ struct DeckFindScreen: View {
             LazyVStack(spacing: 0) {
                 ForEach(found?.cards ?? [], id: \.tile.id) { find in
                     Button {
-                        typing = false
+                        navigator.typing = false
                         adding = find
                     } label: { row(find) }
                     .onAppear { if let found, find.tile.id == found.cards.last?.tile.id, found.cards.count < found.count, found.cards.count >= asked.limit { asked.limit += 240 } }
@@ -31,11 +31,7 @@ struct DeckFindScreen: View {
             .padding(.horizontal, Screen.margin).padding(.top, 34)
         }
         .scrollDismissesKeyboard(.immediately)
-        .overlay(alignment: .bottom) {
-            EnteredBar(typing: typing) {
-                BarSearch(text: $asked.q, focus: $typing, active: asked.active) { filtering = true }
-            }
-        }
+        .pageBar(BarLook(.search(asked.q, filters: asked.active)), text: $asked.q, onFilter: { filtering = true })
         .reading(asked) {
             if name.isEmpty { name = try await shell.rules.places().first { $0.kind == .deck && $0.id == deck }?.name ?? "the deck" }
             guard !nothingAsked else { return found = nil }
@@ -51,7 +47,7 @@ struct DeckFindScreen: View {
             asked.limit = CardsAsked.firstCards
             look += 1
         }
-        .onAppear { if nothingAsked { typing = true } }
+        .onAppear { if nothingAsked { navigator.typing = true } }
         .sheet(item: Binding { adding?.tile } set: { if $0 == nil { adding = nil } }) { tile in AddSheet(idProduct: tile.idProduct, foil: false, into: PlaceKey(kind: .deck, id: deck)) }
         .sheet(isPresented: $filtering) { FilterSheet(asked: $asked, table: $table, count: found?.count, sort: asked.sort ?? .name) }
     }

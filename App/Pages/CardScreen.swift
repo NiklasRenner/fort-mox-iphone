@@ -47,17 +47,7 @@ struct CardScreen: View {
                 .opacity(view.idProduct == id ? 1 : 0.35)
             }
         }
-        .overlay(alignment: .bottom) {
-            EnteredBar(onAdd: { if view?.idProduct == id { sheet = .add } }) {
-                if let list, list.tiles.count > 1, let place = list.tiles.firstIndex(where: { $0.id == middle }) {
-                    VStack(spacing: 1) {
-                        Text(list.name).font(.geist(12)).foregroundStyle(Color.quiet)
-                        Text("\(Format.count(place + 1)) of \(Format.count(list.tiles.count))").font(.geist(14, .medium)).monospacedDigit()
-                    }
-                    .lineLimit(1).padding(.horizontal, 20).frame(height: 48).background { Capsule().fill(Color.floating).strokeBorder(Color.hairline) }
-                }
-            }
-        }
+        .pageBar(BarLook(place, adds: true), onAdd: { if view?.idProduct == id { sheet = .add } })
         .reading(id) {
             if view != nil, view?.idProduct != id { try await Task.sleep(for: .milliseconds(80)) }  // while swiping past cards
             let read = try await shell.rules.cardView(id)
@@ -90,6 +80,11 @@ struct CardScreen: View {
     }
 
     private var tile: Tile? { middle.flatMap { id in list?.tiles.first { $0.id == id } } }
+
+    private var place: BarLook.Middle {
+        guard let list, list.tiles.count > 1, let place = list.tiles.firstIndex(where: { $0.id == middle }) else { return .nothing }
+        return .place(list.name, "\(Format.count(place + 1)) of \(Format.count(list.tiles.count))")
+    }
 
     // MARK: the picture
 

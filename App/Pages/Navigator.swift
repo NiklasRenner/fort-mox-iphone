@@ -67,15 +67,47 @@ enum Cover: Identifiable, Hashable {
 @MainActor @Observable
 final class Navigator {
     private(set) var tab = Tab.home
-    var paths: [Tab: [Route]] = [:]
+    var paths: [Tab: [Route]] = [:] {
+        didSet {
+            guard paths != oldValue else { return }
+            (typing, swipe) = (false, nil)
+            bars = bars.filter { key, _ in key.route.map { paths[key.tab]?.contains($0) == true } ?? true }
+        }
+    }
     /// Tabs that have been opened, so that the others don't read anything yet.
     private(set) var visited: Set<Tab> = [.home]
     /// Goes up when the page should scroll to its top.
     private(set) var toTop = 0
     var cover: Cover?
     var notice: Notice?
-    /// The page you see has its own bar, although it is a tab's first: you are selecting cards there.
-    var selecting = false
+
+    // MARK: the bar over the pages
+
+    /// What each open page said its bar holds.
+    private(set) var bars: [BarKey: PageBar] = [:]
+    /// The keyboard is up for the bar's search field, or should come up.
+    var typing = false
+    /// You are swiping back to the page behind; `leaving` once you let go and that goes on by itself.
+    enum Swipe: Equatable {
+        case dragging(Double), leaving
+        var part: Double? { if case .dragging(let part) = self { part } else { nil } }
+    }
+    var swipe: Swipe?
+
+    var barInFront: BarKey { BarKey(tab: tab, route: paths[tab]?.last) }
+    var barBehind: BarKey { BarKey(tab: tab, route: paths[tab]?.dropLast().last) }
+    func look(_ key: BarKey) -> BarLook { bars[key]?.look ?? BarLook(key.route) }
+
+    func say(_ bar: PageBar, for key: BarKey) {
+        guard key.route.map({ paths[key.tab]?.contains($0) == true }) ?? true else { return }  // it is on its way out
+        bars[key] = bar
+    }
+
+    /// The field shows it at once; the page follows.
+    func typed(_ text: String, for key: BarKey) {
+        if case .search(_, let filters) = bars[key]?.look.middle { bars[key]?.look.middle = .search(text, filters: filters) }
+        bars[key]?.onType(text)
+    }
 
     // MARK: where a card goes that you add
 
@@ -124,6 +156,8 @@ final class Navigator {
         (self.tab, instead) = (tab, false)
         if let path { paths[tab] = path }
     }
+
+    func back() { if paths[tab]?.isEmpty == false { paths[tab]?.removeLast() } }
 
     func push(_ route: Route) {
         switch route {

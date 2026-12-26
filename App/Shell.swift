@@ -35,6 +35,7 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         scanner = ScanModel(vault: vault)
         backups = Backups(vault: vault)
         super.init()
+        BackSwipe.shared.navigator = navigator
         updates.onNewCards = { [scanner] in scanner.forget() }
         updates.onDone = { [weak self] in self?.changed() }
         rules.onChange = { [weak self] in self?.changed() }

@@ -44,6 +44,7 @@ GitHub builds the app. Mac minutes cost money (0.062 USD each after the free one
 - to `main`: the tests that run on Linux, then the app goes to TestFlight, about 3 minutes;
 - to `main` with `[full]` in the commit message: before that, the whole app is checked in a simulator (`App/SimulatorCheck.swift`) with today's cards, about 8 minutes. For new pages, and for changes to the scanner, the data or iOS settings;
 - to another branch: only the tests on Linux. `[types]` also checks that the Swift code compiles, 1 minute (`types.yml`); `[pages]` opens every page in the simulator and puts pictures of them in the log, about 7 minutes;
+- to another branch with `[touch]`: a test uses the app with a finger (`Touch/TouchCheck.swift`), and a film of it goes in the log, for how things move;
 - `[skip ci]` does nothing. GitHub reads the message of the last commit in the push.
 
 Secrets: `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (an App Store Connect team key) and `APPLE_TEAM_ID`.

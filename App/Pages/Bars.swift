@@ -1,78 +1,29 @@
 import SwiftUI
 
-/// The bar of a page you entered: back on the left, + on the right, and between them what belongs to the page.
-struct EnteredBar<Middle: View>: View {
-    /// Without it there is no +.
-    var onAdd: (() -> Void)?
-    var typing = false
-    @ViewBuilder let middle: Middle
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        BottomBar(typing: typing) {
-            Button { dismiss() } label: { BarCircle(icon: .back) }.accessibilityLabel("Back")
-            ZStack { middle }.frame(maxWidth: .infinity)  // takes its room without a middle too
-            if let onAdd { Button(action: onAdd) { BarCircle(icon: .plus, strong: true) }.accessibilityLabel("Add cards") }
-        }
-    }
-}
-
-/// A row that floats at the bottom, above the keyboard while you type.
+/// A row that floats at the bottom, level with the bar of the pages (FlowBar).
 struct BottomBar<Content: View>: View {
-    var typing = false
     var fade: CGFloat = 130
     @ViewBuilder let content: Content
     @Environment(\.screen) private var screen
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            BarFade(height: fade).opacity(typing ? 0 : 1)
+            BarFade(height: fade)
             HStack(spacing: 10) { content }
                 .padding(.horizontal, Screen.margin)
-                .padding(.bottom, typing ? 10 : -min(screen.bottom - 10, 8))  // level with the tabs
+                .padding(.bottom, -min(screen.bottom - 10, 8))
         }
         .frame(maxHeight: .infinity, alignment: .bottom)
-        .animation(.snappy(duration: 0.25), value: typing)
     }
 }
 
 struct BarCircle: View {
     let icon: Icon
-    var strong = false
 
     var body: some View {
-        icon.view(23, line: 2).foregroundStyle(strong ? Color.onEmber : .ink).frame(width: 60, height: 60)
-            .background { Circle().fill(strong ? Color.ember : .floating).strokeBorder(strong ? .clear : Color.hairline).shadow(color: .black.opacity(0.45), radius: 12, y: 8) }
+        icon.view(23, line: 2).frame(width: 60, height: 60)
+            .background { Circle().fill(Color.floating).strokeBorder(Color.hairline).shadow(color: .black.opacity(0.45), radius: 12, y: 8) }
             .contentShape(.circle)
-    }
-}
-
-/// The search field of a bar, with the filters at its end.
-struct BarSearch: View {
-    @Binding var text: String
-    var focus: FocusState<Bool>.Binding
-    /// How many filters are on.
-    var active = 0
-    var onFilter: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: 0) {
-            SearchField(text: $text, focus: focus)
-            if let onFilter {
-                Button {
-                    focus.wrappedValue = false
-                    onFilter()
-                } label: {
-                    HStack(spacing: 4) {
-                        Icon.filter.view(21)
-                        if active > 0 { Text("\(active)").font(.geist(15, .semibold)).monospacedDigit() }
-                    }
-                    .frame(minWidth: 44).frame(height: 44).background(active > 0 ? Color.chosen : .clear, in: .capsule).contentShape(.capsule)
-                }
-                .accessibilityLabel(active > 0 ? "Filters, \(active) on" : "Filters").padding(.trailing, 8).padding(.leading, -8)
-            }
-        }
-        .modifier(FieldLook(height: 60))
     }
 }
 
