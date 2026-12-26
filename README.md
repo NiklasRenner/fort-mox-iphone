@@ -22,11 +22,23 @@ FORT_MOX_DB="../build/tools/bridge <catalog.db> <mine.db> ../Core/catalog/sql" n
 
 `build/tools/build_catalog` makes `catalog.db` from Scryfall's and Cardmarket's files.
 
+## From web pages to native ones
+
+The pages become native (SwiftUI) one tab at a time, and the app works all along:
+
+- The app gets a native tab bar, and every tab its own stack of pages. A page is known by its address (`/card/5`), as in `web/src/App.tsx`.
+- A page that isn't native yet shows in the one web view, without the web page's own tabs. It is one web view, not one per page, because
+  each takes a process of its own; whichever page is in front has it.
+- A link from a web page to a native one asks the app to open it, and the other way round.
+- Both kinds use the same rules and database. After a change on one side the other reads again (`Rules.onChange`, "changed" in `web/src/main.tsx`).
+- A rule that a web page still has in `web/src/lib` or in the page itself moves to `src/native/rules.ts` when that page becomes native.
+- When the last page is native, `Shell`, `WebFiles` and all of `web/` but `src/phone`, `src/native`, `native` and `dev` go.
+
 ## Builds
 
 GitHub builds every push and runs the app in a simulator (`App/SimulatorCheck.swift`) with today's cards. Mac minutes are scarce, so:
 
-- a push to another branch opens every page and asks the rules, about 3 minutes; pictures of the pages are in its log;
+- a push to another branch opens every page and asks the rules, about 4 minutes; pictures of the pages are in its log;
 - "Run workflow" on a branch, and every push to `main`, also scans drawn cards, stops the page while saving and restores a backup;
 - a push to `main` that passes goes to TestFlight; `[skip ci]` in a commit message builds nothing.
 
