@@ -185,6 +185,7 @@ struct SimulatorCheck {
         try await look("12-deck-import", over: DeckImportSheet(into: nil))
         let view = try await rules.cardView(found.cards[4].idProduct)
         try await look("13-add-copy", over: AddCopySheet(view: view, foil: false))
+        try await look("14-add-to-deck", over: AddToDeckSheet(view: view, foil: false))
         navigator.show(.home, [])
         try check(failed.isEmpty, failed.joined(separator: "; "))
     }

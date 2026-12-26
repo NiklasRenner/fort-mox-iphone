@@ -18,7 +18,7 @@ struct CardScreen: View {
     @Environment(\.screen) private var screen
 
     private enum Sheet: Identifiable {
-        case addCopy, pickPrinting
+        case addCopy, addToDeck, pickPrinting
         var id: Self { self }
     }
     private static let width: CGFloat = 290, gap: CGFloat = 12
@@ -65,6 +65,7 @@ struct CardScreen: View {
             if let view {
                 switch which {
                 case .addCopy: AddCopySheet(view: view, foil: showFoil)
+                case .addToDeck: AddToDeckSheet(view: view, foil: showFoil)
                 case .pickPrinting: PickPrintingSheet(view: view)
                 }
             }
@@ -85,23 +86,19 @@ struct CardScreen: View {
             }
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
-            Menu { menu } label: { RoundIcon(icon: .more) }.accessibilityLabel("More")
+            Menu { menu } label: { RoundIcon(icon: .plus, strong: true) }.accessibilityLabel("Add").disabled(view?.idProduct != id)
         }
         .frame(height: 52).padding(.horizontal, Screen.margin)
     }
 
     @ViewBuilder private var menu: some View {
-        if let view {
-            if let query = view.setQuery { Button("All cards of \(view.setName ?? "the set")") { navigator.search(query) } }
-            if let match = view.match {
-                Button(match.pinned ? "Change the printing" : "Wrong printing?") { sheet = .pickPrinting }
-                if match.pinned { Button("Undo your pick of the printing") { act { try await shell.rules.pinLink(view.idProduct, scryfallId: nil); shell.updates.start(.links) } } }
-            }
+        Button("Add to collection") { sheet = .addCopy }
+        Button("Add to a deck") { sheet = .addToDeck }
+        Button {} label: {
+            Text("Add to wishlist")
+            Text("Comes later")
         }
-    }
-
-    private func act(_ work: @escaping () async throws -> Void) {
-        Task { do { try await work() } catch { trouble = error.localizedDescription } }
+        .disabled(true)
     }
 
     // MARK: the picture
@@ -234,6 +231,10 @@ private struct CardText: View {
                 }
                 ForEach(view.facts, id: \.self) { fact in Text("\(Text(verbatim: "  ·  "))\(fact)").padding(.vertical, 6) }
                 if let treatment = view.treatment { Text("  \(Text(verbatim: "✦").foregroundStyle(Color.foil)) \(treatment)").foregroundStyle(Color.ink).padding(.vertical, 6) }
+                if let match = view.match, !match.sure || match.pinned {
+                    Button(action: onPick) { (match.pinned ? Icon.check : .warning).view(17, line: 2).foregroundStyle(match.pinned ? Color.quiet : .ember).frame(width: 40, height: 30).contentShape(.rect) }
+                        .accessibilityLabel(match.pinned ? "You picked this printing" : "This may be another printing")
+                }
             }
             .font(.geist(14)).foregroundStyle(Color.quiet).padding(.top, 8)
             VStack(alignment: .leading, spacing: 4) {
@@ -269,7 +270,6 @@ private struct CardText: View {
                     OutLink(name: "Cardmarket", address: view.cardmarket)
                 }
                 .frame(height: 56).overlay(alignment: .bottom) { Hairline() }
-                if let match = view.match, !match.sure { doubt(match) }
             }
             .padding(.top, 14)
         }
@@ -283,15 +283,6 @@ private struct CardText: View {
             content()
         }
         .padding(.vertical, 13).overlay(alignment: .bottom) { Hairline() }
-    }
-
-    private func doubt(_ match: CardMatch) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(match.name). \(match.why)")
-            Text("The picture may be another version. The prices are right.").foregroundStyle(Color.quiet)
-            Button(action: onPick) { Pill(title: "Pick the right printing") }
-        }
-        .font(.geist(14)).padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.sheet, in: .rect(cornerRadius: 16)).padding(.top, 14)
     }
 }
 
@@ -464,6 +455,71 @@ struct AddCopySheet: View {
     }
 }
 
+/// Puts this printing in a deck: tap one.
+struct AddToDeckSheet: View {
+    let view: CardView, foil: Bool
+    @State private var decks: [DeckTile]?
+    @State private var quantity = 1
+    @State private var added: String?
+    @State private var busy = false
+    @State private var trouble: String?
+    @Environment(Shell.self) private var shell
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            SheetTitle(title: added.map { "Added to \($0)" } ?? "Add to a deck") {}
+            VStack(spacing: 0) {
+                FormRow(name: "Copies") { Counter(value: $quantity) }
+                ForEach(decks ?? [], id: \.id) { deck in
+                    row(deck.name, "\(deck.about), \(deck.cards)", art: deck.art) { add(to: deck.name) { deck.id } }
+                }
+                if decks != nil { row("New deck", nil, art: nil) { add(to: "a new deck") { try await shell.rules.createDeck("Untitled deck").id } } }
+            }
+            .padding(.horizontal, Screen.margin).padding(.bottom, 24)
+            .disabled(busy)
+        }
+        .sheetLook([.medium, .large])
+        .sensoryFeedback(.success, trigger: added)
+        .task { do { decks = try await shell.rules.deckTiles() } catch { trouble = error.localizedDescription } }
+        .trouble($trouble)
+    }
+
+    private func row(_ name: String, _ about: String?, art: String?, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Group {
+                    if about == nil { Icon.plus.view(20).frame(width: 62, height: 46).background(Color.button) } else { ArtPicture(address: art, width: 62, height: 46) }
+                }
+                .clipShape(.rect(cornerRadius: 6))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.geist(15, .medium))
+                    if let about { Text(about).font(.geist(13)).foregroundStyle(Color.quiet) }
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 66).overlay(alignment: .bottom) { Hairline() }.contentShape(.rect)
+        }
+    }
+
+    private func add(to name: String, _ deck: @escaping () async throws -> Int) {
+        busy = true
+        Task {
+            do {
+                let finish: DeckFinish? = view.finishes.count > 1 ? (foil ? .foil : .nonfoil) : nil
+                _ = try await shell.rules.addDeckCard(try await deck(), card: NewDeckCard(idProduct: view.idProduct, finish: finish, board: .main, quantity: quantity))
+                added = name
+                try? await Task.sleep(for: .seconds(0.9))  // long enough to read it
+                dismiss()
+            } catch {
+                trouble = error.localizedDescription
+                busy = false
+            }
+        }
+    }
+}
+
 /// Says which printing Cardmarket's listing really is.
 private struct PickPrintingSheet: View {
     let view: CardView
@@ -475,20 +531,16 @@ private struct PickPrintingSheet: View {
     var body: some View {
         ScrollView {
             SheetTitle(title: "Which printing is this?") {}
-            Text("Cardmarket calls it “\(view.name)” in \(view.setName ?? "an unknown set"). Your pick is kept.").foregroundStyle(Color.quiet)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Screen.margin).padding(.bottom, 16)
+            VStack(alignment: .leading, spacing: 10) {
+                if let match = view.match, !match.sure { Text("\(match.name). \(match.why) The picture may be another version, the prices are right.") }
+                Text("Cardmarket calls it “\(view.name)” in \(view.setName ?? "an unknown set"). Your pick is kept.").foregroundStyle(Color.quiet)
+                if view.match?.pinned == true { Button { pick(nil) } label: { Pill(title: "Undo your pick") } }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Screen.margin).padding(.bottom, 16)
             if found?.isEmpty == true { Text("Scryfall has no card with this name.").foregroundStyle(Color.quiet) }
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(114), spacing: 12, alignment: .top), count: 3), spacing: 18) {
                 ForEach(found ?? []) { printing in
-                    Button {
-                        Task {
-                            do {
-                                try await shell.rules.pinLink(view.idProduct, scryfallId: printing.id)
-                                shell.updates.start(.links)
-                                dismiss()
-                            } catch { trouble = error.localizedDescription }
-                        }
-                    } label: {
+                    Button { pick(printing.id) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             CardPicture(address: printing.imageNormal, width: 114, name: "\(printing.setName) \(printing.collectorNumber)")
                             Text(printing.setName).padding(.top, 4)
@@ -502,5 +554,15 @@ private struct PickPrintingSheet: View {
         .sheetLook()
         .task { do { found = try await shell.rules.linkCandidates(view.idProduct) } catch { trouble = error.localizedDescription } }
         .trouble($trouble)
+    }
+
+    private func pick(_ printing: String?) {
+        Task {
+            do {
+                try await shell.rules.pinLink(view.idProduct, scryfallId: printing)
+                shell.updates.start(.links)
+                dismiss()
+            } catch { trouble = error.localizedDescription }
+        }
     }
 }
