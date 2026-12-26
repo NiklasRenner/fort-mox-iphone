@@ -107,23 +107,12 @@ struct CardScreen: View {
 
     @ViewBuilder private var pictures: some View {
         Group {
-            if let list, middle != nil {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: Self.gap) {
-                        ForEach(list.tiles) { tile in
-                            picture(tile)
-                                .scrollTransition(.interactive, axis: .horizontal) { card, phase in card.opacity(phase.isIdentity ? 1 : 0.6) }
-                                .onTapGesture {
-                                    if tile.id != middle { withAnimation(.snappy) { middle = tile.id } } else if back != nil { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } }
-                                }
-                        }
+            if let list, let middle {
+                Carousel(tiles: list.tiles, middle: $middle, start: middle, width: Self.width, gap: Self.gap) { tile in
+                    picture(tile).onTapGesture {
+                        if tile.id != middle { withAnimation(.snappy) { self.middle = tile.id } } else if back != nil { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } }
                     }
-                    .scrollTargetLayout()
                 }
-                .scrollTargetBehavior(.viewAligned(limitBehavior: .automatic))
-                .scrollPosition(id: $middle, anchor: .center)
-                .contentMargins(.horizontal, (screen.width - Self.width) / 2, for: .scrollContent)
-                .scrollIndicators(.hidden)
             } else {
                 Turning(front: view?.image, back: view?.back, turned: turned, name: view?.name ?? "", width: Self.width)
                     .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
@@ -193,6 +182,65 @@ struct CardScreen: View {
                 }
                 .frame(height: 60).overlay(alignment: .bottom) { Hairline() }.padding(.horizontal, Screen.margin)
             }
+        }
+    }
+}
+
+/// The cards of a list side by side, one of them exactly in the middle of the screen, also the first, the last or an only one.
+/// Every card is a step from the next, so where a card lies is worked out and not left to the scroll view.
+private struct Carousel<Card: View>: View {
+    let tiles: [Tile]
+    /// The card in the middle, by the id of its tile.
+    @Binding var middle: String?
+    let width: CGFloat, gap: CGFloat
+    @ViewBuilder let card: (Tile) -> Card
+    @Environment(\.screen) private var screen
+    @State private var place: ScrollPosition
+    @State private var moving = false
+
+    init(tiles: [Tile], middle: Binding<String?>, start: String, width: CGFloat, gap: CGFloat, @ViewBuilder card: @escaping (Tile) -> Card) {
+        (self.tiles, self.width, self.gap, self.card) = (tiles, width, gap, card)
+        _middle = middle
+        _place = State(initialValue: ScrollPosition(x: CGFloat(tiles.firstIndex { $0.id == start } ?? 0) * (width + gap)))
+    }
+
+    private var step: CGFloat { width + gap }
+    private var whole: CGFloat { screen.width + CGFloat(max(0, tiles.count - 1)) * step }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: gap) {
+                ForEach(tiles) { tile in
+                    card(tile).scrollTransition(.interactive, axis: .horizontal) { card, phase in card.opacity(phase.isIdentity ? 1 : 0.6) }
+                }
+            }
+            .padding(.horizontal, (screen.width - width) / 2)
+            .frame(width: whole, alignment: .leading)
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(Steps(step: step, last: tiles.count - 1))
+        .scrollPosition($place)
+        .onScrollGeometryChange(for: Int.self) { [step] in Int(($0.contentOffset.x / step).rounded()) } action: { if moving { arrive($1) } }
+        .onScrollPhaseChange { _, phase, context in
+            // only a finger moves to another card: while the page is laid out, the first one passes by
+            if phase == .idle, moving { arrive(Int((context.geometry.contentOffset.x / step).rounded())) }
+            moving = phase == .interacting || phase == .decelerating
+        }
+        .onChange(of: middle) {
+            guard !moving, let i = tiles.firstIndex(where: { $0.id == middle }) else { return }
+            withAnimation(.snappy) { place.scrollTo(x: CGFloat(i) * step) }
+        }
+    }
+
+    private func arrive(_ i: Int) {
+        if tiles.indices.contains(i), tiles[i].id != middle { middle = tiles[i].id }
+    }
+
+    /// Stops with a card in the middle.
+    private struct Steps: ScrollTargetBehavior {
+        let step: CGFloat, last: Int
+        func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+            target.rect.origin.x = min(max(0, (target.rect.minX / step).rounded()), CGFloat(max(0, last))) * step
         }
     }
 }

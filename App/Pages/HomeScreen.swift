@@ -15,7 +15,7 @@ struct HomeScreen: View {
     var body: some View {
         Page(art: home.flatMap { h in (h.recent.first { $0.art != nil } ?? h.rising.first).flatMap { Art($0.art, artist: $0.artist) } } ?? (home == nil ? nil : .decks)) {
             HStack(spacing: 10) {
-                Logo(size: 27)
+                Logo(size: 27).offset(y: -1.5)  // level with the capitals beside it
                 Text("Fort Mox").besideButtons(34).accessibilityAddTraits(.isHeader)
                 Spacer()
                 RoundButton(.gear, "Settings") { navigator.cover = .web("/settings/data") }

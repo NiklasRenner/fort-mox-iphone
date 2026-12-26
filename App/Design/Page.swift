@@ -37,7 +37,10 @@ struct Page<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) { content }
                 .padding(.bottom, room)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(alignment: .top) { PageArt(art: art).offset(y: -screen.top) }
+                .background(alignment: .top) {
+                    // when you pull the page down, the art stays at the top of the screen
+                    PageArt(art: art).visualEffect { [top = screen.top] art, box in art.offset(y: -max(top, box.frame(in: .global).minY)) }
+                }
                 .overlay(alignment: .topTrailing) { if credit, let art { Credit(artist: art.artist).padding(.top, 48).padding(.leading, Screen.margin).padding(.trailing, 6) } }
         }
         .scrollIndicators(.hidden)
