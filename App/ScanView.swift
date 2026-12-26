@@ -7,9 +7,7 @@ struct ScanView: View {
     /// The card you tapped, by its scan.
     @State private var chosen: Int?
     @State private var finding: ScannedCard?
-    @State private var asking = false
     @State private var clearing = false
-    @State private var added: Int?
     @State private var busy = false
     @State private var trouble: String?
     @Environment(Shell.self) private var shell
@@ -39,7 +37,6 @@ struct ScanView: View {
             let read = try await shell.rules.scanned()
             try Task.checkCancellation()
             withAnimation(.snappy) { scanned = read }
-            if !read.cards.isEmpty { added = nil }
         }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {
@@ -47,7 +44,6 @@ struct ScanView: View {
             model.close()
         }
         .sheet(item: $finding) { card in FindScannedSheet(card: card) }
-        .sheet(isPresented: $asking) { AddScansSheet { added = $0 } }
         .confirmationDialog("Remove every scanned card?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Remove all", role: .destructive) { act { for session in try await shell.rules.scanSessions() { try await shell.rules.deleteScanSession(session.id) } } }
         }
@@ -90,7 +86,7 @@ struct ScanView: View {
         let cards = scanned?.cards ?? [], shown = cards.first { $0.id == chosen } ?? cards.first { !$0.versions.isEmpty || $0.problem != nil }
         return VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(added.map { "Added \(Format.plural($0, "card"))" } ?? "Scanned: \(Format.plural(cards.count, "card"))").font(.grenze(26)).accessibilityAddTraits(.isHeader)
+                Text("Scanned: \(Format.plural(cards.count, "card"))").font(.grenze(26)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let value = scanned?.valueCents, value > 0 { Text(Format.money(value)).font(.geist(17)) }
             }
@@ -111,7 +107,6 @@ struct ScanView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color(hex: 0x1A1411)).ignoresSafeArea() }
-        .sensoryFeedback(.success, trigger: added) { $1 != nil }
     }
 
     private func strip(_ cards: [ScannedCard], shown: Int?) -> some View {
@@ -144,12 +139,10 @@ struct ScanView: View {
         }
     }
 
-    /// Straight away when there is nothing to ask.
+    /// They wait on Home, where you choose the collection.
     private func add() {
-        act {
-            let plan = try await shell.rules.scanPlan(false, ownedToo: false)
-            if plan.skip.isEmpty, plan.remove.isEmpty { added = try await shell.rules.acceptScans(plan.add, skip: []).added } else { asking = true }
-        }
+        navigator.show(.home, [])
+        navigator.cover = nil
     }
 
     private func act(_ work: @escaping () async throws -> Void) {
@@ -301,63 +294,5 @@ private struct FindScannedSheet: View {
         }
         .sheetLook()
         .trouble($trouble)
-    }
-}
-
-/// Asks about cards that look counted twice, before the scans go into the collection.
-private struct AddScansSheet: View {
-    let done: (Int) -> Void
-    @State private var repeatsToo = false
-    @State private var ownedToo = false
-    @State private var plan: ScanPlan?
-    /// What it is without a yes to either: how many cards each question is about.
-    @State private var twice = 0
-    @State private var owned = 0
-    @State private var busy = false
-    @State private var trouble: String?
-    @Environment(Shell.self) private var shell
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SheetTitle(title: "Add to your collection") {}
-            VStack(spacing: 0) {
-                if twice > 0 { question("Scanned twice in a row", "\(Format.plural(twice, "card")). Add them as extra copies?", $repeatsToo) }
-                if owned > 0 { question("Already in your collection", "\(Format.plural(owned, "card")). Add them as extra copies?", $ownedToo) }
-            }
-            .padding(.horizontal, Screen.margin)
-            Spacer(minLength: 12)
-            BigButton(title: (plan?.add.count).map { $0 > 0 ? "Add \(Format.plural($0, "card"))" : "Add nothing, clear the scans" } ?? "Add") {
-                guard let plan else { return }
-                busy = true
-                Task {
-                    defer { busy = false }
-                    do {
-                        done(try await shell.rules.acceptScans(plan.add, skip: plan.skip, remove: plan.remove).added)
-                        dismiss()
-                    } catch { trouble = error.localizedDescription }
-                }
-            }
-            .disabled(plan == nil || busy).padding(Screen.margin)
-        }
-        .sheetLook([.height(330)])
-        .trouble($trouble)
-        .task(id: [repeatsToo, ownedToo]) {
-            do {
-                let read = try await shell.rules.scanPlan(repeatsToo, ownedToo: ownedToo)
-                if plan == nil { (twice, owned) = (read.remove.count, read.skip.count) }
-                plan = read
-            } catch { trouble = error.localizedDescription }
-        }
-    }
-
-    private func question(_ title: String, _ more: String, _ on: Binding<Bool>) -> some View {
-        Toggle(isOn: on) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.geist(15, .medium))
-                Text(more).font(.geist(13)).foregroundStyle(Color.quiet)
-            }
-        }
-        .frame(minHeight: 68).overlay(alignment: .bottom) { Hairline() }
     }
 }

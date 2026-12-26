@@ -167,32 +167,3 @@ struct CardFinder: View {
         }
     }
 }
-
-struct AddCardSheet: View {
-    let deckId: Int
-    @State private var added: String?
-    @State private var round = 0
-    @State private var trouble: String?
-    @Environment(Shell.self) private var shell
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 0) {
-            SheetTitle(title: "Add a card") { Button { dismiss() } label: { Pill(title: "Done") } }
-            if let added { Text("Added \(added)").font(.geist(14)).foregroundStyle(Color.up).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Screen.margin).padding(.bottom, 10) }
-            CardFinder { card in
-                Task {
-                    do {
-                        _ = try await shell.rules.addDeckCard(deckId, card: NewDeckCard(idProduct: card.idProduct, board: .main))
-                        added = card.name
-                        round += 1
-                    } catch { trouble = error.localizedDescription }
-                }
-            }
-            .id(round)  // an empty field for the next one
-        }
-        .sheetLook()
-        .sensoryFeedback(.success, trigger: round)
-        .trouble($trouble)
-    }
-}

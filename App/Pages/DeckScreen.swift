@@ -9,6 +9,11 @@ struct DeckScreen: View {
     @State private var name = ""
     @State private var deleting = false
     @State private var trouble: String?
+    @State private var q = ""
+    /// The rows you selected; nil while you aren't selecting.
+    @State private var selected: Set<Int>?
+    @State private var moving = false
+    @FocusState private var typing: Bool
     @AppStorage("deck.group") private var group = GroupBy.type
     @AppStorage("deck.sort") private var sort = SortBy.name
     @Environment(Shell.self) private var shell
@@ -16,32 +21,34 @@ struct DeckScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     private enum Sheet: Identifiable {
-        case card(Int), add, importing, export
+        case card(Int), importing, export, add([Pick])
         var id: String { "\(self)" }
     }
     private struct Order: Equatable {
-        let group: GroupBy, sort: SortBy
+        let group: GroupBy, sort: SortBy, q: String
     }
 
     var body: some View {
-        Page(art: page.map { Art($0.summary.commanderArt, artist: $0.summary.commanderArtist, focus: 0.15) ?? .decks } ?? nil) {
-            HStack {
-                BackButton()
-                Spacer()
-                Menu { menu } label: { RoundIcon(icon: .more) }.accessibilityLabel("More")
-            }
-            .frame(height: 52).padding(.horizontal, Screen.margin)
+        Page(art: page.map { Art($0.summary.commanderArt, artist: $0.summary.commanderArtist, focus: 0.15) ?? .decks } ?? nil, room: Screen.barRoom + (selected == nil ? 0 : 54)) {
+            TitleRow(title: page?.deck.name ?? " ") { Menu { menu } label: { RoundIcon(icon: .more) }.accessibilityLabel("More") }
             if let page {
                 head(page)
                 Choice(name: "Show", value: $stats, options: [(false, "Cards \(page.summary.cards)"), (true, "Stats")], wide: true).padding(.horizontal, Screen.margin).padding(.top, 20)
                 if stats { DeckStats(page: page) } else { cards(page) }
             }
         }
-        .reading(Order(group: group, sort: sort)) { page = try await shell.rules.deckPage(id, by: group, sort: sort) }
+        .scrollDismissesKeyboard(.immediately)
+        .overlay(alignment: .bottom) { bar }
+        .reading(Order(group: group, sort: sort, q: q)) {
+            if page != nil, !q.isEmpty { try await Task.sleep(for: .milliseconds(120)) }  // while you type
+            let read = try await shell.rules.deckPage(id, by: group, sort: sort, q: q)
+            try Task.checkCancellation()
+            page = read
+        }
         .sheet(item: $sheet) { which in
             switch which {
             case .card(let card): DeckCardSheet(deckId: id, page: page, cardId: card)
-            case .add: AddCardSheet(deckId: id)
+            case .add(let picks): AddManySheet(picks: picks) { selected = nil }
             case .importing: DeckImportSheet(into: id)
             case .export: ExportSheet(deckId: id)
             }
@@ -64,6 +71,7 @@ struct DeckScreen: View {
 
     @ViewBuilder private var menu: some View {
         if let page {
+            Button("Select") { (stats, selected) = (false, []) }.disabled(page.summary.cards + page.summary.maybe == 0)
             Button("Rename") {
                 name = page.deck.name
                 renaming = true
@@ -94,12 +102,11 @@ struct DeckScreen: View {
 
     private func head(_ page: DeckPage) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(page.deck.name).font(.grenze(34)).lineLimit(2).padding(.trailing, 34).accessibilityAddTraits(.isHeader)
             HStack(spacing: 10) {
                 ManaCost(cost: page.colors, size: 18)
                 Text(page.commanders.isEmpty ? page.formatName : page.commanders).foregroundStyle(Color.quiet).lineLimit(1)
             }
-            .padding(.top, 6)
+            .padding(.trailing, 34)
             HStack(alignment: .top) {
                 Fact("Cards", Text("\(page.summary.cards)\(Text(page.size.map { "/\($0)" } ?? "").foregroundStyle(Color.quiet))"))
                 Spacer()
@@ -117,15 +124,6 @@ struct DeckScreen: View {
     // MARK: cards
 
     @ViewBuilder private func cards(_ page: DeckPage) -> some View {
-        Button { sheet = .add } label: {
-            HStack(spacing: 12) {
-                Icon.plus.view(17)
-                Text("Add a card")
-                Spacer()
-            }
-            .foregroundStyle(Color.quiet).padding(.horizontal, 18).frame(height: 46).background(Color.field, in: .capsule).contentShape(.capsule)
-        }
-        .padding(.horizontal, Screen.margin).padding(.top, 10)
         HStack(spacing: 10) {
             Text("Group").font(.geist(14)).foregroundStyle(Color.quiet)
             Menu { Picker("Group", selection: $group) { Text("Type").tag(GroupBy.type); Text("None").tag(GroupBy.none) } } label: { Pill(title: group == .type ? "Type" : "None", icon: .down) }
@@ -135,7 +133,7 @@ struct DeckScreen: View {
             } label: { Pill(title: Self.name(sort), icon: .down) }
         }
         .padding(.horizontal, Screen.margin).padding(.top, 12)
-        if page.sections.isEmpty { Text("No cards yet. Add some, or import a list.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 30) }
+        if page.sections.isEmpty { Text(q.isEmpty ? "No cards yet. Add some with +, or import a list from ⋯." : "None of the deck's cards match.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 30) }
         LazyVStack(spacing: 0) {
             ForEach(page.sections, id: \.name) { section in
                 HStack {
@@ -144,10 +142,54 @@ struct DeckScreen: View {
                     Text(Format.money(section.valueCents)).foregroundStyle(Color.quiet)
                 }
                 .monospacedDigit().frame(height: 36).padding(.top, 22).overlay(alignment: .bottom) { Hairline() }
-                ForEach(section.rows) { row in Button { sheet = .card(row.id) } label: { line(row) } }
+                ForEach(section.rows) { row in
+                    let on = selected?.contains(row.id) == true
+                    line(row).opacity(selected?.isEmpty == false && !on ? 0.5 : 1)
+                        .background { if on { RoundedRectangle(cornerRadius: 10).fill(Color.chosen).padding(.horizontal, -8) } }
+                        .onTapGesture { if selected == nil { sheet = .card(row.id) } else { toggle(row.id) } }
+                        .onLongPressGesture(minimumDuration: 0.4) { if selected == nil { withAnimation(.snappy(duration: 0.2)) { selected = [row.id] } } else { toggle(row.id) } }
+                        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                }
             }
         }
         .padding(.horizontal, Screen.margin)
+    }
+
+    // MARK: the bar
+
+    @ViewBuilder private var bar: some View {
+        if let selected {
+            let rows = (page?.sections ?? []).flatMap(\.rows).filter { selected.contains($0.id) }
+            SelectBar(count: rows.map(\.card.quantity).reduce(0, +), onAll: { self.selected = Set((page?.sections ?? []).flatMap(\.rows).map(\.id)) }, onClose: { withAnimation(.snappy(duration: 0.2)) { self.selected = nil } }, actions: [
+                .init(name: "Section", icon: .section) { moving = true },
+                .init(name: "Add to", icon: .plus) {
+                    sheet = .add(rows.compactMap { row in row.card.idProduct.map { Pick(id: "\(row.id)", idProduct: $0, foil: row.card.finish != .nonfoil, name: row.name, label: row.card.setName ?? "", image: row.card.imageNormal, value: row.card.unitValueCents) } })
+                },
+                .init(name: "Remove", icon: .trash) { change("Removed") { try await shell.rules.removeCards(.deck, nos: Array(selected)) } },
+            ])
+            .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) {
+                ForEach([(DeckBoard.main, "Main deck"), (.commander, "Commander"), (.maybe, "Maybe")], id: \.0) { board, name in
+                    Button(name) { change("Moved") { try await shell.rules.moveInDeck(id, nos: Array(selected), board: board) } }
+                }
+            }
+        } else {
+            EnteredBar(onAdd: {
+                typing = false
+                navigator.push(.adding(PlaceKey(kind: .deck, id: id)))
+            }, typing: typing) { BarSearch(text: $q, focus: $typing) }
+        }
+    }
+
+    private func toggle(_ row: Int) {
+        withAnimation(.snappy(duration: 0.15)) { if selected?.remove(row) == nil { selected?.insert(row) } }
+    }
+
+    private func change(_ word: String, _ work: @escaping () async throws -> Changed) {
+        act {
+            let done = try await work()
+            selected = nil
+            navigator.notice = Notice(text: "\(word) \(Format.plural(done.count, "card"))", undo: done.undo)
+        }
     }
 
     private static func name(_ sort: SortBy) -> String {

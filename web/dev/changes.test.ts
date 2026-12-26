@@ -93,6 +93,8 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
 
     it('takes back what was added and removed', async () => {
       const added = await addCards('collection', 1, [card(1, { quantity: 2 }), card(3)])
+      await undo((await addCards('collection', 1, [card(2)])).undo)
+      expect(p.rows('SELECT foil FROM copy WHERE id_product = 2')).toEqual([{ foil: 1 }]) // only sold as foil
       expect(added.count).toBe(3)
       const nos = (await itemsForProduct(1))[0].nos
       const removed = await removeCards('collection', nos)

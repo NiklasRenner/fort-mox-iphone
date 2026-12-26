@@ -158,7 +158,32 @@ struct SimulatorCheck {
     /// Opens every native page and takes pictures of it.
     private func screens() async throws {
         let navigator = shell.navigator, rules = shell.rules
-        try await look("01-home", also: 700) { navigator.show(.home, []) }
+        // a second collection and a list, as if you had made them on the pages
+        let all = try await rules.cards(.usual).cards, some = Array(all.dropFirst(60).prefix(14))
+        let binder = PlaceKey(kind: .collection, id: try await rules.makePlace(.collection, name: "Binder").id), wants = PlaceKey(kind: .list, id: try await rules.makePlace(.list, name: "Wishlist").id)
+        let moved = try await rules.moveCards(some.flatMap(\.nos), to: binder.id)
+        try await rules.undo(moved.undo)
+        try check(try await rules.placeView(.collection, id: binder.id).cards == 0, "a move wasn't taken back")
+        _ = try await rules.moveCards(some.flatMap(\.nos), to: binder.id)
+        _ = try await rules.addCards(.list, id: wants.id, cards: all.dropFirst(100).prefix(5).enumerated().map { i, tile in CardToAdd(idProduct: tile.idProduct, finish: i < 3 ? .any : .nonfoil, quantity: 1, anyPrinting: i < 3) })
+        let home = try await rules.home()
+        try check(home.collections.map(\.cards).reduce(0, +) == 2500 && home.collections[1].cards >= 14 && home.lists[0].cards == 5, "Home counts \(home.collections.map(\.cards)) and \(home.lists.map(\.cards))")
+        try await look("01-home", also: 500) { navigator.show(.home, []) }
+        UserDefaults.standard.set("lists", forKey: "home.shows")
+        try await look("01-home-lists") { navigator.show(.home, []) }
+        UserDefaults.standard.set("collections", forKey: "home.shows")
+        try await look("01-collection", also: 500) { navigator.push(.place(binder)) }
+        try check(navigator.target == binder, "adding doesn't start on the collection you are in")
+        try await look("01-list") { navigator.show(.home, [.place(wants)]) }
+        try await look("01-adding") { navigator.show(.home, [.place(wants), .adding(wants)]) }
+        navigator.notice = Notice(text: "Added to Wishlist", undo: "[]")
+        try await Task.sleep(for: .seconds(1))
+        try photograph("01-notice")
+        navigator.notice = nil
+        let binderCards = CardList("Binder", some), marked = TileActions(selected: Set(some.prefix(3).map(\.id)), onToggle: { _ in }, onHold: { _ in })
+        try await look("02-selecting", over: ScrollView { TileGrid(list: binderCards, actions: marked) }.overlay(alignment: .bottom) {
+            SelectBar(count: 3, onAll: {}, onClose: {}, actions: [.init(name: "Move", icon: .move) {}, .init(name: "Add to", icon: .plus) {}, .init(name: "Remove", icon: .trash) {}])
+        }.sheetLook())
         try await look("02-cards", also: 900) { navigator.show(.cards, []) }
         var asked = CardsAsked.usual
         (asked.mine, asked.q) = (false, "t:werewolf")
@@ -179,16 +204,24 @@ struct SimulatorCheck {
         try await look("05-only-card") { navigator.show(.cards, [.card(first.idProduct, foil: first.foil, in: only)]) }
         try await look("06-decks") { navigator.show(.decks, []) }
         try await look("07-deck", also: 700) { navigator.push(.deck(1)) }
+        try await look("07-deck-add") { navigator.push(.adding(PlaceKey(kind: .deck, id: 1))) }
+        var elves = CardsAsked.all
+        elves.q = "llanowar"
+        try check(try await rules.deckFinds(1, asked: elves).count > 3, "nothing found for a deck")
         try await look("08-market", also: 500) { navigator.show(.market, []) }
         let page = try await rules.deckPage(1, by: .type, sort: .name)
         try await look("09-deck-stats", over: ScrollView { DeckStats(page: page) }.sheetLook())
         try await look("09-filters", over: FilterSheet(asked: .constant(asked), table: .constant(false), count: 3, sort: .value))
         try await look("10-deck-card", over: DeckCardSheet(deckId: 1, page: page, cardId: page.sections[0].rows[0].id))
-        try await look("11-add-card", over: AddCardSheet(deckId: 1))
         try await look("12-deck-import", over: DeckImportSheet(into: nil))
-        let view = try await rules.cardView(found.cards[4].idProduct)
-        try await look("13-add-copy", over: AddCopySheet(view: view, foil: false))
-        try await look("14-add-to-deck", over: AddToDeckSheet(view: view, foil: false))
+        for (i, place) in [binder, wants, PlaceKey(kind: .deck, id: 1)].enumerated() {
+            navigator.added(to: place)
+            try await look("13-add-\(place.kind.word)", over: AddSheet(idProduct: found.cards[4 + i].idProduct, foil: false))
+        }
+        navigator.added(to: binder)
+        try await look("14-add-many", over: AddManySheet(picks: some.prefix(5).map { Pick($0) }))
+        try await look("15-move", over: CollectionSheet(title: "Move 3 cards to") { _ in })
+        try await look("15-cover", over: CoverSheet(place: binder, tiles: some))
         navigator.show(.home, [])
         try check(failed.isEmpty, failed.joined(separator: "; "))
     }
@@ -365,6 +398,13 @@ struct SimulatorCheck {
         try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(lost.uuidString)' AND printing_id IS NULL") == 1, "a card without a photo got a name")
         try check(try number("SELECT COUNT(*) FROM scan_session") == 1, "the scans are in more than one session")
         try check(model.trouble == nil, model.trouble ?? "")
+        try await look("22-home-scans") { shell.navigator.show(.home, []) }
+        let waiting = try await shell.rules.scanned().cards.filter { $0.problem == nil }.map(\.id)
+        try await look("23-add-scans", over: AddScansSheet(scans: waiting))
+        let into = try await shell.rules.places().last { $0.kind == .collection }!, plan = try await shell.rules.scanPlan(waiting, repeatsToo: true, ownedToo: true)
+        let done = try await shell.rules.acceptScans(plan.add, skip: [], into: ScansInto(collection: into.id, condition: "GD"))
+        let now = try await shell.rules.places().first { $0.key == into.key }?.cards
+        try check(done.added == waiting.count && now == into.cards + done.added, "\(done.added) scans went into a collection that has \(now ?? 0)")
         print(model.report)
     }
 
@@ -396,11 +436,11 @@ struct SimulatorCheck {
     // MARK: backup
 
     private func backup() async throws {
-        let count = "SELECT (SELECT COUNT(*) FROM copy) * 1000000 + (SELECT COUNT(*) FROM deck_card) * 1000 + (SELECT COUNT(*) FROM scan)"
+        let count = "SELECT (SELECT COUNT(*) FROM copy) * 1000000 + (SELECT COUNT(*) FROM deck_card) * 1000 + (SELECT COUNT(*) FROM scan) + (SELECT COUNT(*) FROM copy_place) * 7 + (SELECT COUNT(*) FROM list_card) * 100000", cards = try number("SELECT COUNT(*) FROM collection_item")
         let before = try number(count), file = try await shell.backups.temporaryCopy()
-        try shell.vault.change([("DELETE FROM scan", [:]), ("DELETE FROM copy", [:]), ("DELETE FROM deck", [:])])
+        try shell.vault.change([("DELETE FROM scan", [:]), ("DELETE FROM copy", [:]), ("DELETE FROM deck", [:]), ("DELETE FROM card_list", [:]), ("DELETE FROM collection", [:])])
         let found = try await shell.backups.take(file.url)
-        try check(found.copies == 2500 && found.decks == 1, "the backup holds \(found)")
+        try check(found.copies == cards && found.decks == 1, "the backup holds \(found)")
         try await shell.backups.restore()
         try check(try number(count) == before, "the backup didn't bring everything back")
         print("Backup: \((try file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) / 1000) kB, everything back")

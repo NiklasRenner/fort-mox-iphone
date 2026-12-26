@@ -126,6 +126,8 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     await ask('undo', added.undo)
     expect(await ask('addView', 1)).toMatchObject({ name: 'Sol Ring', cheapest: 100, printings: [{ label: 'CMM #410', finishes: [{ finish: 'nonfoil', value: 100 }, { finish: 'foil', value: 300 }] }] })
     const other = await ask('createDeck', 'Parts') as { id: number }, part = await ask('addDeckCard', other.id, { idProduct: 1 }) as { id: number }
+    expect(await ask('deckFinds', other.id, { ...anyCard, mine: false, q: 'ring' })).toMatchObject({ count: 1, cards: [{ inDeck: 1, tile: { name: 'Sol Ring' } }] })
+    expect(await ask('deckPage', other.id, 'type', 'name', 't:creature')).toMatchObject({ sections: [], cards: 1 })
     await ask('moveInDeck', other.id, [part.id], 'maybe')
     await ask('deletePlace', 'collection', binder, 1)
 

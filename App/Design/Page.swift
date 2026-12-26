@@ -157,12 +157,10 @@ private struct Credit: View {
 /// A page's title in the app's own letters, with what belongs beside it.
 struct TitleRow<Trailing: View>: View {
     let title: String
-    var back = false
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
         HStack(spacing: 10) {
-            if back { BackButton() }
             Text(title).besideButtons(34).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText())
                 .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             trailing
@@ -170,11 +168,6 @@ struct TitleRow<Trailing: View>: View {
         .frame(height: 52)
         .padding(.horizontal, Screen.margin)
     }
-}
-
-struct BackButton: View {
-    @Environment(\.dismiss) private var dismiss
-    var body: some View { RoundButton(.back, "Back") { dismiss() } }
 }
 
 /// "Printings (12)", with something at its end.

@@ -11,25 +11,25 @@ struct DecksScreen: View {
     @Environment(\.screen) private var screen
     @State private var decks: [DeckTile]?
     @State private var importing = false
-    @State private var trouble: String?
+    @State private var making = false
 
     var body: some View {
         Page(art: .decks) {
             TitleRow(title: "Decks") {
-                Button { importing = true } label: { Pill(title: "Import") }
-                RoundButton(.plus, "New deck", strong: true) {
-                    Task { do { navigator.push(.deck(try await shell.rules.createDeck("Untitled deck").id)) } catch { trouble = error.localizedDescription } }
-                }
+                Menu {
+                    Button("New deck") { making = true }
+                    Button("Import a deck") { importing = true }
+                } label: { RoundIcon(icon: .plus) }.accessibilityLabel("New deck")
             }
             VStack(spacing: 14) {
                 ForEach(decks ?? []) { deck in Button { navigator.push(.deck(deck.id)) } label: { tile(deck) } }
-                if decks?.isEmpty == true { Text("No decks yet. Start an empty one with +, or import a list, for example from Moxfield.").foregroundStyle(Color.quiet).frame(maxWidth: .infinity, alignment: .leading) }
+                if decks?.isEmpty == true { Text("No decks yet. Make one with +, or import a list, for example from Moxfield.").foregroundStyle(Color.quiet).frame(maxWidth: .infinity, alignment: .leading) }
             }
             .padding(.horizontal, Screen.margin).padding(.top, 42)
         }
         .reading(0) { decks = try await shell.rules.deckTiles() }
         .sheet(isPresented: $importing) { DeckImportSheet(into: nil) { navigator.push(.deck($0)) } }
-        .trouble($trouble)
+        .newPlace($making, .deck) { navigator.push(.deck($0.id)) }
     }
 
     private func tile(_ deck: DeckTile) -> some View {

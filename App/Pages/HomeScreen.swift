@@ -1,19 +1,22 @@
 import SwiftUI
 
+/// Your collections, with what they are worth together, your lists, and scanned cards that wait for a collection.
 struct HomeScreen: View {
+    private enum Shown: String, CaseIterable {
+        case collections, lists, cloud
+    }
+
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
     @State private var home: HomeView?
-    @State private var strips: [Strip] = []
-    @AppStorage("home.range") private var range = ChartRange.all
+    @State private var scanned: [ScannedCard] = []
+    @State private var shelves: [PlaceKey: CardList] = [:]
+    @AppStorage("home.shows") private var shown = Shown.collections
+    @State private var making = false
     @State private var at: Int?
 
-    private struct Strip: Identifiable {
-        let id: String, list: CardList, all: CardsAsked
-    }
-
     var body: some View {
-        Page(art: home.flatMap { h in (h.recent.first { $0.art != nil } ?? h.rising.first).flatMap { Art($0.art, artist: $0.artist) } } ?? (home == nil ? nil : .decks)) {
+        Page(art: home.flatMap { h in h.collections.lazy.flatMap(\.tiles).first { $0.art != nil }.flatMap { Art($0.art, artist: $0.artist) } } ?? (home == nil ? nil : .decks)) {
             HStack(spacing: 10) {
                 Logo(size: 27).offset(y: -1.5)  // level with the capitals beside it
                 Text("Fort Mox").besideButtons(34).accessibilityAddTraits(.isHeader)
@@ -22,60 +25,69 @@ struct HomeScreen: View {
             }
             .frame(height: 52).padding(.horizontal, Screen.margin)
             if let home {
-                if home.cards == 0 { nothingYet } else { filled(home) }
+                if home.cards == 0, home.lists.isEmpty, home.collections.count < 2, scanned.isEmpty { nothingYet } else { filled(home) }
                 Legal()
             }
         }
         .reading(0) {
-            let read = try await shell.rules.home()
-            func all(_ sort: CardsSort, reversed: Bool = false) -> CardsAsked {
-                var asked = CardsAsked.usual
-                (asked.sort, asked.reversed) = (sort, reversed)
-                return asked
-            }
-            let since = read.since.map { " since \(Format.day($0, year: false))" } ?? ""
-            strips = [Strip(id: "Recently added", list: CardList("Recently added", read.recent), all: all(.added)),
-                      Strip(id: "Rising\(since)", list: CardList("Rising\(since)", read.rising), all: all(.change)),
-                      Strip(id: "Falling\(since)", list: CardList("Falling\(since)", read.falling), all: all(.change, reversed: true))]
-            home = read
+            let read = try await shell.rules.home(), waiting = try await shell.rules.scanned().cards
+            shelves = Dictionary(uniqueKeysWithValues: read.collections.map { (PlaceKey(kind: .collection, id: $0.id), CardList($0.name, $0.tiles)) } + read.lists.map { (PlaceKey(kind: .list, id: $0.id), CardList($0.name, $0.tiles)) })
+            (home, scanned) = (read, waiting)
         }
+        .newPlace($making, shown == .lists ? .list : .collection) { navigator.push(.place($0)) }
     }
 
     @ViewBuilder private func filled(_ home: HomeView) -> some View {
-        let points = range.of(home.history.map { ChartPoint(day: $0.date, cents: $0.valueCents, estimated: $0.estimated) })
-        let reading = at.flatMap { points.indices.contains($0) ? points[$0] : nil }
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Your collection · \(Format.plural(home.cards, "card"))").monospacedDigit().foregroundStyle(Color.quiet)
-            Text(Format.money(reading?.cents ?? home.valueCents)).font(.geist(48, .medium)).tracking(-1).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-            Group {
-                if let reading { Text("\(Format.day(reading.day))\(reading.estimated ? " (estimated)" : "")").foregroundStyle(Color.quiet) } else if let change = home.changeCents, let since = home.since {
-                    Text("\(Text(Format.change(cents: change)).foregroundStyle(Color.change(Double(change)))) since \(Format.day(since, year: false))").foregroundStyle(Color.quiet)
-                } else { Text(" ") }
+        let title = "\(home.collections.count > 1 ? "All collections" : home.collections.first?.name ?? "") · \(Format.plural(home.cards, "card"))"
+        if scanned.isEmpty {
+            let points = ChartRange.quarter.of(home.history.map { ChartPoint(day: $0.date, cents: $0.valueCents, estimated: $0.estimated) })
+            let reading = at.flatMap { points.indices.contains($0) ? points[$0] : nil }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(Color.quiet)
+                Text(Format.money(reading?.cents ?? home.valueCents)).font(.geist(38, .medium)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.6)
+                if let reading { Text("\(Format.day(reading.day))\(reading.estimated ? " (estimated)" : "")").foregroundStyle(Color.quiet) } else if let change = home.changeCents { ThisMonth(cents: change) } else { Text(" ") }
             }
-            .font(.geist(16)).monospacedDigit()
-            UpdateLine()
+            .monospacedDigit().padding(.horizontal, Screen.margin).padding(.top, 10)
+            if points.count > 1 { PriceChart(points: points, height: 118, at: $at).padding(.top, -8) }
+        } else {
+            PlaceWorth(title: title, cents: home.valueCents, change: home.changeCents, history: home.history).padding(.top, 10)
+            WaitingScans(cards: scanned).padding(.top, 20)
         }
-        .padding(.horizontal, Screen.margin).padding(.top, 14)
-        if points.count > 1 {
-            PriceChart(points: points, at: $at).padding(.top, 22)
-            RangePicker(range: $range)
+        UpdateLine().padding(.horizontal, Screen.margin).padding(.top, 6)
+        HStack(spacing: 10) {
+            Choice(name: "Show", value: $shown, options: Shown.allCases.map { ($0, $0.rawValue.capitalized) }, wide: true)
+            if shown != .cloud { RoundButton(.plus, shown == .lists ? "New list" : "New collection") { making = true } }
         }
-        if home.paidCents > 0 {
-            HStack(alignment: .top) {
-                Fact("Paid", Format.money(home.paidCents)).frame(maxWidth: .infinity, alignment: .leading)
-                Fact("Gain", Text(Format.change(cents: home.gainCents)).foregroundStyle(Color.change(Double(home.gainCents)))).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, Screen.margin).padding(.top, 20)
+        .padding(.horizontal, Screen.margin).padding(.top, 18)
+        switch shown {
+        case .collections: ForEach(home.collections) { shelf($0, .collection) }
+        case .lists:
+            if home.lists.isEmpty { Text("No lists yet. A list holds cards you want, and doesn't count as yours.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 26) }
+            ForEach(home.lists) { shelf($0, .list) }
+        case .cloud: Text("Your friends' collections will be here. That needs the backup to GitHub first, which isn't built yet.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 26)
         }
-        ForEach(strips) { strip in
-            if !strip.list.tiles.isEmpty {
-                Heading(title: strip.id) {
-                    Button { navigator.push(.cards(strip.all)) } label: { Text("See all").font(.geist(14)).foregroundStyle(Color.ember).frame(height: 44).contentShape(.rect) }
-                        .accessibilityLabel("See all, \(strip.id)")
+    }
+
+    private func shelf(_ shelf: Shelf, _ kind: PlaceKind) -> some View {
+        let place = PlaceKey(kind: kind, id: shelf.id)
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { navigator.push(.place(place)) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(shelf.name).font(.grenze(24)).lineLimit(1)
+                    Text(Format.count(shelf.cards)).foregroundStyle(Color.quiet)
+                    Spacer(minLength: 8)
+                    Text(Format.money(shelf.valueCents)).font(.geist(16, .medium)).fixedSize()
+                    if let change = shelf.changeCents { ChangeText(percent: Format.percent(from: shelf.valueCents - change, to: shelf.valueCents), size: 14) }
                 }
-                TileStrip(list: strip.list)
+                .monospacedDigit().frame(height: 44).contentShape(.rect)
+            }
+            .padding(.horizontal, Screen.margin)
+            .accessibilityHint("Opens the \(kind.word)")
+            if let list = shelves[place], !list.tiles.isEmpty { TileShelf(list: list) } else {
+                Button { navigator.push(.place(place)) } label: { Text("No cards yet").foregroundStyle(Color.quiet).frame(height: 44).contentShape(.rect) }.padding(.horizontal, Screen.margin)
             }
         }
+        .padding(.top, 18)
     }
 
     private var nothingYet: some View {
@@ -90,6 +102,129 @@ struct HomeScreen: View {
             }
         }
         .padding(.horizontal, Screen.margin).padding(.top, 60)
+    }
+}
+
+/// Cards from the scanner that aren't in a collection yet. All go in, unless you tap one to leave it out.
+private struct WaitingScans: View {
+    let cards: [ScannedCard]
+    @State private var out: Set<Int> = []
+    @State private var adding = false
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        let ready = cards.filter { $0.problem == nil && !$0.reading }, chosen = ready.filter { !out.contains($0.id) }, unsure = cards.count - ready.count
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Format.plural(cards.count, "scanned card")).font(.grenze(24)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if !ready.isEmpty { Text("Tap one to leave it out").font(.geist(14)).foregroundStyle(Color.quiet) }
+            }
+            .padding(.horizontal, Screen.margin)
+            if !ready.isEmpty {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(ready) { card in
+                            let on = !out.contains(card.id)
+                            Button { withAnimation(.snappy(duration: 0.15)) { if on { out.insert(card.id) } else { out.remove(card.id) } } } label: {
+                                CardPicture(address: card.image, width: 92, name: card.name ?? "").opacity(on ? 1 : 0.4)
+                                    .padding(3).overlay { if on { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.ink, lineWidth: 2) } }
+                            }
+                            .accessibilityLabel(card.name ?? "Card").accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin - 3, for: .scrollContent).frame(height: 136)
+            }
+            VStack(spacing: 6) {
+                if !ready.isEmpty { BigButton(title: "Put \(Format.plural(chosen.count, "card")) in a collection") { adding = true }.disabled(chosen.isEmpty) }
+                if unsure > 0 {
+                    Button { navigator.cover = .scanner } label: { Text("\(Format.plural(unsure, "card")) can't be added yet, look in the scanner").font(.geist(14)).foregroundStyle(Color.ember).frame(height: 44).contentShape(.rect) }
+                }
+            }
+            .padding(.horizontal, Screen.margin)
+        }
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.chosen.opacity(0.45))
+        .sheet(isPresented: $adding) { AddScansSheet(scans: chosen.map(\.id)) }
+    }
+}
+
+/// Which collection scanned cards go into, and what is the same for all of them. Asks about cards that look counted twice.
+struct AddScansSheet: View {
+    let scans: [Int]
+    @State private var destination = Destination()
+    @State private var paid: Int?
+    @State private var repeatsToo = false
+    @State private var ownedToo = false
+    @State private var plan: ScanPlan?
+    /// What it is without a yes to either: how many cards each question is about.
+    @State private var twice = 0
+    @State private var owned = 0
+    @State private var busy = false
+    @State private var trouble: String?
+    @AppStorage("add.condition") private var condition = "NM"
+    @Environment(Shell.self) private var shell
+    @Environment(Navigator.self) private var navigator
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SheetTitle(title: "Add \(Format.plural(scans.count, "card"))") {}
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    DestinationFields(destination: $destination, kinds: [.collection])
+                    ConditionAndPaid(condition: $condition, paid: $paid)
+                    VStack(spacing: 0) {
+                        if twice > 0 { question("Scanned twice in a row", "\(Format.plural(twice, "card")). Add them as extra copies?", $repeatsToo) }
+                        if owned > 0 { question("You have these already", "\(Format.plural(owned, "card")). Add them as extra copies?", $ownedToo) }
+                    }
+                    .padding(.horizontal, Screen.margin)
+                }
+                .padding(.top, 4)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            BigButton(title: title, action: add).lineLimit(1).disabled(plan == nil || destination.chosen == nil || busy).padding(.horizontal, Screen.margin).padding(.vertical, 10)
+        }
+        .sheetLook([.height(330 + (twice > 0 ? 70 : 0) + (owned > 0 ? 70 : 0)), .large])
+        .trouble($trouble)
+        .task(id: [repeatsToo, ownedToo]) {
+            do {
+                let read = try await shell.rules.scanPlan(scans, repeatsToo: repeatsToo, ownedToo: ownedToo)
+                if plan == nil { (twice, owned) = (read.remove.count, read.skip.count) }
+                plan = read
+            } catch { trouble = error.localizedDescription }
+        }
+    }
+
+    private var title: String {
+        guard let plan, let place = destination.chosen else { return "Add" }
+        return plan.add.isEmpty ? "Add nothing, clear the scans" : "Add \(Format.plural(plan.add.count, "card")) to \(place.name)"
+    }
+
+    private func add() {
+        guard let plan, let place = destination.chosen else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let done = try await shell.rules.acceptScans(plan.add, skip: plan.skip, remove: plan.remove, into: ScansInto(collection: place.id, condition: condition, unitPriceCents: paid))
+                navigator.added(to: place.key)
+                navigator.notice = Notice(text: "Added \(Format.plural(done.added, "card")) to \(place.name)")
+                dismiss()
+            } catch { trouble = error.localizedDescription }
+        }
+    }
+
+    private func question(_ title: String, _ more: String, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.geist(15, .medium))
+                Text(more).font(.geist(13)).foregroundStyle(Color.quiet)
+            }
+        }
+        .frame(minHeight: 68).overlay(alignment: .top) { Hairline() }
     }
 }
 

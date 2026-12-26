@@ -23,7 +23,7 @@ import * as collection from '../phone/collection'
 import { first, query } from '../phone/db'
 import * as decks from '../phone/decks'
 import { cheapest, listLabel, listRows, place, places, type ListRow, type PlaceKind } from '../phone/places'
-import { byIds, finishList, listingKey, listings as sellers } from '../phone/printings'
+import { byIds, canBeCommander, finishList, listingKey, listings as sellers } from '../phone/printings'
 import * as scans from '../phone/scans'
 
 // ----- cards in a list -----
@@ -472,6 +472,7 @@ export interface AddView {
   printings: PrintingChoice[]
   /** Of any printing. */
   cheapest: number | null
+  canBeCommander: boolean
 }
 
 export async function addView(idProduct: number): Promise<AddView> {
@@ -492,7 +493,10 @@ export async function addView(idProduct: number): Promise<AddView> {
     }),
   }))
   const values = choices.flatMap((c) => c.finishes.flatMap((f) => f.value ?? []))
-  return { name: frontName(card.name), manaCost: details.manaCost || null, printings: choices, cheapest: values.length ? Math.min(...values) : null }
+  return {
+    name: frontName(card.name), manaCost: details.manaCost || null, printings: choices, cheapest: values.length ? Math.min(...values) : null,
+    canBeCommander: !!card.printingId && known.has(card.printingId) && canBeCommander(known.get(card.printingId)!),
+  }
 }
 
 // ----- decks -----
@@ -548,22 +552,38 @@ export interface DeckPage {
   missingQuery: string
 }
 
-export async function deckPage(id: number, by: GroupBy, sort: SortBy): Promise<DeckPage> {
+/** `q`: only the cards that this search finds; the counts are still of the whole deck. */
+export async function deckPage(id: number, by: GroupBy, sort: SortBy, q = ''): Promise<DeckPage> {
   const { deck, summary, cards } = await decks.deck(id)
   const row = (card: DeckCard): DeckRow => ({
     id: card.id, card, name: frontName(card.name), cost: card.manaCost?.split(' // ')[0] || null,
     valueCents: card.unitValueCents === null ? null : card.unitValueCents * card.quantity, problems: problems(card, deck.format),
   })
   const own = ownership(cards)
+  const found = q.trim() ? new Set((await catalog.ownedMatches(q, cards.flatMap((c) => c.idProduct ?? []))).ids) : null
   return {
     deck, formatName: formatLabel(deck.format), summary, size: deckSize(deck.format), colors: identityCost(summary.colorIdentity),
     commanders: summary.commanders.map(frontName).join(' & '), averageMana: averageManaValue(cards),
-    sections: grouped(cards, by, sort).map((g) => ({ name: g.group, count: g.count, valueCents: groupValue(g.cards), rows: g.cards.map(row) })),
+    sections: grouped(found ? cards.filter((c) => c.idProduct !== null && found.has(c.idProduct)) : cards, by, sort).map((g) => ({ name: g.group, count: g.count, valueCents: groupValue(g.cards), rows: g.cards.map(row) })),
     curve: manaCurve(cards), types: typeCounts(cards).map(({ group, count, withBacks }) => ({ name: group, count, withBacks })),
     cards: own.cards, ownAnyPrinting: own.anyPrinting, ownThisPrinting: own.exactPrinting,
     missing: cards.filter((c) => c.board !== 'maybe' && c.owned === 0).map(row).sort((a, b) => (b.valueCents ?? 0) - (a.valueCents ?? 0)),
     missingQuery: `${deckTerm(deck)} !is:ownedcard`,
   }
+}
+
+/** A card you could add to a deck. */
+export interface DeckFind { tile: Tile; cost: string | null; inDeck: number }
+export interface DeckFinds { cards: DeckFind[]; count: number }
+
+export async function deckFinds(deck: number, asked: CardsAsked): Promise<DeckFinds> {
+  const { cards: tiles, count } = await cards(asked), ids = tiles.map((t) => t.idProduct)
+  const known = new Map((await query<{ id: number; manaCost: string | null; copies: number }>(`
+    SELECT p.id_product AS id, sc.mana_cost, (
+      SELECT COALESCE(SUM(dc.quantity), 0) FROM deck_card dc JOIN scryfall_card c ON c.id = dc.scryfall_id
+      WHERE dc.deck_id = :deck AND dc.board <> 'maybe' AND c.oracle_id = p.oracle_id) AS copies
+    FROM product p LEFT JOIN scryfall_card sc ON sc.id = p.scryfall_id WHERE p.id_product IN (SELECT value FROM json_each(:ids))`, { deck, ids })).map((k) => [k.id, k]))
+  return { count, cards: tiles.map((tile) => ({ tile, cost: known.get(tile.idProduct)?.manaCost?.split(' // ')[0] || null, inDeck: known.get(tile.idProduct)?.copies ?? 0 })) }
 }
 
 // ----- the scanner -----

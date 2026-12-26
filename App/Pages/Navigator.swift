@@ -35,6 +35,23 @@ enum Route: Hashable {
     case card(Int, foil: Bool, in: CardList? = nil)
     case deck(Int)
     case cards(CardsAsked)
+    /// A collection or a list.
+    case place(PlaceKey)
+    /// The cards there are, to add some of them to a place.
+    case adding(PlaceKey?)
+}
+
+/// A collection, a list or a deck.
+struct PlaceKey: Hashable, Codable {
+    let kind: PlaceKind, id: Int
+}
+
+/// "Added to Binder", for a few seconds.
+struct Notice: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    /// Takes it back, for Rules.undo.
+    var undo: String?
 }
 
 /// What lies over everything.
@@ -55,6 +72,36 @@ final class Navigator {
     /// Goes up when the page should scroll to its top.
     private(set) var toTop = 0
     var cover: Cover?
+    var notice: Notice?
+    /// The page you see has its own bar, although it is a tab's first: you are selecting cards there.
+    var selecting = false
+
+    // MARK: where a card goes that you add
+
+    /// Where you put a card last.
+    private var last = UserDefaults.standard.data(forKey: "add.place").flatMap { try? JSONDecoder().decode(PlaceKey.self, from: $0) }
+    /// That was after you came to the page of a place.
+    private var instead = false
+
+    /// The place whose page you came from, or the one you chose since then.
+    var target: PlaceKey? {
+        let from = instead ? nil : (paths[tab] ?? []).reversed().lazy.compactMap { route -> PlaceKey? in
+            switch route {
+            case .place(let place): place
+            case .deck(let id): PlaceKey(kind: .deck, id: id)
+            case .adding(let place): place
+            default: nil
+            }
+        }.first
+        return from ?? last
+    }
+
+    func added(to place: PlaceKey) {
+        (last, instead) = (place, true)
+        UserDefaults.standard.set(try? JSONEncoder().encode(place), forKey: "add.place")
+    }
+
+    // MARK: moving about
 
     /// The tab you are on takes you back to its own page, and from there to its top.
     func tap(_ tapped: Tab) {
@@ -63,11 +110,17 @@ final class Navigator {
 
     func show(_ tab: Tab, _ path: [Route]? = nil) {
         visited.insert(tab)
-        self.tab = tab
+        (self.tab, instead) = (tab, false)
         if let path { paths[tab] = path }
     }
 
-    func push(_ route: Route) { paths[tab, default: []].append(route) }
+    func push(_ route: Route) {
+        switch route {
+        case .place, .deck: instead = false
+        default: break
+        }
+        paths[tab, default: []].append(route)
+    }
 
     func search(_ words: String, mine: Bool = false) {
         var asked = CardsAsked.usual
@@ -104,6 +157,18 @@ final class Navigator {
 extension CardsAsked {
     /// Your cards, without a search or filters.
     static let usual = CardsAsked(mine: true, q: "", reversed: false, colors: "", types: [], rarities: [], finish: .all, gain: .all, bought: .any, everyPrinting: false, table: false, limit: firstCards)
+    /// Every card there is.
+    static var all: CardsAsked {
+        var asked = usual
+        asked.mine = false
+        return asked
+    }
+    /// The cards of a collection or list.
+    static func of(_ place: PlaceKey) -> CardsAsked {
+        var asked = usual
+        if place.kind == .list { (asked.mine, asked.list) = (false, place.id) } else { asked.collection = place.id }
+        return asked
+    }
     /// How many of all cards come at once.
     static let firstCards = 120
 }

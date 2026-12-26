@@ -25,7 +25,7 @@ import * as scans from '../phone/scans'
 import type { ScansInto } from '../phone/scans'
 import { status } from '../phone/shell'
 import * as pages from './pages'
-import type { AddView, CardsAsked, CardsFound, CardView, DeckPage, DeckTile, HomeView, PlaceView, Scanned, ScanPlan, Tile } from './pages'
+import type { AddView, CardsAsked, CardsFound, CardView, DeckFinds, DeckPage, DeckTile, HomeView, PlaceView, Scanned, ScanPlan, Tile } from './pages'
 
 /** The number of what was just made. */
 export interface Made { id: number }
@@ -40,7 +40,10 @@ export interface Rules {
   cardView(idProduct: number): Promise<CardView>
   searchSyntax(): Promise<SyntaxRow[]>
   deckTiles(): Promise<DeckTile[]>
-  deckPage(id: number, by: GroupBy, sort: SortBy): Promise<DeckPage>
+  /** `q`: shows only the cards that this search finds. */
+  deckPage(id: number, by: GroupBy, sort: SortBy, q?: string): Promise<DeckPage>
+  /** Cards to add to a deck, found as on the Cards page. */
+  deckFinds(deck: number, asked: CardsAsked): Promise<DeckFinds>
   /** Every scanned card that isn't in the collection yet. */
   scanned(): Promise<Scanned>
   scanPlan(chosen: number[], repeatsToo: boolean, ownedToo: boolean): Promise<ScanPlan>

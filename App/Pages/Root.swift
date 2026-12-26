@@ -21,7 +21,10 @@ struct RootView: View {
                     BarFade(height: 120)
                     TabsBar(navigator: navigator, onScan: { navigator.cover = .scanner }).offset(y: min(screen.bottom - 10, 8))
                 }
+                .opacity(tabs ? 1 : 0).allowsHitTesting(tabs).accessibilityHidden(!tabs)
+                .animation(.easeOut(duration: 0.2), value: tabs)
                 .ignoresSafeArea(.keyboard)  // which covers the bar
+                NoticeBar(navigator: navigator)
             }
         }
         .background {
@@ -53,6 +56,9 @@ struct RootView: View {
         .onChange(of: phase, initial: true) { if phase == .active { shell.opened() } }
     }
 
+    /// Only a tab's own page has the tabs; one you enter has a bar of its own (EnteredBar).
+    private var tabs: Bool { shell.navigator.paths[shell.navigator.tab]?.isEmpty != false && !shell.navigator.selecting }
+
     private func pages(_ navigator: Navigator) -> some View {
         ForEach(Tab.allCases.filter(navigator.visited.contains), id: \.self) { tab in
             let shown = tab == navigator.tab
@@ -62,7 +68,10 @@ struct RootView: View {
                         switch route {
                         case .card(let id, let foil, let list): CardScreen(id: id, foil: foil, list: list)
                         case .deck(let id): DeckScreen(id: id)
-                        case .cards(let asked): CardsScreen(asked: asked, pushed: true)
+                        case .cards(let asked): CardsScreen(asked: asked, kind: .search)
+                        case .place(let place): CardsScreen(asked: .of(place), kind: .place(place))
+                        case .adding(let place?) where place.kind == .deck: DeckFindScreen(deck: place.id)
+                        case .adding: CardsScreen(asked: .all, kind: .adding)
                         }
                     }
                     .id(route)  // another page in the same place starts afresh
@@ -78,7 +87,7 @@ struct RootView: View {
     @ViewBuilder private func first(_ tab: Tab) -> some View {
         switch tab {
         case .home: HomeScreen()
-        case .cards: CardsScreen(asked: .usual)
+        case .cards: CardsScreen(asked: .usual, kind: .tab)
         case .decks: DecksScreen()
         case .market: MarketScreen()
         }

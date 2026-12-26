@@ -18,7 +18,7 @@ struct CardScreen: View {
     @Environment(\.screen) private var screen
 
     private enum Sheet: Identifiable {
-        case addCopy, addToDeck, pickPrinting
+        case add, pickPrinting
         var id: Self { self }
     }
     private static let width: CGFloat = 290, gap: CGFloat = 12
@@ -32,17 +32,24 @@ struct CardScreen: View {
 
     var body: some View {
         Page(art: Art(tile?.art ?? view?.art), credit: false) {
-            header
-            pictures.padding(.top, 4)
+            pictures
             if let view {
                 VStack(alignment: .leading, spacing: 0) {
                     CardText(view: view, onPick: { sheet = .pickPrinting })
                     CardPrices(view: view, foil: $showFoil)
                     if view.printings.count > 1 { printings(view) }
                     if !view.listings.isEmpty { listings(view) }
-                    CardCopies(view: view, trouble: $trouble) { sheet = .addCopy }
+                    CardCopies(view: view, trouble: $trouble)
                 }
                 .opacity(view.idProduct == id ? 1 : 0.35)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            EnteredBar(onAdd: { if view?.idProduct == id { sheet = .add } }) {
+                if let list, list.tiles.count > 1, let place = list.tiles.firstIndex(where: { $0.id == middle }) {
+                    Text("\(Format.count(place + 1)) of \(Format.count(list.tiles.count))").font(.geist(14)).monospacedDigit().foregroundStyle(Color.quiet)
+                        .padding(.horizontal, 16).frame(height: 36).background { Capsule().fill(Color.floating).strokeBorder(Color.hairline) }
+                }
             }
         }
         .reading(id) {
@@ -64,8 +71,7 @@ struct CardScreen: View {
         .sheet(item: $sheet) { which in
             if let view {
                 switch which {
-                case .addCopy: AddCopySheet(view: view, foil: showFoil)
-                case .addToDeck: AddToDeckSheet(view: view, foil: showFoil)
+                case .add: AddSheet(idProduct: view.idProduct, foil: showFoil)
                 case .pickPrinting: PickPrintingSheet(view: view)
                 }
             }
@@ -74,32 +80,6 @@ struct CardScreen: View {
     }
 
     private var tile: Tile? { middle.flatMap { id in list?.tiles.first { $0.id == id } } }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            BackButton()
-            VStack(spacing: 1) {
-                if let list, list.tiles.count > 1 {
-                    Text(list.name).lineLimit(1)
-                    if let place = list.tiles.firstIndex(where: { $0.id == middle }) { Text("\(Format.count(place + 1)) of \(Format.count(list.tiles.count))").font(.geist(13)).foregroundStyle(Color.quiet).monospacedDigit() }
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .combine)
-            Menu { menu } label: { RoundIcon(icon: .plus, strong: true) }.accessibilityLabel("Add").disabled(view?.idProduct != id)
-        }
-        .frame(height: 52).padding(.horizontal, Screen.margin)
-    }
-
-    @ViewBuilder private var menu: some View {
-        Button("Add to collection") { sheet = .addCopy }
-        Button("Add to a deck") { sheet = .addToDeck }
-        Button {} label: {
-            Text("Add to wishlist")
-            Text("Comes later")
-        }
-        .disabled(true)
-    }
 
     // MARK: the picture
 
@@ -379,54 +359,69 @@ private struct CardPrices: View {
     }
 }
 
-// MARK: your copies
+// MARK: where your copies are
 
+/// The copies of this card, of any printing: in your collections, on your lists, in your decks. Only those that have one.
 private struct CardCopies: View {
     let view: CardView
     @Binding var trouble: String?
-    let onAdd: () -> Void
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
-    @State private var removing: CopyRow?
 
     var body: some View {
-        Heading(title: "Your copies", count: view.copyCount > 0 ? view.copyCount : nil) {
-            Button(action: onAdd) { Pill(title: "+ Add a copy") }
-        }
-        if view.copies.isEmpty { Text("You have no copies of this printing.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin) }
-        ForEach(Array(view.copies.enumerated()), id: \.offset) { _, copy in row(copy) }
-            .confirmationDialog("Remove this copy?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, presenting: removing) { copy in
-                Button(copy.quantity > 1 ? "Remove all \(copy.quantity)" : "Remove", role: .destructive) {
-                    guard let id = copy.itemId else { return }
-                    Task { do { try await shell.rules.deleteItem(id) } catch { trouble = error.localizedDescription } }
-                }
-            }
+        section("In your collections", .collection, view.inCollections)
+        section("On your lists", .list, view.onLists)
+        section("In your decks", .deck, view.inDecks)
     }
 
-    private func row(_ copy: CopyRow) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                Text("\(copy.quantity)× \(Text(copy.finish).foregroundStyle(copy.finish == "Foil" ? Color.foil : .ink))\(copy.condition.map { ", \($0)" } ?? "")")
-                Spacer()
-                Text(Format.money(copy.paid))
-                if let gain = copy.gain { Text(Format.change(cents: gain)).foregroundStyle(Color.change(Double(gain))) }
-            }
-            .font(.geist(15, .medium)).monospacedDigit()
-            HStack {
-                if let order = copy.orderId {
-                    Button { navigator.cover = .web("/settings/orders/\(order.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? order)") } label: {
-                        Text(Format.day(copy.day)).underline(color: .quiet.opacity(0.5)).frame(height: 34).contentShape(.rect)
-                    }
-                    .accessibilityHint("Opens the order")
-                } else { Text("\(Format.day(copy.day)), added by hand") }
-                Spacer()
-                if let why = copy.why { Text(why) } else {
-                    Button { removing = copy } label: { Text("Remove").frame(height: 34).padding(.leading, 20).contentShape(.rect) }
-                }
-            }
-            .font(.geist(13)).foregroundStyle(Color.quiet).frame(height: 34)
+    @ViewBuilder private func section(_ title: String, _ kind: PlaceKind, _ rows: [CopyRow]) -> some View {
+        if !rows.isEmpty {
+            Heading(title: title, count: rows.map(\.quantity).reduce(0, +))
+            ForEach(rows, id: \.nos) { row in line(row, kind) }
         }
-        .padding(.top, 12).padding(.bottom, 4).overlay(alignment: .bottom) { Hairline() }.padding(.horizontal, Screen.margin)
+    }
+
+    private func line(_ row: CopyRow, _ kind: PlaceKind) -> some View {
+        HStack(spacing: 12) {
+            Button { navigator.push(kind == .deck ? .deck(row.placeId) : .place(PlaceKey(kind: kind, id: row.placeId))) } label: {
+                HStack(spacing: 12) {
+                    CardPicture(address: row.image, width: 38, name: "")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.place).font(.geist(15, .medium))
+                        Text("\(row.quantity > 1 ? "\(row.quantity)× " : "")\(row.line)").font(.geist(13)).foregroundStyle(Color.quiet)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(Format.money(row.value)).font(.geist(15, .medium))
+                        if let gain = row.gain { Text(Format.change(cents: gain)).font(.geist(13)).foregroundStyle(Color.change(Double(gain))) } else if kind == .collection { Text("paid unknown").font(.geist(13)).foregroundStyle(Color.quiet) }
+                    }
+                    .fixedSize()
+                }
+                .monospacedDigit().lineLimit(1).contentShape(.rect)
+            }
+            .accessibilityElement(children: .combine)
+            Group {
+                if kind == .collection, row.nos.count > 1 {
+                    Menu {
+                        Button("Remove one") { remove(Array(row.nos.suffix(1)), kind, row) }
+                        Button("Remove all \(row.nos.count)", role: .destructive) { remove(row.nos, kind, row) }
+                    } label: { bin }
+                } else { Button { remove(row.nos, kind, row) } label: { bin } }
+            }
+            .accessibilityLabel("Remove from \(row.place)")
+        }
+        .frame(height: 74).overlay(alignment: .bottom) { Hairline() }.padding(.horizontal, Screen.margin)
+    }
+
+    private var bin: some View { Icon.trash.view(20, line: 1.7).foregroundStyle(Color.quiet).frame(width: 40, height: 44, alignment: .trailing).contentShape(.rect) }
+
+    private func remove(_ nos: [Int], _ kind: PlaceKind, _ row: CopyRow) {
+        Task {
+            do {
+                let done = try await shell.rules.removeCards(kind, nos: nos)
+                navigator.notice = Notice(text: "Removed \(done.count > 1 ? "\(done.count) " : "")from \(row.place)", undo: done.undo)
+            } catch { trouble = error.localizedDescription }
+        }
     }
 }
 
@@ -452,118 +447,6 @@ struct Counter: View {
             Button { value -= 1 } label: { Text(verbatim: "−").font(.geist(20)).frame(width: 44, height: 44).background(Color.button, in: .circle) }.disabled(value <= lowest).opacity(value <= lowest ? 0.4 : 1).accessibilityLabel("One fewer")
             Text("\(value)").font(.geist(17, .medium)).monospacedDigit().frame(minWidth: 34)
             Button { value += 1 } label: { Text(verbatim: "+").font(.geist(20)).frame(width: 44, height: 44).background(Color.button, in: .circle) }.accessibilityLabel("One more")
-        }
-    }
-}
-
-struct AddCopySheet: View {
-    let view: CardView
-    @State var foil: Bool
-    @State private var quantity = 1
-    /// Cardmarket's grades, best first.
-    @State private var condition = "EX"
-    @State private var day = Date.now
-    @State private var paid: Int?
-    @State private var trouble: String?
-    @State private var busy = false
-    @Environment(Shell.self) private var shell
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 0) {
-            SheetTitle(title: "Add a copy") {}
-            VStack(spacing: 0) {
-                FormRow(name: "Copies") { Counter(value: $quantity) }
-                if view.finishes.count > 1 { FormRow(name: "Finish") { Choice(name: "Finish", value: $foil, options: [(false, "Normal"), (true, "Foil")]) } }
-                FormRow(name: "Condition") {
-                    Menu {
-                        Picker("Condition", selection: $condition) { ForEach(["MT", "NM", "EX", "GD", "LP", "PL", "PO"], id: \.self) { Text($0) } }
-                    } label: { Pill(title: condition, icon: .down) }
-                }
-                FormRow(name: "Since") { DatePicker("Since", selection: $day, in: ...Date.now, displayedComponents: .date).labelsHidden() }
-                FormRow(name: "Paid each, €") { NumberField(hint: "optional", value: $paid, read: Format.cents(typed:), write: { Format.decimal(Double($0) / 100) }).frame(width: 130) }
-            }
-            .padding(.horizontal, Screen.margin)
-            Spacer(minLength: 12)
-            BigButton(title: quantity > 1 ? "Add \(quantity) copies" : "Add") {
-                busy = true
-                Task {
-                    defer { busy = false }
-                    let item = NewItem(idProduct: view.idProduct, quantity: quantity, foil: view.finishes.count > 1 ? foil : view.finishes.first == .foil, condition: condition, unitPriceCents: paid, acquiredOn: Format.iso(day))
-                    do {
-                        _ = try await shell.rules.addItem(item)
-                        dismiss()
-                    } catch { trouble = error.localizedDescription }
-                }
-            }
-            .disabled(busy).padding(Screen.margin)
-        }
-        .sheetLook([.height(500), .large])
-        .trouble($trouble)
-    }
-}
-
-/// Puts this printing in a deck: tap one.
-struct AddToDeckSheet: View {
-    let view: CardView, foil: Bool
-    @State private var decks: [DeckTile]?
-    @State private var quantity = 1
-    @State private var added: String?
-    @State private var busy = false
-    @State private var trouble: String?
-    @Environment(Shell.self) private var shell
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ScrollView {
-            SheetTitle(title: added.map { "Added to \($0)" } ?? "Add to a deck") {}
-            VStack(spacing: 0) {
-                FormRow(name: "Copies") { Counter(value: $quantity) }
-                ForEach(decks ?? [], id: \.id) { deck in
-                    row(deck.name, "\(deck.about), \(deck.cards)", art: deck.art) { add(to: deck.name) { deck.id } }
-                }
-                if decks != nil { row("New deck", nil, art: nil) { add(to: "a new deck") { try await shell.rules.createDeck("Untitled deck").id } } }
-            }
-            .padding(.horizontal, Screen.margin).padding(.bottom, 24)
-            .disabled(busy)
-        }
-        .sheetLook([.medium, .large])
-        .sensoryFeedback(.success, trigger: added)
-        .task { do { decks = try await shell.rules.deckTiles() } catch { trouble = error.localizedDescription } }
-        .trouble($trouble)
-    }
-
-    private func row(_ name: String, _ about: String?, art: String?, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Group {
-                    if about == nil { Icon.plus.view(20).frame(width: 62, height: 46).background(Color.button) } else { ArtPicture(address: art, width: 62, height: 46) }
-                }
-                .clipShape(.rect(cornerRadius: 6))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.geist(15, .medium))
-                    if let about { Text(about).font(.geist(13)).foregroundStyle(Color.quiet) }
-                }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 66).overlay(alignment: .bottom) { Hairline() }.contentShape(.rect)
-        }
-    }
-
-    private func add(to name: String, _ deck: @escaping () async throws -> Int) {
-        busy = true
-        Task {
-            do {
-                let finish: DeckFinish? = view.finishes.count > 1 ? (foil ? .foil : .nonfoil) : nil
-                _ = try await shell.rules.addDeckCard(try await deck(), card: NewDeckCard(idProduct: view.idProduct, finish: finish, board: .main, quantity: quantity))
-                added = name
-                try? await Task.sleep(for: .seconds(0.9))  // long enough to read it
-                dismiss()
-            } catch {
-                trouble = error.localizedDescription
-                busy = false
-            }
         }
     }
 }

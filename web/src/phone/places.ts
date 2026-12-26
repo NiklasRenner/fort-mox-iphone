@@ -139,6 +139,7 @@ export interface CardToAdd {
 /** `got`: rows of a list that these cards were on; they leave it. */
 export async function addCards(kind: PlaceKind, id: number, cards: CardToAdd[], got: number[] = []): Promise<Changed> {
   await place(kind, id)
+  cards = await fitting(cards)
   const steps: Step[] = [], added: number[] = []
   const back = kind === 'collection' ? [] : await asItIs(kind, id)
   for (const c of cards) {
@@ -162,6 +163,21 @@ export async function addCards(kind: PlaceKind, id: number, cards: CardToAdd[], 
   const nos = added.flatMap((i) => Array.from({ length: done[i].count }, (_, n) => done[i].row - n))
   if (nos.length) back.push({ sql: `UPDATE copy SET gone_at = :now WHERE no IN ${among}`, params: { nos, now: now() } })
   return changed(cards.reduce((n, c) => n + Math.max(1, c.quantity), 0), back)
+}
+
+/** Each in a finish that its listing comes in: asked for foil, a card that is only etched is etched. */
+async function fitting(cards: CardToAdd[]): Promise<CardToAdd[]> {
+  const known = new Map((await query<{ id: number; finish: string | null; finishes: string | null }>(`
+    SELECT p.id_product AS id, p.finish, sc.finishes FROM product p LEFT JOIN scryfall_card sc ON sc.id = COALESCE(p.printing_id, p.scryfall_id)
+    WHERE p.id_product IN ${among}`, { nos: cards.map((c) => c.idProduct) })).map((p) => [p.id, p]))
+  return cards.map((c) => {
+    const p = known.get(c.idProduct)
+    if (!p) throw new Refused('Unknown card')
+    // a special foil (surge, ripple ...) is a foil here
+    const comesIn = (p.finish ? [['nonfoil', 'etched'].includes(p.finish) ? p.finish : 'foil'] : p.finishes?.split(',') ?? []) as AnyFinish[]
+    if (c.anyPrinting || c.finish === 'any' || !comesIn.length || comesIn.includes(c.finish)) return c
+    return { ...c, finish: (c.finish === 'nonfoil' ? undefined : comesIn.find((f) => f !== 'nonfoil')) ?? comesIn[0] }
+  })
 }
 
 /** A card that is on the list already in the same way just counts for more. */
