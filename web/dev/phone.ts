@@ -22,12 +22,13 @@ export function makePhone(printings: Printing[], listings: { id: number; printin
     db.prepare(`INSERT INTO ${table} (${Object.keys(row).join()}) VALUES (${Object.keys(row).map(() => '?').join()})`).run(...Object.values(row))
   for (const p of printings) {
     add('scryfall_card', {
-      id: p.id, oracle_id: p.oracle, name: p.name, set_code: p.set, set_name: p.set.toUpperCase(), collector_number: p.number, released_at: '2024-01-01',
+      id: p.id, cardmarket_id: listings.find((l) => l.printing === p.id)?.id ?? null, oracle_id: p.oracle, name: p.name, set_code: p.set, set_name: p.set.toUpperCase(), collector_number: p.number, released_at: '2024-01-01',
       type_line: p.type ?? 'Artifact', oracle_text: p.text ?? '', finishes: p.finishes ?? 'nonfoil,foil', kind: 'CARD', image_normal: 'https://x',
     })
   }
   for (const l of listings) {
     const p = printings.find((x) => x.id === l.printing)!
+    add('cm_product', { id_product: l.id, name: p.name })
     add('product', {
       id_product: l.id, name: p.name, set_name: p.set.toUpperCase(), set_code: p.set, collector_number: p.number, oracle_id: p.oracle, scryfall_id: p.id,
       printing_id: p.id, finish: l.finish ?? null, match_type: 'EXACT', link_method: 'CARDMARKET_ID', is_mtg: 1, link_certain: 1,

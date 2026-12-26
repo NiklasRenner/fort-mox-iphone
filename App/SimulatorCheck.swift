@@ -36,6 +36,7 @@ struct SimulatorCheck {
         try fillCollection()
         try await rules()
         do { try await fillHistory() } catch { Self.failed.append(error.localizedDescription) }
+        do { try await importPrices() } catch { Self.failed.append(error.localizedDescription) }
         // each of these is done even if another fails: a run is too dear to learn only one thing from it
         var wrong: [String] = []
         for part in [screens, scan, webPages] + (everything ? [killPages, backup] : []) {
@@ -102,6 +103,29 @@ struct SimulatorCheck {
         shell.updates.start(.links)
         try await wait("prices are worked out again", seconds: 60) { shell.updates.state.step == nil }
         try check(shell.updates.state.error == nil, shell.updates.state.error ?? "")
+    }
+
+    /// A price guide of 60 days ago, one of a day that is known, and something else.
+    private func importPrices() async throws {
+        let folder = FileManager.default.temporaryDirectory
+        func guide(_ day: String, _ name: String) throws -> URL {
+            let lines = try shell.vault.rows("SELECT id_product AS id, low, trend FROM price_point WHERE guide_date = (SELECT MAX(guide_date) FROM price_snapshot)").compactMap { row in
+                (row["trend"] as? Int).map { #"{"idProduct":\(row["id"] as? Int ?? 0),"low":\(Double(row["low"] as? Int ?? $0) / 100),"trend":\(Double($0) / 100)}"# }
+            }
+            let file = folder.appending(path: name)
+            try Data(#"{"version":1,"createdAt":"\(day)T02:44:58+0200","priceGuides":[\(lines.joined(separator: ","))]}"#.utf8).write(to: file)
+            return file
+        }
+        let days = try shell.vault.rows("SELECT MAX(guide_date) AS last, DATE(MAX(guide_date), '-60 days') AS old FROM price_snapshot").first ?? [:]
+        let other = folder.appending(path: "other.json")
+        try Data("{}".utf8).write(to: other)
+        let files = try [guide(days["old"] as? String ?? "", "old.json"), guide(days["last"] as? String ?? "", "known.json"), other]
+        let start = Date.now
+        try shell.updates.importPrices(files)
+        try await wait("the price guides are read", seconds: 60) { shell.updates.state.step == nil }
+        print("Price guides: \(Self.seconds(start)), \(shell.updates.state.done ?? shell.updates.state.error ?? "nothing said")")
+        try check(try number("SELECT COUNT(*) FROM past_price o JOIN past_guide g ON g.guide = o.guide WHERE g.guide_date = '\(days["old"] ?? "")'") > 50_000, "the old price guide wasn't kept")
+        try check(shell.updates.state.done?.contains("other.json") == true, "nothing was said about the other file")
     }
 
     // MARK: rules

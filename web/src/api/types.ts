@@ -295,7 +295,8 @@ export interface Status {
 export type UpdateState =
   /** `part` of 1, when it is known how long the step takes */
   | { step: string; part: Fraction | null }
-  | { step: null; error: string | null }
+  /** `done`: what came of reading your own price guides */
+  | { step: null; error: string | null; done?: string | null }
 
 export interface Mover {
   card: CardSummary

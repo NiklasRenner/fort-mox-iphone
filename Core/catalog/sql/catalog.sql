@@ -74,6 +74,18 @@ CREATE TABLE IF NOT EXISTS price_snapshot (
     source_file_id  INTEGER NOT NULL,
     product_count   INTEGER NOT NULL
 );
+-- Prices of every listing further back: the first guide of each week, for good. `guide` is its day, counted from 1970.
+CREATE TABLE IF NOT EXISTS past_guide (
+    guide      INTEGER PRIMARY KEY,
+    guide_date TEXT    NOT NULL UNIQUE,
+    whole      INTEGER NOT NULL            -- 0: read for your own file only (price_history)
+);
+CREATE TABLE IF NOT EXISTS past_price (
+    guide      INTEGER NOT NULL,
+    id_product INTEGER NOT NULL,
+    low        INTEGER, trend INTEGER, low_foil INTEGER, trend_foil INTEGER,
+    PRIMARY KEY (guide, id_product)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS product (
     id_product        INTEGER PRIMARY KEY,
     name              TEXT NOT NULL,

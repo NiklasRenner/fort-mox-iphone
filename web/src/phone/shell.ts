@@ -9,6 +9,8 @@ export interface Shell extends Bridge {
    * prices again. Comes back at once, see updateState.
    */
   update(what: 'needed' | 'everything' | 'links'): Promise<void>
+  /** Lets you choose price guides you kept, or zips of them, and starts reading those; see updateState. */
+  importPrices(): Promise<void>
   /** The scanner, over the whole screen. */
   scan(): Promise<void>
   /** Only in the app: goes to one of its own pages, which stand in for the web ones. */
@@ -44,6 +46,7 @@ export function iphone(): Shell | undefined {
     change: (r) => ask('change', r),
     updateState: () => json('updateState'),
     update: (what) => ask('update', what),
+    importPrices: () => ask('importPrices'),
     scan: () => ask('open', '/scan'),
     open: (path) => ask('open', path),
     saveBackup: () => json('saveBackup'),
@@ -61,7 +64,8 @@ export async function status(): Promise<Status> {
              (SELECT COUNT(*) FROM owned_item o JOIN product p ON p.id_product = o.id_product AND p.is_mtg = 1 AND p.hidden = 0) AS collection_cards,
              (SELECT value FROM app_state WHERE key = 'cards.made') AS cards_made,
              (SELECT value FROM app_state WHERE key = 'tags.made') AS tags_made,
-             COUNT(*) AS snapshots, MIN(guide_date) AS first_date, MAX(guide_date) AS last_date FROM price_snapshot`)
+             COUNT(*) AS snapshots,
+             (SELECT MIN(guide_date) FROM (SELECT guide_date FROM past_guide UNION ALL SELECT guide_date FROM price_history)) AS first_date, MAX(guide_date) AS last_date FROM price_snapshot`)
   const { snapshots, firstDate, lastDate, ...counts } = n!
   return { ...counts, scryfallCards: counts.scryfallCards ?? 0, prices: { snapshots, first: firstDate, last: lastDate } }
 }

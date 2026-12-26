@@ -6,19 +6,23 @@ final class Updates {
     enum What: String { case needed, everything, links }
     /// See UpdateState in web/src/api/types.ts.
     enum State: Encodable, Equatable {
-        case idle(error: String?)
+        /// `done`: what came of reading your own files.
+        case idle(error: String?, done: String? = nil)
         /// `part` of 1 when it is known how long the step takes.
         case running(step: String, part: Double?)
 
         var step: String? { if case .running(let step, _) = self { step } else { nil } }
-        var error: String? { if case .idle(let error) = self { error } else { nil } }
+        var error: String? { if case .idle(let error, _) = self { error } else { nil } }
+        var done: String? { if case .idle(_, let done) = self { done } else { nil } }
 
-        private enum Keys: CodingKey { case step, part, error }
+        private enum Keys: CodingKey { case step, part, error, done }
         func encode(to encoder: any Encoder) throws {
             var out = encoder.container(keyedBy: Keys.self)
             try out.encode(step, forKey: .step)
             switch self {
-            case .idle(let error): try out.encode(error, forKey: .error)
+            case .idle(let error, let done):
+                try out.encode(error, forKey: .error)
+                try out.encode(done, forKey: .done)
             case .running(_, let part): try out.encode(part, forKey: .part)
             }
         }
@@ -48,14 +52,59 @@ final class Updates {
             linksAsked = linksAsked || what == .links
             return
         }
-        state = .running(step: what == .links ? "Matching cards and prices" : "Looking for new cards and prices", part: nil)
+        begin(what == .links ? "Matching cards and prices" : "Looking for new cards and prices") { .idle(error: try await self.run(what)) }
+    }
+
+    /// Reads price guides you kept, also zips of them.
+    func importPrices(_ files: [URL]) throws {
+        guard state.step == nil else { throw Problem("The app is getting new prices. Try again when it's done.") }
+        begin("Reading price guides") { [vault] in
+            // a hundred files take a minute, and the phone would go to sleep
+            UIApplication.shared.isIdleTimerDisabled = true
+            defer { UIApplication.shared.isIdleTimerDisabled = false }
+            return .idle(error: nil, done: try await Task.detached(priority: .userInitiated) {
+                let allowed = files.filter { $0.startAccessingSecurityScopedResource() }
+                defer { for file in allowed { file.stopAccessingSecurityScopedResource() } }
+                // a file that is only in the cloud comes to the phone first
+                for file in files { NSFileCoordinator().coordinate(readingItemAt: file, error: nil) { _ in } }
+                let read = try vault.importPrices(files.map(\.path)) { done, all in
+                    Task { @MainActor in self.state = .running(step: "Reading price guides", part: Double(done) / Double(all)) }
+                }
+                try vault.update(CardFiles()) { step in Task { @MainActor in self.state = .running(step: step, part: nil) } }
+                return try Self.told(read)
+            }.value)
+        }
+    }
+
+    /// "95 days added, 21 July 2026 to 25 December 2026. 27 files were of days that were already there."
+    private nonisolated static func told(_ read: [String: Any]) throws -> String {
+        let days = read["days"] as? Int ?? 0, known = read["known"] as? Int ?? 0, unread = read["unread"] as? [String] ?? []
+        func day(_ key: String) -> String {
+            guard let text = read[key] as? String, let date = try? Date(text, strategy: .iso8601.year().month().day()) else { return "" }
+            return date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: Locale(identifier: "en_GB"), timeZone: .gmt))
+        }
+        var said: [String] = []
+        if days > 0 { said.append(days == 1 ? "\(day("first")) added." : "\(days) days added, \(day("first")) to \(day("last")).") }
+        if known > 0 { said.append(known == 1 ? "1 file was of a day that was already there." : "\(known) files were of days that were already there.") }
+        if !unread.isEmpty {
+            let names = unread.prefix(3).joined(separator: ", ") + (unread.count > 3 ? " and \(unread.count - 3) more" : "")
+            said.append("Not a price guide, or damaged: \(names).")
+        }
+        if said.isEmpty { said.append("There were no files in it.") }
+        guard days + known > 0 else { throw Problem(said.joined(separator: " ")) }
+        return said.joined(separator: " ")
+    }
+
+    /// One thing at a time.
+    private func begin(_ step: String, _ work: @escaping () async throws -> State) {
+        state = .running(step: step, part: nil)
         Task {
             // so that it can finish when you leave the app for a moment
             let time = UIApplication.shared.beginBackgroundTask()
             defer { UIApplication.shared.endBackgroundTask(time) }
-            var error: String?
-            do { error = try await run(what) } catch let failure { error = failure.localizedDescription }
-            state = .idle(error: error)
+            let end: State
+            do { end = try await work() } catch { end = .idle(error: error.localizedDescription) }
+            state = end
             onDone?()
             if linksAsked {
                 linksAsked = false

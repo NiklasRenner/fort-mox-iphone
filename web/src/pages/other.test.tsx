@@ -100,6 +100,21 @@ describe('Import', () => {
   })
 })
 
+describe('Older prices', () => {
+  it('lets you choose price guides, shows how far it is, and says what came of them', async () => {
+    let state: unknown = { step: null, error: null }
+    const app = openApp('/settings/data', {
+      status, files: [], pending: { lines: 0, cards: 0, preview: [] }, updateState: () => state,
+      importPrices: () => { state = { step: 'Reading price guides', part: 0.25 } },
+    })
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Choose files' })).at(-1)!)
+    expect(await screen.findByText('Reading price guides 25%')).toBeTruthy()
+    state = { step: null, error: null, done: '95 days added.' }
+    expect(await screen.findByText('95 days added.', {}, { timeout: 2000 })).toBeTruthy()
+    expect(app.asked('importPrices')).toHaveLength(1)
+  })
+})
+
 describe('First start', () => {
   it('fetches the cards before anything else', async () => {
     let step: string | null = null

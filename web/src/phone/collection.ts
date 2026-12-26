@@ -92,15 +92,20 @@ export async function summary(all?: CollectionEntry[]): Promise<CollectionSummar
   return { ...s, priceDate: latest, previousPriceDate: previous }
 }
 
-/** What today's cards were worth on each day, of one collection or of all; days without a price guide are estimated. */
+/**
+ * What today's cards were worth on each day, of one collection or of all; days without a price guide are estimated. Not every card has a price
+ * for every day (a card you bought lately has one a week), so a card counts with its last known price, and before its first one with that.
+ */
 export async function valueHistory(collection?: number): Promise<ValuePoint[]> {
   // each step on its own (MATERIALIZED), or SQLite reads every price of every day instead of only your cards'
   const known = await query<{ date: string; valueCents: number }>(`
     WITH owned AS MATERIALIZED (SELECT id_product, foil, COUNT(*) AS n FROM placed_item WHERE :collection IS NULL OR collection_id = :collection GROUP BY id_product, foil),
          worth AS MATERIALIZED (
-           SELECT pp.guide_date AS date, o.n * COALESCE(${copyValueSql('o.foil', 'pp.value', 'pp.value_foil')}, 0) AS cents
-           FROM owned o CROSS JOIN product_price pp ON pp.id_product = o.id_product)
-    SELECT date, SUM(cents) AS value_cents FROM worth GROUP BY date ORDER BY date`, { collection })
+           SELECT o.id_product, o.foil, pp.guide_date AS date, o.n * COALESCE(${copyValueSql('o.foil', 'pp.value', 'pp.value_foil')}, 0) AS cents
+           FROM owned o CROSS JOIN product_price pp ON pp.id_product = o.id_product),
+         change AS (SELECT date, cents, cents - LAG(cents) OVER (PARTITION BY id_product, foil ORDER BY date) AS more FROM worth),
+         day AS (SELECT date, TOTAL(more) AS more FROM change GROUP BY date)
+    SELECT date, CAST((SELECT TOTAL(cents) FROM change WHERE more IS NULL) + SUM(more) OVER (ORDER BY date) AS INTEGER) AS value_cents FROM day ORDER BY date`, { collection })
   return fillGaps(known, ['valueCents'])
 }
 

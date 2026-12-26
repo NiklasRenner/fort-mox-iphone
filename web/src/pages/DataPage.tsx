@@ -14,19 +14,26 @@ export default function DataPage() {
   const state = useUpdateState()
   const running = !!state?.step
   const update = useMutation({ mutationFn: api.update, onSuccess: () => qc.invalidateQueries({ queryKey: ['update'] }) })
-  const failed = update.error ?? (state?.step === null ? state.error : null)
+  const guides = useMutation({ mutationFn: api.importPrices, onSuccess: () => qc.invalidateQueries({ queryKey: ['update'] }) })
+  const failed = guides.error ?? update.error ?? (state?.step === null ? state.error : null)
 
   return (
     <div className="stack">
       <PageHeader title="Orders and prices" />
       <OrderImport />
+      <Panel title="Older prices" actions={
+        <Button variant="primary" disabled={running || guides.isPending} onClick={() => guides.mutate()}>Choose files</Button>}>
+        <p className="muted small panel-intro">Cardmarket price guides you kept, as they are or in a zip. Days already there are skipped.</p>
+        {state?.step === null && state.done && <div className="notice ok">{state.done}</div>}
+        {failed && <ErrorBox error={failed} />}
+      </Panel>
       <Panel title="Cards and prices" actions={
         <Button disabled={running || update.isPending} onClick={() => update.mutate('everything')}>{running ? 'Updating…' : 'Update now'}</Button>}>
         <p className="muted small panel-intro">Happens by itself: prices every day, new cards every week.</p>
-        {failed && <ErrorBox error={failed} />}
         {status && (
           <dl className="facts">
             <dt>Prices of</dt><dd>{status.prices.last ? date(status.prices.last) : 'none yet'}</dd>
+            <dt>Prices since</dt><dd>{status.prices.first ? date(status.prices.first) : 'none yet'}</dd>
             <dt>Cards of</dt><dd>{status.cardsMade ? date(status.cardsMade) : 'none yet'}</dd>
             <dt>Known</dt><dd>{count(status.scryfallCards)} printings · {count(status.products)} Cardmarket listings</dd>
             <dt>Yours</dt><dd>{count(status.collectionCards)} cards · {count(status.orders)} orders</dd>

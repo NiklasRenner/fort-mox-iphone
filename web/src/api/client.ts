@@ -11,6 +11,7 @@ import type { ScanPhoto } from './types'
 export const api = {
   status,
   updateState: () => theShell().updateState(),
+  importPrices: () => theShell().importPrices(),
   update: (what: 'needed' | 'everything') => theShell().update(what),
 
   search: cards.search,

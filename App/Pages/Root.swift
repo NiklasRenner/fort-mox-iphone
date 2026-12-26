@@ -157,17 +157,18 @@ private struct WebCover: View {
             .preferredColorScheme(.dark)
             // these two say through their results that they closed
             .fileMover(isPresented: Binding { backupToSave != nil } set: { _ in }, file: backupToSave) { result in
-                shell.fileWindowClosed(try? result.get())
-            } onCancellation: { shell.fileWindowClosed(nil) }
+                shell.fileWindowClosed((try? result.get()).map { [$0] } ?? [])
+            } onCancellation: { shell.fileWindowClosed([]) }
             .background {
-                Color.clear.fileImporter(isPresented: Binding { if case .choosing = shell.window { true } else { false } } set: { _ in }, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
-                    shell.fileWindowClosed(try? result.get().first)
-                } onCancellation: { shell.fileWindowClosed(nil) }
+                Color.clear.fileImporter(isPresented: Binding { if case .choosing = shell.window { true } else { false } } set: { _ in }, allowedContentTypes: [.item], allowsMultipleSelection: choosesSeveral) { result in
+                    shell.fileWindowClosed((try? result.get()) ?? [])
+                } onCancellation: { shell.fileWindowClosed([]) }
             }
             .onAppear { shell.showWeb(path) }
-            .onDisappear { shell.fileWindowClosed(nil) }
+            .onDisappear { shell.fileWindowClosed([]) }
     }
 
+    private var choosesSeveral: Bool { if case .choosing(let several, _) = shell.window { several } else { false } }
     private var backupToSave: URL? { if case .saving(let file, _) = shell.window { file.url } else { nil } }
 }
 

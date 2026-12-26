@@ -8,7 +8,7 @@ cards and pictures from Scryfall and prices from Cardmarket's public files, and 
 | `web/` | The screens (React). `src/phone/` holds the rules: search, values, deck checks, order files. |
 | `web/src/native/` | The same rules for native pages: `App/Rules.swift` runs them without a web page, and their Swift types are made from the TypeScript ones. |
 | `App/` | The app around them (Swift): camera, downloads, backups, and `Shell.swift`, which answers what the screens ask. |
-| `Core/catalog/` | The two databases (C++ and SQL): `catalog.db`, all cards and prices, can be rebuilt; `mine.db` is yours. |
+| `Core/catalog/` | The two databases (C++ and SQL): `catalog.db`, all cards and prices, can be rebuilt (older prices only from price guides you kept); `mine.db` is yours. |
 | `Core/recognition/` | The card scanner (C++). |
 | `tools/` | The database code on a computer, and `starter.py`, which turns the desktop app's database into a backup for the phone. |
 

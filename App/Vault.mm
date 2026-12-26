@@ -5,6 +5,8 @@
 
 #include <exception>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -54,6 +56,17 @@ template <class Work> auto attempt(NSError **error, Work work) -> decltype(work(
         catalog->update({plain(files.cards), plain(files.products), plain(files.prices), plain(files.tags), plain(files.cardsMade), plain(files.tagsMade)},
                         [&](const std::string &what) { step(text(what)); });
         return YES;
+    });
+}
+
+- (NSDictionary<NSString *, id> *)importPrices:(NSArray<NSString *> *)files step:(void (^)(NSInteger, NSInteger))step error:(NSError **)error {
+    return attempt(error, [&]() -> NSDictionary * {
+        std::vector<std::string> all;
+        for (NSString *file in files) all.push_back(plain(file));
+        auto read = catalog->importPastPrices(all, [&](size_t done, size_t of) { step((NSInteger)done, (NSInteger)of); });
+        NSMutableArray *unread = [NSMutableArray array];
+        for (auto &name : read.unread) [unread addObject:text(name)];
+        return @{@"days": @(read.days), @"known": @(read.known), @"unread": unread, @"first": text(read.first), @"last": text(read.last)};
     });
 }
 

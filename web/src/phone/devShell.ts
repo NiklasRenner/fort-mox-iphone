@@ -14,6 +14,7 @@ export const devShell: Shell = {
   change: (request) => post('/db/change', request),
   updateState: () => Promise.resolve({ step: null, error: null }),
   update: notHere,
+  importPrices: notHere,
   scan: notHere,
   saveBackup: notHere,
   openBackup: notHere,

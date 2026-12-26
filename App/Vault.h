@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Reads the files and matches cards, listings and prices again. Takes seconds to a minute; one at a time.
 - (BOOL)update:(CardFiles *)files step:(void (^)(NSString *))step error:(NSError **)error;
+/// Reads price guides you kept, also zips of them: "days" added ("first" to "last"), "known" files of days that were there, and names of "unread" files.
+/// Call `update` with no files after it. `step` hears how many files of how many are done.
+- (nullable NSDictionary<NSString *, id> *)importPrices:(NSArray<NSString *> *)files step:(void (^)(NSInteger, NSInteger))step error:(NSError **)error;
 /// The scanner's list of cards.
 - (BOOL)writeCardList:(NSString *)file error:(NSError **)error;
 

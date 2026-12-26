@@ -24,7 +24,7 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
     /// The file window over a web page, and who waits for it to close.
     enum Window {
         case saving(BackupFile, CheckedContinuation<URL?, Never>)
-        case choosing(CheckedContinuation<URL?, Never>)
+        case choosing(several: Bool, CheckedContinuation<[URL], Never>)
     }
     private(set) var window: Window?
 
@@ -102,8 +102,12 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
             return try json(["copies": saved == nil ? nil : file.copies])
         case "openBackup":
             try noWindow()
-            guard let chosen = await withCheckedContinuation({ window = .choosing($0) }) else { return #"{"copies":null}"# }
+            guard let chosen = await withCheckedContinuation({ window = .choosing(several: false, $0) }).first else { return #"{"copies":null}"# }
             return try json(try await backups.take(chosen))
+        case "importPrices":
+            try noWindow()
+            let chosen = await withCheckedContinuation { window = .choosing(several: true, $0) }
+            if !chosen.isEmpty { try updates.importPrices(chosen) }
         case "restoreBackup":
             try await backups.restore()
             updates.start(.links)
@@ -117,12 +121,15 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
 
     private func noWindow() throws { if window != nil { throw Problem("Another window is still open.") } }
 
-    /// `file` is the one that was saved or chosen, if any.
-    func fileWindowClosed(_ file: URL?) {
+    /// `files` are those that were saved or chosen, if any.
+    func fileWindowClosed(_ files: [URL]) {
         switch window {
-        case .saving(_, let closed), .choosing(let closed):
+        case .saving(_, let closed):
             window = nil
-            closed.resume(returning: file)
+            closed.resume(returning: files.first)
+        case .choosing(_, let closed):
+            window = nil
+            closed.resume(returning: files)
         case nil: break
         }
     }

@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
@@ -29,6 +30,17 @@ uint64_t hash(const std::vector<Value>& row, size_t columns) {
     }
     return out;
 }
+
+/// The listings whose prices your own file keeps.
+const char* const MATTERING = "SELECT id_product FROM copy UNION SELECT id_product FROM order_line UNION SELECT id_product FROM list_card "
+                              "UNION SELECT p.id_product FROM deck_card d JOIN product p ON p.scryfall_id = d.scryfall_id";
+const std::string PRICES = "low, trend, avg, avg1, avg7, avg30, low_foil, trend_foil, avg_foil, avg1_foil, avg7_foil, avg30_foil";
+/// The same, as Cardmarket's file calls them.
+const char* const PRICE_FIELDS[] = {"low", "trend", "avg", "avg1", "avg7", "avg30", "low-foil", "trend-foil", "avg-foil", "avg1-foil", "avg7-foil", "avg30-foil"};
+const char* const EVIDENCE = "INSERT INTO price_evidence (id_product, has_nonfoil, has_foil) VALUES (?,?,?) "
+                             "ON CONFLICT(id_product) DO UPDATE SET has_nonfoil = excluded.has_nonfoil OR has_nonfoil, "
+                             "has_foil = excluded.has_foil OR has_foil WHERE excluded.has_nonfoil > has_nonfoil OR excluded.has_foil > has_foil";
+constexpr size_t LOW = 0, TREND = 1, LOW_FOIL = 6, TREND_FOIL = 7;
 
 /// A tag's name in one spelling: "Mana_Rock " -> "mana-rock".
 std::string tagName(std::string_view name) {
@@ -143,27 +155,116 @@ void Catalog::importProducts(const std::string& file) {
 }
 
 /// One guide a day counts, the first one read.
-void Catalog::importPrices(const std::string& file) {
+void Catalog::importPrices(const FilePart& file) {
     std::string date, createdAt;
     int64_t count = 0;
-    auto point = db.prepare("INSERT OR IGNORE INTO price_point (id_product, guide_date, low, trend, avg, avg1, avg7, avg30, "
-                            "low_foil, trend_foil, avg_foil, avg1_foil, avg7_foil, avg30_foil) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-    auto evidence = db.prepare("INSERT INTO price_evidence (id_product, has_nonfoil, has_foil) VALUES (?,?,?) "
-                               "ON CONFLICT(id_product) DO UPDATE SET has_nonfoil = excluded.has_nonfoil OR has_nonfoil, "
-                               "has_foil = excluded.has_foil OR has_foil WHERE excluded.has_nonfoil > has_nonfoil OR excluded.has_foil > has_foil");
+    auto point = db.prepare("INSERT OR IGNORE INTO price_point (id_product, guide_date, " + PRICES + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+    auto evidence = db.prepare(EVIDENCE);
     readList(file, "priceGuides", [&](const std::string& made) {
         createdAt = made;
         date = made.substr(0, 10);
         return db.value("SELECT 1 FROM price_snapshot WHERE guide_date = ?", date).empty();
     }, [&](const Json& p) {
         auto id = whole(p, "idProduct");
-        auto trend = cents(p, "trend"), trendFoil = cents(p, "trend-foil");
-        point.run(id, date, cents(p, "low"), trend, cents(p, "avg"), cents(p, "avg1"), cents(p, "avg7"), cents(p, "avg30"), cents(p, "low-foil"),
-                  trendFoil, cents(p, "avg-foil"), cents(p, "avg1-foil"), cents(p, "avg7-foil"), cents(p, "avg30-foil"));
-        evidence.run(id, trend.has_value(), trendFoil.has_value());
+        point.bind(1, id);
+        point.bind(2, date);
+        for (int i = 0; i < 12; i++) point.bind(3 + i, cents(p, PRICE_FIELDS[i]));
+        point.step();
+        evidence.run(id, cents(p, "trend").has_value(), cents(p, "trend-foil").has_value());
         count++;
     });
-    if (count) db.change("INSERT INTO price_snapshot (guide_date, created_at, source_file_id, product_count) VALUES (?,?,0,?)", date, createdAt, count);
+    if (!count) return;
+    db.change("INSERT INTO price_snapshot (guide_date, created_at, source_file_id, product_count) VALUES (?,?,0,?)", date, createdAt, count);
+    if (keepsWhole(date)) {
+        db.change("INSERT OR REPLACE INTO past_guide (guide, guide_date, whole) VALUES (JULIANDAY(?1) - 2440587.5, ?1, 1)", date);
+        db.change("INSERT OR IGNORE INTO past_price SELECT JULIANDAY(?1) - 2440587.5, id_product, low, trend, low_foil, trend_foil FROM price_point "
+                  "WHERE guide_date = ?1 AND COALESCE(low, trend, low_foil, trend_foil) IS NOT NULL", date);
+    }
+}
+
+/// The first guide that was read of its week.
+bool Catalog::keepsWhole(const std::string& date) {
+    return db.value("SELECT 1 FROM past_guide WHERE whole AND CAST(JULIANDAY(guide_date) / 7 AS INTEGER) = CAST(JULIANDAY(?) / 7 AS INTEGER)", date).empty();
+}
+
+Catalog::PastPrices Catalog::importPastPrices(const std::vector<std::string>& files, const std::function<void(size_t, size_t)>& step) {
+    PastPrices out;
+    std::vector<FilePart> all;
+    for (auto& file : files) try {
+        for (auto& part : parts(file)) all.push_back(part);
+    } catch (const std::exception&) { out.unread.push_back(FilePart(file).name); }
+    for (size_t i = 0; i < all.size(); i++) {
+        if (step) step(i, all.size());
+        std::string date;
+        try {
+            date = importPastGuide(all[i]);
+        } catch (const std::exception&) {
+            out.unread.push_back(all[i].name);
+            continue;
+        }
+        if (date.empty()) {
+            out.known++;
+            continue;
+        }
+        out.days++;
+        if (out.first.empty() || date < out.first) out.first = date;
+        out.last = std::max(out.last, date);
+    }
+    return out;
+}
+
+std::string Catalog::importPastGuide(const FilePart& file) {
+    struct Row {
+        int64_t id;
+        std::optional<int64_t> cents[12];
+    };
+    std::string date;
+    bool old = false, all = false;
+    int64_t guide = 0;
+    std::vector<Row> mine;
+    std::unordered_set<int64_t> mattering;
+    // the two files can't be changed as one, so the day only counts as read (past_guide) once both have its prices
+    db.transaction([&] {
+        auto price = db.prepare("INSERT OR IGNORE INTO past_price VALUES (?,?,?,?,?,?)"), evidence = db.prepare(EVIDENCE);
+        readList(file, "priceGuides", [&](const std::string& made) {
+            date = made.substr(0, 10);
+            if (db.value("SELECT DATE(?)", date) != date) throw std::runtime_error("no date");
+            if (!db.value("SELECT 1 FROM price_snapshot WHERE guide_date = ?1 UNION ALL SELECT 1 FROM past_guide WHERE guide_date = ?1", date).empty()) {
+                date.clear();
+                return false;
+            }
+            old = db.value("SELECT ? < DATE(MAX(guide_date), '-8 days') FROM price_snapshot", date) == "1";
+            if (!old) return false;
+            all = keepsWhole(date);
+            guide = std::stoll(db.value("SELECT CAST(JULIANDAY(?) - 2440587.5 AS INTEGER)", date));
+            for (auto ids = db.prepare(MATTERING); ids.step();) mattering.insert(ids.integer(0));
+            return true;
+        }, [&](const Json& p) {
+            Row row{whole(p, "idProduct").value_or(0), {}};
+            for (int i = 0; i < 12; i++) row.cents[i] = cents(p, PRICE_FIELDS[i]);
+            auto& c = row.cents;
+            evidence.run(row.id, c[TREND].has_value(), c[TREND_FOIL].has_value());
+            if (all && (c[LOW] || c[TREND] || c[LOW_FOIL] || c[TREND_FOIL])) price.run(guide, row.id, c[LOW], c[TREND], c[LOW_FOIL], c[TREND_FOIL]);
+            if (mattering.contains(row.id)) mine.push_back(row);
+        });
+    });
+    if (old) {
+        db.transaction([&] {
+            auto write = db.prepare("INSERT OR IGNORE INTO price_history (id_product, guide_date, " + PRICES + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+            for (auto& row : mine) {
+                write.bind(1, row.id);
+                write.bind(2, date);
+                for (int i = 0; i < 12; i++) write.bind(3 + i, row.cents[i]);
+                write.step();
+            }
+        });
+        db.change("INSERT INTO past_guide (guide, guide_date, whole) VALUES (?,?,?)", guide, date, all);
+    } else if (!date.empty()) {
+        // of the last days the whole guide is kept, as if it had been fetched then
+        db.transaction([&] { importPrices(file); });
+        keepPriceHistory();
+    }
+    return date;
 }
 
 /// A label holds the cards of its Scryfall tags and of every tag below those, as Scryfall's own search has it.
@@ -247,13 +348,17 @@ void Catalog::refreshSearch() {
 void Catalog::refreshPrices() {
     auto latest = db.value("SELECT MAX(guide_date) FROM price_snapshot");
     if (latest.empty()) return;
+    // a day that is let go below still counts as read
+    db.change("INSERT OR IGNORE INTO past_guide (guide, guide_date, whole) SELECT JULIANDAY(guide_date) - 2440587.5, guide_date, 0 FROM price_snapshot");
     // whole guides: every day of the last week (for "this week's movers"), one a week for a month (for "since last month")
     db.change("DELETE FROM price_snapshot WHERE guide_date < DATE(?1, '-8 days') AND guide_date NOT IN "
               "(SELECT MIN(guide_date) FROM price_snapshot WHERE guide_date >= DATE(?1, '-38 days') GROUP BY CAST(JULIANDAY(guide_date) / 7 AS INTEGER))", latest);
     db.change("DELETE FROM price_point WHERE guide_date NOT IN (SELECT guide_date FROM price_snapshot)");
 
-    // your own cards know a month back from your file, also when this phone hasn't fetched prices for a month yet
-    auto previous = db.value("SELECT MAX(guide_date) FROM (SELECT guide_date FROM price_snapshot UNION SELECT guide_date FROM price_history) "
+    // a guide of every card of about a month ago, or else what your own file knows of your cards then
+    auto previous = db.value("SELECT MAX(guide_date) FROM (SELECT guide_date FROM price_snapshot UNION SELECT guide_date FROM past_guide WHERE whole) "
+                             "WHERE guide_date BETWEEN DATE(?1, '-40 days') AND DATE(?1, '-30 days')", latest);
+    if (previous.empty()) previous = db.value("SELECT MAX(guide_date) FROM (SELECT guide_date FROM price_snapshot UNION SELECT guide_date FROM price_history) "
                              "WHERE guide_date <= DATE(?, '-30 days')", latest);
     if (previous.empty()) previous = db.value("SELECT MIN(guide_date) FROM price_snapshot");
     auto script = this->script("current_prices.sql");
@@ -273,9 +378,7 @@ void Catalog::refreshPrices() {
 /// Copies the prices of cards that matter to you to your own file, which keeps them for good. Its own transaction, as it
 /// changes the other file; when it is missed, the next update does it.
 void Catalog::keepPriceHistory() {
-    db.change("INSERT OR IGNORE INTO price_history SELECT * FROM price_point WHERE id_product IN ("
-              "SELECT id_product FROM copy UNION SELECT id_product FROM order_line UNION SELECT id_product FROM list_card "
-              "UNION SELECT p.id_product FROM deck_card d JOIN product p ON p.scryfall_id = d.scryfall_id)");
+    db.change(std::string("INSERT OR IGNORE INTO price_history SELECT * FROM price_point WHERE id_product IN (") + MATTERING + ")");
 }
 
 size_t Catalog::writeCardList(const std::string& file) {

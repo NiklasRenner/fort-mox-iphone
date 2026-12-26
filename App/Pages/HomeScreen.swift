@@ -243,7 +243,7 @@ struct UpdateLine: View {
                 Text(step + (part.map { " \(Int($0 * 100))%" } ?? ""))
             }
             .font(.geist(13)).monospacedDigit().foregroundStyle(Color.quiet).padding(.top, 2)
-        case .idle(let error?): Text(error).font(.geist(13)).foregroundStyle(Color.down).padding(.top, 2)
+        case .idle(let error?, _): Text(error).font(.geist(13)).foregroundStyle(Color.down).padding(.top, 2)
         case .idle: EmptyView()
         }
     }
