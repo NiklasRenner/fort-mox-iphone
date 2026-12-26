@@ -71,7 +71,7 @@ final class Navigator {
     var paths: [Tab: [Route]] = [:] {
         didSet {
             guard paths != oldValue else { return }
-            (typing, swipe) = (false, nil)
+            (typing, swipe, switched) = (false, nil, false)
             bars = bars.filter { key, _ in key.route.map { paths[key.tab]?.contains($0) == true } ?? true }
         }
     }
@@ -94,6 +94,8 @@ final class Navigator {
         var part: Double? { if case .dragging(let part) = self { part } else { nil } }
     }
     var swipe: Swipe?
+    /// The last thing that changed the bar's page was another tab.
+    private(set) var switched = false
 
     var barInFront: BarKey { BarKey(tab: tab, route: paths[tab]?.last) }
     var barBehind: BarKey { BarKey(tab: tab, route: paths[tab]?.dropLast().last) }
@@ -154,7 +156,8 @@ final class Navigator {
 
     func show(_ tab: Tab, _ path: [Route]? = nil) {
         visited.insert(tab)
-        (self.tab, instead) = (tab, false)
+        (switched, instead) = (tab != self.tab, false)
+        self.tab = tab
         if let path { paths[tab] = path }
     }
 

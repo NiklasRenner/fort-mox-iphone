@@ -129,13 +129,13 @@ private struct Patient: CustomAnimation {
     private struct Clock: AnimationStateKey {
         static var defaultValue: (seen: TimeInterval, played: TimeInterval) { (0, 0) }
     }
-    static let spring = Spring(duration: 0.5, bounce: 0.24)
+    var spring = Spring(duration: 0.5, bounce: 0.24)
 
     func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
         var clock = context.state[Clock.self]
         clock = (time, clock.played + min(max(0, time - clock.seen), 1 / 30))
         context.state[Clock.self] = clock
-        return clock.played < Self.spring.settlingDuration ? Self.spring.value(target: value, time: clock.played) : nil
+        return clock.played < spring.settlingDuration ? spring.value(target: value, time: clock.played) : nil
     }
 }
 
@@ -159,8 +159,11 @@ struct FlowBar: View {
         let now = part.map { shape(front).toward(shape(under), still ? $0.rounded() : $0) } ?? shape(front)
         let pieces = part.map { [Piece(key: front, look: look, shown: clamp(1 - 2.2 * $0)), Piece(key: under, look: navigator.look(under), shown: clamp(2.2 * $0 - 1.2))] } ?? [Piece(key: front, look: look, shown: 1)]
 
+        // the field back into the tabs is two moves after each other, which take longer
+        let motion = navigator.switched && look.search == nil ? Patient(spring: Spring(duration: 0.65, bounce: 0.24)) : Patient()
+
         Blobs(shape: now, total: total, pieces: pieces, front: front, look: look, typing: typing, swiping: part != nil, navigator: navigator, onScan: onScan, place: $place)
-            .animation(part == nil && !still ? Animation(Patient()) : nil, value: now)
+            .animation(part == nil && !still ? Animation(motion) : nil, value: now)
             .animation(.snappy(duration: 0.25), value: typing)
             .id(still ? front : nil)  // without motion, one bar fades into the next
             .transition(.opacity)
@@ -182,8 +185,10 @@ private struct Blobs: View, Animatable {
     /// How the middle gets from one shape to the next. They only differ on the way, so this may change while nothing moves.
     private enum Way {
         case straight
-        /// Between two tabs: the field rises out of its tab as a drop, comes loose and spreads; or it goes into the one you tapped.
-        case drop
+        /// To the tab with the field: that rises out of the tab as a drop, comes loose and spreads.
+        case rise
+        /// To a tab without it: the field draws together, and then sinks into that tab as a drop.
+        case sink
         /// From the field above the tabs to a page: it draws together first and then comes down, clear of the left part.
         case arc
     }
@@ -222,30 +227,38 @@ private struct Blobs: View, Animatable {
             x *= 2 - part
             width = total - x - end
             if up > 0 { up *= 1 + part }
-        case .drop:
+        case .rise, .sink:
             // all of it on the tabs, less as they go
-            let part = clamp(spread), wide = clamp(2 * part - 1), open = wide * wide * (3 - 2 * wide), much = clamp(shape.tabs)
+            let part = clamp(spread), much = clamp(shape.tabs)
             let tab = (total - 78) / Double(Tab.allCases.count), from = 4 + tab * (Double(Tab.allCases.firstIndex(of: source) ?? 0) + 0.5)
             let size = 64 + (width - 64) * open, center = from + (x + width / 2 - from) * open
             x += (center - size / 2 - x) * much
             width += (size - width) * much
             height += (56 + 4 * open - height) * much
-            up *= 1 + 1.8 * (1 - part) * much
+            // on its way down it stays up until it has drawn together
+            let float = way == .rise ? up * (1 + 1.8 * (1 - part)) : 70 * (1 - pow(1 - part, 5)) + 30 * part * (1 - part) + max(0, up - 70)
+            up += (float - up) * much
         }
         return CGRect(x: x, y: (60 - height) / 2 - up, width: max(40, width), height: height)
     }
     /// Between two tabs: 0 without a field, 1 with it.
     private var spread: Double { (shape.width - (total - 70)) / 70 }
+    /// Between two tabs: 0 while the field is a drop, 1 when it is as wide as it gets.
+    private var open: Double {
+        let start = way == .rise ? 0.5 : 0.2, wide = clamp((spread - start) / (1 - start))
+        return wide * wide * (3 - 2 * wide)
+    }
     /// 0 at rest, 1 half-way: how much the parts stick together.
     private var sticky: Double {
         switch way {
         case .straight: clamp(4 * shape.tabs * (1 - shape.tabs))
-        case .drop: clamp(5 * spread * (1 - spread))
+        case .rise: clamp(5 * spread * (1 - spread))
+        case .sink: clamp(5 * spread * (1 - spread)) * (1 - open)
         case .arc: 0
         }
     }
     /// The middle is somewhere else than hidden under the left part.
-    private var apart: Double { way == .drop && tabs ? clamp(shape.up / 4) : clamp((abs(middle.minX) + abs(middle.width - left.width) + abs(middle.minY) + abs(60 - middle.height)) / 8) }
+    private var apart: Double { (way == .rise || way == .sink) && tabs ? clamp(shape.up / 4) : clamp((abs(middle.minX) + abs(middle.width - left.width) + abs(middle.minY) + abs(60 - middle.height)) / 8) }
     /// While you type on a tab, the tabs make room for the field.
     private var hidden: Bool { typing && tabs }
     /// VoiceOver still finds what is only transparent. One of these at each part, as an outer "not hidden" wins over an inner "hidden".
@@ -263,7 +276,7 @@ private struct Blobs: View, Animatable {
         .onChange(of: front) { old, new in
             guard resting else { return }  // half-way it goes on, or back, the way it came
             source = new.tab
-            way = new.route != nil ? (old.route == nil && shape.up > 0 ? .arc : .straight) : old.route == nil ? .drop : .straight
+            way = new.route != nil ? (old.route == nil && shape.up > 0 ? .arc : .straight) : old.route == nil ? (shape.up > 0 ? .sink : .rise) : .straight
         }
         .onChange(of: swiping) { if swiping, resting { way = .straight } }
     }
@@ -332,7 +345,7 @@ private struct Blobs: View, Animatable {
 
     /// What is in the middle only shows once that has come out from under the left part.
     private func room(for piece: Piece) -> Double {
-        piece.key.route != nil ? clamp(1.8 - 2.6 * shape.tabs) : typing ? 1 : way == .drop ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
+        piece.key.route != nil ? clamp(1.8 - 2.6 * shape.tabs) : typing ? 1 : way == .rise || way == .sink ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
     }
 
     private var tabRow: some View {
