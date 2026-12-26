@@ -37,7 +37,7 @@ struct DestinationFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if kinds.count > 1 {
-                Choice(name: "Where", value: $destination.kind, options: kinds.map { ($0, $0.word.capitalized) }, wide: true).padding(.horizontal, Screen.margin).padding(.bottom, 14)
+                Choice(name: "Where", value: $destination.kind, options: kinds.map { ($0, $0.word.capitalized) }, wide: true).padding(.horizontal, Screen.margin).padding(.bottom, Screen.fieldGap)
             }
             FieldName("Which \(destination.kind.word)").padding(.horizontal, Screen.margin)
             HStack(spacing: 8) {
@@ -80,13 +80,6 @@ private struct FillDestination: ViewModifier {
 extension View {
     /// Reads the places there are. Unless you say what comes `first`, that is the one you came from, or used last.
     func fills(_ destination: Binding<Destination>, kinds: [PlaceKind], first: PlaceKey? = nil) -> some View { modifier(FillDestination(destination: destination, kinds: kinds, first: first)) }
-}
-
-/// The small word above a field.
-struct FieldName: View {
-    let name: String
-    init(_ name: String) { self.name = name }
-    var body: some View { Text(name).font(.geist(13)).foregroundStyle(Color.quiet).padding(.bottom, 8).accessibilityAddTraits(.isHeader) }
 }
 
 private struct NewPlace: ViewModifier {

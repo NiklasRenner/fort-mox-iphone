@@ -90,7 +90,7 @@ struct SelectBar: View {
         BottomBar(fade: 230) {
             VStack(spacing: 10) {
                 HStack {
-                    Text("\(Format.plural(count, "card")) selected").font(.grenze(23)).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
+                    Text("\(Format.plural(count, "card")) selected").font(.grenze(24)).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button(action: onAll) { Pill(title: "Select all") }
                 }

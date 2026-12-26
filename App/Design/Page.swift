@@ -177,9 +177,10 @@ struct Heading<Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        HStack {
-            Text("\(title)\(Text(count.map { " (\($0))" } ?? "").font(.geist(18)).foregroundStyle(Color.quiet))").font(.geist(18, .semibold)).accessibilityAddTraits(.isHeader)
-            Spacer()
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.grenze(24)).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if let count { Text(Format.count(count)).monospacedDigit().foregroundStyle(Color.quiet) }
+            Spacer(minLength: 8)
             trailing
         }
         .frame(minHeight: 44)

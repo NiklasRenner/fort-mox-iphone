@@ -80,6 +80,16 @@ const ownedTile = (e: OwnedRow): Tile => tile(e.card, e.cardFoil ?? e.foil, e.qu
   nos: e.copies.flatMap((c) => c.nos), total: e.valueCents, ...(e.pricedQuantity > 0 && { paid: e.paidCents, gain: gain(e) }),
 })
 
+/** A card you looked at. */
+export interface CardSeen { idProduct: number; foil: boolean }
+
+/** These cards as they are now, in the same order. Ones that no longer exist are left out. */
+export async function tiles(seen: CardSeen[]): Promise<Tile[]> {
+  if (!seen.length) return []
+  const found = await catalog.summaries(seen.map((s) => s.idProduct)), owned = ownedCounts(await collection.entries())
+  return seen.flatMap(({ idProduct, foil }) => { const c = found.get(idProduct); return c ? [tile(c, foil, owned.of(c, foil))] : [] })
+}
+
 // ----- Home -----
 
 /** A collection or a list, with the cards that came last. */

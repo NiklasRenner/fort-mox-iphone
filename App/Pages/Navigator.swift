@@ -102,6 +102,16 @@ final class Navigator {
         UserDefaults.standard.set(try? JSONEncoder().encode(place), forKey: "add.place")
     }
 
+    // MARK: cards you looked at
+
+    /// Newest first. Only this phone knows them: they aren't in the backup.
+    private(set) var seen = UserDefaults.standard.data(forKey: "cards.seen").flatMap { try? JSONDecoder().decode([CardSeen].self, from: $0) } ?? []
+
+    func saw(_ card: CardSeen) {
+        seen = Array(([card] + seen.filter { $0 != card }).prefix(20))
+        UserDefaults.standard.set(try? JSONEncoder().encode(seen), forKey: "cards.seen")
+    }
+
     // MARK: moving about
 
     /// The tab you are on takes you back to its own page, and from there to its top.

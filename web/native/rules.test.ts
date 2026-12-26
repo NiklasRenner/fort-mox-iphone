@@ -79,6 +79,7 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
       facts: ['#410'], prices: [{ foil: false, paid: 80 }, { foil: true, paid: null }], inCollections: [{ quantity: 3, gain: 60, value: 300, place: 'My collection', line: 'Normal · NM' }], onLists: [], inDecks: [],
       printings: [{ current: true, tile: { copies: 3 } }],
     })
+    expect(await ask('tiles', [{ idProduct: 3, foil: true }, { idProduct: 987654, foil: false }])).toMatchObject([{ name: 'Gix, Yawgmoth Praetor', foil: true }])
     expect(await ask('setOf', 3)).toMatchObject([{ name: 'Gix, Yawgmoth Praetor' }])
     await ask('movers', { limit: 5 })
 

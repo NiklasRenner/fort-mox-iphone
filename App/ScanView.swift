@@ -265,8 +265,8 @@ private struct ScannedPanel: View {
 
     private func words(_ title: String, _ more: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.geist(15, .semibold))
-            if let more { Text(more).font(.geist(14)).monospacedDigit().foregroundStyle(Color.quiet) }
+            Text(title).font(.geist(15, .medium))
+            if let more { Text(more).font(.geist(13)).monospacedDigit().foregroundStyle(Color.quiet) }
         }
         .lineLimit(2)
     }

@@ -36,7 +36,7 @@ struct DecksScreen: View {
         let width = screen.width - 2 * Screen.margin
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(deck.name).font(.grenze(25)).lineLimit(1)
+                Text(deck.name).font(.grenze(24)).lineLimit(1)
                 Spacer()
                 ManaCost(cost: deck.colors, size: 18)
             }
@@ -93,19 +93,22 @@ struct DeckImportSheet: View {
         SheetTitle(title: into == nil ? "Import a deck" : "Import into this deck") {
             PasteButton(payloadType: String.self) { texts in Task { @MainActor in text = texts.first ?? text } }.buttonBorderShape(.capsule).tint(.chosen)
         }
-        VStack(alignment: .leading, spacing: 0) {
-            Text("In Moxfield: More, Export, Copy plain text. The first card becomes the commander, the sideboard the maybeboard.").font(.geist(14)).foregroundStyle(Color.quiet).padding(.bottom, 8)
+        VStack(alignment: .leading, spacing: Screen.fieldGap) {
+            Text("In Moxfield: More, Export, Copy plain text. The first card becomes the commander, the sideboard the maybeboard.").font(.geist(14)).foregroundStyle(Color.quiet)
             if into == nil {
-                FormRow(name: "Name") { TextField("Name", text: $name, prompt: Text(guessed).foregroundStyle(Color.quiet)).multilineTextAlignment(.trailing) }
-                FormRow(name: "Format") {
-                    Menu { Picker("Format", selection: $format) { ForEach(DeckFormats.all, id: \.0) { Text($0.1).tag($0.0) } } } label: { Pill(title: DeckFormats.all.first { $0.0 == format }?.1 ?? format, icon: .down) }
+                HStack(alignment: .top, spacing: 14) {
+                    SheetField("Name") { TextField("Name", text: $name, prompt: Text(guessed).foregroundStyle(Color.quiet)).padding(.horizontal, 15).frame(height: 44).background(Color.field, in: .capsule) }
+                    SheetField("Format") {
+                        Menu { Picker("Format", selection: $format) { ForEach(DeckFormats.all, id: \.0) { Text($0.1).tag($0.0) } } } label: { Pill(title: DeckFormats.all.first { $0.0 == format }?.1 ?? format, icon: .down) }
+                    }
                 }
-            } else { Toggle("Replace the deck's cards", isOn: $replace).frame(height: 60) }
-            TextEditor(text: $text).font(.geist(15)).scrollContentBackground(.hidden).autocorrectionDisabled().textInputAutocapitalization(.never)
-                .padding(10).background(Color.button, in: .rect(cornerRadius: 16))
-                .overlay(alignment: .topLeading) { if text.isEmpty { Text(verbatim: "1 Caesar, Legion's Emperor (PIP) 529 *F*\n1 Arcane Signet (PIP) 356\n…").foregroundStyle(Color.quiet.opacity(0.7)).padding(.horizontal, 15).padding(.vertical, 18).allowsHitTesting(false) } }
-                .padding(.top, 14)
-                .accessibilityLabel("Deck list")
+            } else { Toggle("Replace the deck's cards", isOn: $replace) }
+            SheetField("Cards") {
+                TextEditor(text: $text).font(.geist(15)).scrollContentBackground(.hidden).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .padding(10).background(Color.field, in: .rect(cornerRadius: 16))
+                    .overlay(alignment: .topLeading) { if text.isEmpty { Text(verbatim: "1 Caesar, Legion's Emperor (PIP) 529 *F*\n1 Arcane Signet (PIP) 356\n…").foregroundStyle(Color.quiet.opacity(0.7)).padding(.horizontal, 15).padding(.vertical, 18).allowsHitTesting(false) } }
+                    .accessibilityLabel("Deck list")
+            }
         }
         .padding(.horizontal, Screen.margin)
         BigButton(title: busy ? "Importing" : lines > 0 ? "Import \(Format.plural(lines, "line"))" : "Import") {
@@ -119,7 +122,7 @@ struct DeckImportSheet: View {
                 } catch { trouble = error.localizedDescription }
             }
         }
-        .disabled(busy || lines == 0).padding(Screen.margin)
+        .disabled(busy || lines == 0).padding(.horizontal, Screen.margin).padding(.vertical, 10)
     }
 
     /// A deck needs a name: the first card's, which is the commander in a Moxfield export.
@@ -147,12 +150,12 @@ struct DeckImportSheet: View {
             dismiss()
             if into == nil { open(report.deckId) }
         }
-        .padding(Screen.margin)
+        .padding(.horizontal, Screen.margin).padding(.vertical, 10)
     }
 
     @ViewBuilder private func lines(_ title: String, _ list: [DeckLineProblem]) -> some View {
         if !list.isEmpty {
-            Text("\(title) (\(list.count))").font(.geist(17, .semibold)).padding(.top, 10)
+            Text("\(title) (\(list.count))").font(.grenze(24)).padding(.top, 10)
             ForEach(Array(list.enumerated()), id: \.offset) { _, line in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line.raw.trimmingCharacters(in: .whitespaces))

@@ -22,15 +22,12 @@ struct AddSheet: View {
     @State private var amount = 1
     @State private var paid: Int?
     @State private var board = DeckBoard.main
-    /// What the fields need, so that the sheet is no higher.
-    @State private var height: CGFloat = 420
     @State private var busy = false
     @State private var trouble: String?
     @AppStorage("add.condition") private var condition = grades[0]
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.screen) private var screen
 
     private var kind: PlaceKind { destination.kind }
     private var kinds: [PlaceKind] { into.map { [$0.kind] } ?? (got.isEmpty ? PlaceKind.allCases : [.collection]) }
@@ -53,31 +50,24 @@ struct AddSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    head
-                    if into == nil { DestinationFields(destination: $destination, kinds: kinds) }
-                    if let view {
-                        PrintingStrip(printings: view.printings, cheapest: view.cheapest, any: kind == .list, chosen: any ? nil : printing ?? 0) { (printing, untouched) = ($0, false) }
-                        if kind == .deck {
-                            field("Goes in") { Choice(name: "Goes in", value: $board, options: [(.main, "Main deck")] + (view.canBeCommander ? [(.commander, "Commander")] : []) + [(.maybe, "Maybe")], wide: true) }
-                        }
-                        HStack(alignment: .top, spacing: 14) {
-                            field("Finish") { FinishChoiceField(finishes: finishes, chosen: chosen) { finish = $0 } }
-                            field("Amount") { Amount(value: $amount) }.fixedSize()
-                        }
-                        if kind == .collection { ConditionAndPaid(condition: $condition, paid: $paid) }
-                    }
+        SheetForm(ready: view != nil) {
+            head
+            if into == nil { DestinationFields(destination: $destination, kinds: kinds) }
+            if let view {
+                PrintingStrip(printings: view.printings.map { PrintingStrip.Option($0) }, any: kind == .list ? .some(view.cheapest) : nil, chosen: any ? nil : printing ?? 0) { (printing, untouched) = ($0, false) }
+                if kind == .deck {
+                    SheetField("Goes in") { Choice(name: "Goes in", value: $board, options: DeckBoard.choices(commander: view.canBeCommander), wide: true) }.padding(.horizontal, Screen.margin)
                 }
-                .padding(.top, 26).padding(.bottom, 12)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if view != nil { height = $0 } }
+                HStack(alignment: .top, spacing: 14) {
+                    SheetField("Finish") { FinishChoiceField(finishes: finishes, chosen: chosen) { finish = $0 } }
+                    SheetField("Amount") { Amount(value: $amount) }.fixedSize()
+                }
+                .padding(.horizontal, Screen.margin)
+                if kind == .collection { ConditionAndPaid(condition: $condition, paid: $paid) }
             }
-            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
-            BigButton(title: destination.chosen.map { "Add to \($0.name)" } ?? "Add", action: add)
-                .lineLimit(1).disabled(view == nil || destination.chosen == nil || busy).padding(.horizontal, Screen.margin).padding(.vertical, 10)
+        } actions: {
+            BigButton(title: destination.chosen.map { "Add to \($0.name)" } ?? "Add", action: add).lineLimit(1).disabled(view == nil || destination.chosen == nil || busy)
         }
-        .sheetLook([.height(height + 74 + screen.bottom)])  // with the button
         .fills($destination, kinds: kinds, first: into)
         .task { do { view = try await shell.rules.addView(idProduct) } catch { trouble = error.localizedDescription } }
         .trouble($trouble)
@@ -87,21 +77,13 @@ struct AddSheet: View {
         HStack(spacing: 12) {
             CardPicture(address: shown?.image, width: 40, name: "")
             VStack(alignment: .leading, spacing: 2) {
-                Text(view?.name ?? " ").font(.grenze(23)).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
-                Text([shown?.setName, shown?.label].compactMap { $0 }.joined(separator: " · ")).font(.geist(14)).foregroundStyle(Color.quiet)
+                Text(view?.name ?? " ").font(.grenze(24)).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                Text([shown?.setName, shown?.label].compactMap { $0 }.joined(separator: " · ")).font(.geist(13)).foregroundStyle(Color.quiet)
             }
             .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Text(Format.money(price)).font(.geist(16, .medium)).monospacedDigit().fixedSize()
         }
         .frame(minHeight: 56).padding(.horizontal, Screen.margin)
-    }
-
-    private func field(_ name: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            FieldName(name)
-            content()
-        }
-        .padding(.leading, name == "Amount" ? 0 : Screen.margin).padding(.trailing, name == "Finish" ? 0 : Screen.margin)
     }
 
     private func add() {
@@ -123,45 +105,69 @@ struct AddSheet: View {
 }
 
 /// The printings of a card side by side; a list can also take any.
-private struct PrintingStrip: View {
-    let printings: [PrintingChoice], cheapest: Int?
-    let any: Bool
+struct PrintingStrip: View {
+    struct Option {
+        let label: String
+        var image: String?
+        var price: Int?
+        var foil = false
+    }
+    let printings: [Option]
+    /// The lowest price of any printing, where any will do.
+    var any: Int??
     let chosen: Int?
     let pick: (Int?) -> Void
 
     var body: some View {
         if printings.count > 1 {
+            let priced = printings.contains { $0.price != nil }
             VStack(alignment: .leading, spacing: 0) {
                 FieldName("Printing").padding(.horizontal, Screen.margin)
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 10) {
-                        if any {
-                            option(nil, "Any, from", cheapest) { Color.button.frame(width: 72, height: 101).overlay { Text("Any").font(.geist(15, .medium)) }.clipShape(.rect(cornerRadius: 5)) }
-                        }
-                        ForEach(Array(printings.enumerated()), id: \.element.idProduct) { i, printing in
-                            option(i, printing.label.replacingOccurrences(of: "#", with: ""), printing.finishes.first?.value, foil: printing.finishes.first?.finish != .nonfoil) { CardPicture(address: printing.image, width: 72, name: printing.label) }
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 10) {
+                            if let any {
+                                option(nil, "Any, from", priced ? .some(any) : nil) { Color.button.frame(width: 72, height: 101).overlay { Text("Any").font(.geist(15, .medium)) }.clipShape(.rect(cornerRadius: 5)) }
+                            }
+                            ForEach(Array(printings.enumerated()), id: \.offset) { i, printing in
+                                option(i, printing.label, priced ? .some(printing.price) : nil, foil: printing.foil) { CardPicture(address: printing.image, width: 72, name: printing.label) }.id(i)
+                            }
                         }
                     }
+                    .onAppear { if let chosen, chosen > 2 { reader.scrollTo(chosen, anchor: .center) } }
                 }
-                .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin, for: .scrollContent).frame(height: 142)
+                .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin, for: .scrollContent).frame(height: priced ? 142 : 125)
             }
         }
     }
 
-    private func option(_ i: Int?, _ label: String, _ price: Int?, foil: Bool = false, @ViewBuilder _ picture: () -> some View) -> some View {
+    private func option(_ i: Int?, _ label: String, _ price: Int??, foil: Bool = false, @ViewBuilder _ picture: () -> some View) -> some View {
         Button { pick(i) } label: {
             VStack(alignment: .leading, spacing: 1) {
-                picture().padding(3).overlay { if i == chosen { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.ink, lineWidth: 2) } }.padding(-3).padding(.bottom, 5)
+                picture().ringed(i == chosen, width: 72).padding(.bottom, 5)
                 Text(label).font(.geist(12)).foregroundStyle(Color.quiet)
-                HStack(spacing: 3) {
-                    Text(Format.money(price)).font(.geist(13, .medium)).monospacedDigit()
-                    if foil { FoilMark(name: "Foil") }
+                if let price {
+                    HStack(spacing: 3) {
+                        Text(Format.money(price)).font(.geist(13, .medium)).monospacedDigit()
+                        if foil { FoilMark(name: "Foil") }
+                    }
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.8).frame(width: 72, alignment: .leading).padding(.top, 3)
         }
         .accessibilityAddTraits(i == chosen ? .isSelected : [])
     }
+}
+
+extension PrintingStrip.Option {
+    init(_ printing: PrintingChoice) {
+        let first = printing.finishes.first
+        self.init(label: printing.label.replacingOccurrences(of: "#", with: ""), image: printing.image, price: first?.value, foil: first != nil && first?.finish != .nonfoil)
+    }
+}
+
+extension DeckBoard {
+    static func choices(commander: Bool) -> [(DeckBoard, String)] { [(.main, "Main deck")] + (commander ? [(.commander, "Commander")] : []) + [(.maybe, "Maybe")] }
 }
 
 extension AnyFinish {
@@ -184,27 +190,13 @@ private struct FinishChoiceField: View {
     }
 }
 
-private struct Amount: View {
-    @Binding var value: Int
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Button { value -= 1 } label: { Text(verbatim: "−").font(.geist(20)).frame(width: 46, height: 44).contentShape(.rect) }.disabled(value <= 1).opacity(value <= 1 ? 0.4 : 1).accessibilityLabel("One fewer")
-            Text("\(value)").font(.geist(16, .medium)).monospacedDigit().frame(minWidth: 40)
-            Button { value += 1 } label: { Text(verbatim: "+").font(.geist(20)).frame(width: 46, height: 44).contentShape(.rect) }.disabled(value >= 999).accessibilityLabel("One more")
-        }
-        .background(Color.field, in: .capsule)
-    }
-}
-
 struct ConditionAndPaid: View {
     @Binding var condition: String
     @Binding var paid: Int?
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 0) {
-                FieldName("Condition")
+            SheetField("Condition") {
                 HStack(spacing: 6) {
                     ForEach(grades, id: \.self) { grade in
                         Button { condition = grade } label: { Text(grade).font(.geist(14, .medium)).frame(width: 48, height: 44).background(condition == grade ? Color.chosen : .button, in: .capsule).contentShape(.capsule) }
@@ -212,10 +204,7 @@ struct ConditionAndPaid: View {
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 0) {
-                FieldName("Paid for each, €")
-                NumberField(hint: "Unknown", value: $paid, read: Format.cents(typed:), write: { Format.decimal(Double($0) / 100) })
-            }
+            SheetField("Paid for each, €") { NumberField(hint: "Unknown", value: $paid, read: Format.cents(typed:), write: { Format.decimal(Double($0) / 100) }) }
         }
         .padding(.horizontal, Screen.margin)
     }
@@ -274,12 +263,12 @@ struct AddManySheet: View {
         VStack(spacing: 0) {
             SheetTitle(title: "Add \(Format.plural(count, "card"))") {}
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Screen.fieldGap) {
                     if into == nil { DestinationFields(destination: $destination, kinds: kinds) }
                     switch destination.kind {
                     case .collection: ConditionAndPaid(condition: $condition, paid: $paid)
-                    case .list: Choice(name: "Printing", value: $any, options: [(true, "Any printing"), (false, "These printings")], wide: true).padding(.horizontal, Screen.margin)
-                    case .deck: Choice(name: "Goes in", value: $board, options: [(.main, "Main deck"), (.maybe, "Maybe")], wide: true).padding(.horizontal, Screen.margin)
+                    case .list: SheetField("Printing") { Choice(name: "Printing", value: $any, options: [(true, "Any printing"), (false, "These printings")], wide: true) }.padding(.horizontal, Screen.margin)
+                    case .deck: SheetField("Goes in") { Choice(name: "Goes in", value: $board, options: DeckBoard.choices(commander: false), wide: true) }.padding(.horizontal, Screen.margin)
                     }
                     LazyVStack(spacing: 0) { ForEach($picks) { pick in row(pick) } }.padding(.top, 4)
                 }
@@ -312,7 +301,7 @@ struct AddManySheet: View {
                     Text(Format.money(card.value)).font(.geist(15, .medium)).monospacedDigit()
                     Icon.down.view(16, line: 2).foregroundStyle(Color.quiet).rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
-                .frame(minHeight: 70).padding(.horizontal, Screen.margin).contentShape(.rect)
+                .frame(height: 70).padding(.horizontal, Screen.margin).contentShape(.rect)
             }
             .accessibilityHint(isOpen ? "Closes it" : "Change only this card")
             if isOpen, let view = views[card.id] { details(pick, view) }
@@ -330,7 +319,7 @@ struct AddManySheet: View {
         let card = pick.wrappedValue
         let at = view.printings.firstIndex { $0.idProduct == card.idProduct || $0.finishes.contains { $0.idProduct == card.idProduct } } ?? 0, printing = view.printings[at]
         if !(destination.kind == .list && any) {
-            PrintingStrip(printings: view.printings, cheapest: view.cheapest, any: false, chosen: at) { i in if let i { choose(pick, view.printings[i], card.finish) } }
+            PrintingStrip(printings: view.printings.map { PrintingStrip.Option($0) }, chosen: at) { i in if let i { choose(pick, view.printings[i], card.finish) } }
         }
         HStack(spacing: 14) {
             if !(destination.kind == .list && any) { FinishChoiceField(finishes: printing.finishes.compactMap { AnyFinish(rawValue: $0.finish.rawValue) }, chosen: card.finish) { choose(pick, printing, $0) } } else { Spacer() }

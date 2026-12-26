@@ -6,6 +6,7 @@ struct DeckCardSheet: View {
     let page: DeckPage?
     let cardId: Int
     @State private var printings: [DeckPrinting] = []
+    @State private var loaded = false
     @State private var trouble: String?
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
@@ -14,68 +15,58 @@ struct DeckCardSheet: View {
     private var row: DeckRow? { page?.sections.lazy.flatMap(\.rows).first { $0.id == cardId } }
 
     var body: some View {
-        ScrollView {
-            if let row { content(row) }
+        SheetForm(ready: loaded) {
+            if let card = row?.card { fields(card) }
+        } actions: {
+            HStack(spacing: 10) {
+                if let card = row?.card, let product = card.idProduct {
+                    Button {
+                        dismiss()
+                        navigator.push(.card(product, foil: card.finish != .nonfoil))
+                    } label: { Pill(title: "Open the card's page") }
+                }
+                Spacer()
+                RoundButton(.trash, "Remove from the deck") { change(DeckCardChange(quantity: 0)) }
+            }
         }
-        .scrollIndicators(.hidden)
-        .sheetLook([.height(640), .large])
         .trouble($trouble)
-        .task { if let oracle = row?.card.oracleId { printings = (try? await shell.rules.deckPrintings(oracle)) ?? [] } }
+        .task {
+            if let oracle = row?.card.oracleId { printings = (try? await shell.rules.deckPrintings(oracle)) ?? [] }
+            loaded = true
+        }
         .onChange(of: row == nil) { if row == nil { dismiss() } }
     }
 
-    private func content(_ row: DeckRow) -> some View {
-        let card = row.card
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 16) {
-                CardPicture(address: card.imageNormal, width: 130, name: card.name)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(card.name).font(.grenze(25)).fixedSize(horizontal: false, vertical: true)
-                    ManaCost(cost: card.manaCost, size: 16)
-                    Text(card.typeLine ?? "").font(.geist(14))
-                    Text("\(card.setName ?? ""), \(card.setCode?.uppercased() ?? "") \(card.collectorNumber ?? "")").font(.geist(13)).foregroundStyle(Color.quiet)
-                    Text(card.unitValueCents.map { Format.money($0) + (card.quantity > 1 ? " × \(card.quantity)" : "") } ?? "No price").font(.geist(17, .medium)).monospacedDigit()
-                    Text(card.owned == 0 ? "Not in your collection" : "You have \(card.owned), this printing \(card.ownedPrinting)").font(.geist(13)).foregroundStyle(card.owned == 0 ? Color.ember : .quiet)
-                    ForEach(row.problems, id: \.self) { Text("! \($0)").font(.geist(13)).foregroundStyle(Color.ember) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+    /// The same fields, in the same order, as when you add a card.
+    @ViewBuilder private func fields(_ card: DeckCard) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            CardPicture(address: card.imageNormal, width: 130, name: card.name)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(card.name).font(.grenze(24)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                ManaCost(cost: card.manaCost, size: 16)
+                Text(card.typeLine ?? "")
+                Text([card.setName, "\(card.setCode?.uppercased() ?? "") #\(card.collectorNumber ?? "")"].compactMap { $0 }.joined(separator: " · ")).font(.geist(13)).foregroundStyle(Color.quiet)
+                Text(card.unitValueCents.map { Format.money($0) + (card.quantity > 1 ? " × \(card.quantity)" : "") } ?? "No price").font(.geist(16, .medium)).monospacedDigit()
+                Text(card.owned == 0 ? "Not in your collection" : "You have \(card.owned), this printing \(card.ownedPrinting)").font(.geist(13)).foregroundStyle(card.owned == 0 ? Color.ember : .quiet)
+                ForEach(row?.problems ?? [], id: \.self) { Text("! \($0)").font(.geist(13)).foregroundStyle(Color.ember) }
             }
-            .padding(.horizontal, Screen.margin).padding(.top, 30)
-            VStack(spacing: 0) {
-                FormRow(name: "Copies") {
-                    Counter(value: Binding { card.quantity } set: { change(DeckCardChange(quantity: $0)) })
-                    Button { change(DeckCardChange(quantity: 0)) } label: { Pill(title: "Remove") }
-                }
-                FormRow(name: "Board") {
-                    Choice(name: "Board", value: Binding { card.board } set: { move(card, to: $0) },
-                           options: [(.main, "Deck")] + (card.canBeCommander || card.board == .commander ? [(.commander, "Commander")] : []) + [(.maybe, "Maybe")])
-                }
-                if card.finishes.count > 1 {
-                    FormRow(name: "Finish") {
-                        Choice(name: "Finish", value: Binding { card.finish } set: { change(DeckCardChange(scryfallId: card.scryfallId, finish: $0)) }, options: card.finishes.map { ($0, Self.name($0)) })
-                    }
-                }
-            }
-            .padding(.horizontal, Screen.margin).padding(.top, 14)
-            if printings.count > 1 {
-                Heading(title: "Printing", count: printings.count)
-                ScrollViewReader { reader in
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 10) { ForEach(printings) { printing in option(printing, card) } }
-                    }
-                    .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin, for: .scrollContent).frame(height: 164)
-                    .onAppear { reader.scrollTo(card.scryfallId, anchor: .center) }
-                }
-            }
-            if let product = card.idProduct {
-                Button {
-                    dismiss()
-                    navigator.push(.card(product, foil: card.finish != .nonfoil))
-                } label: { Pill(title: "Open the card's page") }
-                    .padding(.horizontal, Screen.margin).padding(.top, 18)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.bottom, 24)
+        .padding(.horizontal, Screen.margin)
+        PrintingStrip(printings: printings.map { .init(label: "\($0.setCode.uppercased()) \($0.collectorNumber)", image: $0.imageNormal) }, chosen: printings.firstIndex { $0.id == card.scryfallId }) { i in
+            if let i { choose(printings[i], card) }
+        }
+        SheetField("Goes in") {
+            Choice(name: "Goes in", value: Binding { card.board } set: { move(card, to: $0) }, options: DeckBoard.choices(commander: card.canBeCommander || card.board == .commander), wide: true)
+        }
+        .padding(.horizontal, Screen.margin)
+        HStack(alignment: .top, spacing: 14) {
+            SheetField("Finish") {
+                Choice(name: "Finish", value: Binding { card.finish } set: { change(DeckCardChange(scryfallId: card.scryfallId, finish: $0)) }, options: card.finishes.map { ($0, Self.name($0)) }, wide: true)
+            }
+            SheetField("Amount") { Amount(value: Binding { card.quantity } set: { change(DeckCardChange(quantity: $0)) }) }.fixedSize()
+        }
+        .padding(.horizontal, Screen.margin)
     }
 
     private static func name(_ finish: DeckFinish) -> String {
@@ -86,22 +77,10 @@ struct DeckCardSheet: View {
         }
     }
 
-    private func option(_ printing: DeckPrinting, _ card: DeckCard) -> some View {
-        let on = printing.id == card.scryfallId
-        return Button {
-            // the finish stays if this printing comes in it
-            let comesIn = (printing.finishes ?? "nonfoil").split(separator: ",").compactMap { DeckFinish(rawValue: String($0)) }
-            change(DeckCardChange(scryfallId: printing.id, finish: comesIn.contains(card.finish) ? card.finish : comesIn.first ?? .nonfoil))
-        } label: {
-            VStack(spacing: 4) {
-                CardPicture(address: printing.imageNormal, width: 96, name: "\(printing.setName) \(printing.collectorNumber)")
-                    .overlay { if on { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.ember, lineWidth: 2.5) } }
-                Text("\(printing.setCode.uppercased()) \(printing.collectorNumber)").font(.geist(13)).foregroundStyle(on ? Color.ink : .quiet).lineLimit(1)
-            }
-            .frame(width: 96)
-        }
-        .id(printing.id)
-        .accessibilityAddTraits(on ? .isSelected : [])
+    /// The finish stays if this printing comes in it.
+    private func choose(_ printing: DeckPrinting, _ card: DeckCard) {
+        let comesIn = (printing.finishes ?? "nonfoil").split(separator: ",").compactMap { DeckFinish(rawValue: String($0)) }
+        change(DeckCardChange(scryfallId: printing.id, finish: comesIn.contains(card.finish) ? card.finish : comesIn.first ?? .nonfoil))
     }
 
     private func change(_ change: DeckCardChange) {
@@ -132,7 +111,7 @@ struct CardFinder: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SearchField(text: $text, hint: "Card name", focus: $typing).frame(height: 48).background(Color.button, in: .capsule).padding(.horizontal, Screen.margin)
+            SearchField(text: $text, hint: "Card name", focus: $typing).frame(height: 48).background(Color.field, in: .capsule).padding(.horizontal, Screen.margin)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(found, id: \.idProduct) { card in
@@ -145,9 +124,9 @@ struct CardFinder: View {
                                 }
                                 .lineLimit(1)
                                 Spacer(minLength: 0)
-                                Text(Format.money(card.value ?? card.valueFoil)).font(.geist(14)).monospacedDigit()
+                                Text(Format.money(card.value ?? card.valueFoil)).font(.geist(15, .medium)).monospacedDigit()
                             }
-                            .frame(minHeight: 66).overlay(alignment: .bottom) { Hairline() }.contentShape(.rect)
+                            .frame(height: 70).overlay(alignment: .bottom) { Hairline() }.contentShape(.rect)
                         }
                     }
                     if found.isEmpty, asked.count >= 2 { Text("No card matches.").foregroundStyle(Color.quiet).padding(.top, 24) }

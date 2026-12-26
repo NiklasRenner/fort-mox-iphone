@@ -23,19 +23,19 @@ struct FilterSheet: View {
                 Button { asked.clear() } label: { Pill(title: "Clear") }.disabled(asked.active == 0).opacity(asked.active == 0 ? 0.5 : 1)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: Screen.fieldGap) {
                     part("Sort") { SidewaysRow { ForEach(sorts, id: \.0) { sort, name in sortPill(sort, name) } } }
                     part("Colour") { colours }
                     part("Type") { SidewaysRow { ForEach(Self.types, id: \.self) { type in toggle(type, in: \.types, type) } } }
                     part("Rarity") { SidewaysRow { ForEach(Self.rarities, id: \.self) { rarity in toggle(rarity, in: \.rarities, rarity.capitalized) } } }
-                    HStack(alignment: .top, spacing: 18) {
-                        part("Value, €", inset: 0) {
+                    HStack(alignment: .top, spacing: 14) {
+                        SheetField("Value, €") {
                             HStack(spacing: 8) {
                                 NumberField(hint: "from", value: $asked.minCents, read: Format.cents(typed:), write: euro)
                                 NumberField(hint: "to", value: $asked.maxCents, read: Format.cents(typed:), write: euro)
                             }
                         }
-                        part("Released", inset: 0) {
+                        SheetField("Released") {
                             HStack(spacing: 8) {
                                 NumberField(hint: "from", value: $asked.fromYear, read: year, write: { "\($0)" })
                                 NumberField(hint: "to", value: $asked.toYear, read: year, write: { "\($0)" })
@@ -44,7 +44,7 @@ struct FilterSheet: View {
                     }
                     .padding(.horizontal, Screen.margin)
                     if asked.mine {
-                        part("Finish of your copy") { Choice(name: "Finish", value: $asked.finish, options: [(.all, "Any"), (.nonfoil, "Non-foil"), (.foil, "Foil")], wide: true).padding(.horizontal, Screen.margin) }
+                        part("Finish of your copy") { Choice(name: "Finish", value: $asked.finish, options: [(.all, "Any"), (.nonfoil, "Normal"), (.foil, "Foil")], wide: true).padding(.horizontal, Screen.margin) }
                         part("Since bought") { Choice(name: "Since bought", value: $asked.gain, options: [(.all, "Any"), (.up, "Gained"), (.down, "Lost")], wide: true).padding(.horizontal, Screen.margin) }
                         part("Bought") {
                             SidewaysRow { ForEach(Self.bought, id: \.0) { when, name in Button { asked.bought = when } label: { Pill(title: name, on: asked.bought == when) }.accessibilityAddTraits(asked.bought == when ? .isSelected : []) } }
@@ -74,12 +74,12 @@ struct FilterSheet: View {
         }
     }
 
-    private func part(_ name: String, inset: CGFloat = Screen.margin, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(name).font(.geist(13)).foregroundStyle(Color.quiet).padding(.horizontal, inset).accessibilityAddTraits(.isHeader)
+    /// Its name is in line with the page; what is in it may scroll to the edges.
+    private func part(_ name: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FieldName(name).padding(.horizontal, Screen.margin)
             content()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var sorts: [(CardsSort, String)] {
@@ -133,7 +133,7 @@ struct NumberField: View {
 
     var body: some View {
         TextField(hint, text: $text, prompt: Text(hint).foregroundStyle(Color.quiet))
-            .keyboardType(.decimalPad).font(.geist(15)).monospacedDigit().padding(.horizontal, 15).frame(height: 44).background(Color.button, in: .capsule)
+            .keyboardType(.decimalPad).font(.geist(15)).monospacedDigit().padding(.horizontal, 15).frame(height: 44).background(Color.field, in: .capsule)
             .onChange(of: text) { if value != read(text) { value = read(text) } }
             .onChange(of: value, initial: true) { if value != read(text) { text = value.map(write) ?? "" } }
     }
@@ -157,7 +157,7 @@ private struct SyntaxSheet: View {
                         Button { pick(row.example) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(row.prefix).font(.geist(15, .semibold))
+                                    Text(row.prefix).font(.geist(15, .medium))
                                     Spacer()
                                     Text(row.example).font(.geist(14)).foregroundStyle(Color.ember)
                                 }

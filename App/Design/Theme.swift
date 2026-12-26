@@ -42,6 +42,8 @@ struct Screen: Equatable {
     /// Room that the clock and the home bar take.
     var top: CGFloat = 59, bottom: CGFloat = 34
     static let margin: CGFloat = 16
+    /// Between one field of a sheet and the next.
+    static let fieldGap: CGFloat = 16
     /// What a page leaves free at its end for the floating bar.
     static let barRoom: CGFloat = 104
 }

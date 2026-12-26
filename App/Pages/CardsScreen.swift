@@ -51,7 +51,8 @@ struct CardsScreen: View {
     init(asked: CardsAsked, kind: Kind) {
         self.kind = kind
         _asked = State(initialValue: asked)
-        _adding = State(initialValue: if case .adding = kind { true } else { false })
+        let adding = if case .adding = kind { true } else { false }
+        _adding = State(initialValue: adding)
     }
 
     private var place: PlaceKey? { if case .place(let place) = kind { place } else { nil } }

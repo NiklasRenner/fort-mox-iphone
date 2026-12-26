@@ -204,6 +204,74 @@ extension View {
     }
 }
 
+/// Fields that scroll if they must, and what to do with them underneath. The sheet is no higher than that.
+struct SheetForm<Fields: View, Actions: View>: View {
+    var title: String?
+    /// Everything is there: until then the height says nothing.
+    var ready = true
+    @ViewBuilder let fields: Fields
+    @ViewBuilder let actions: Actions
+    @State private var height: CGFloat = 0
+    @Environment(\.screen) private var screen
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let title { SheetTitle(title: title) {} }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Screen.fieldGap) { fields }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, title == nil ? 26 : 4).padding(.bottom, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
+            actions.frame(height: 54).padding(.horizontal, Screen.margin).padding(.vertical, 10)
+        }
+        .sheetLook([.height((ready ? height : 340) + (title == nil ? 0 : 76) + 74 + screen.bottom)])
+    }
+}
+
+/// A field of a sheet, under a small word that says what it is.
+struct SheetField<Content: View>: View {
+    let name: String
+    @ViewBuilder let content: Content
+
+    init(_ name: String, @ViewBuilder content: () -> Content) { (self.name, self.content) = (name, content()) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FieldName(name)
+            content
+        }
+    }
+}
+
+struct FieldName: View {
+    let name: String
+    init(_ name: String) { self.name = name }
+    var body: some View { Text(name).font(.geist(13)).foregroundStyle(Color.quiet).padding(.bottom, 8).accessibilityAddTraits(.isHeader) }
+}
+
+extension View {
+    /// The line around the card that is chosen, just outside it, so that it shows on every colour of border.
+    func ringed(_ on: Bool, width: CGFloat) -> some View {
+        overlay { if on { RoundedRectangle(cornerRadius: width * 0.046 + 3).strokeBorder(Color.ink, lineWidth: 2).padding(-3) } }
+    }
+}
+
+/// How many: 1 and up.
+struct Amount: View {
+    @Binding var value: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { value -= 1 } label: { Text(verbatim: "−").font(.geist(20)).frame(width: 46, height: 44).contentShape(.rect) }.disabled(value <= 1).opacity(value <= 1 ? 0.4 : 1).accessibilityLabel("One fewer")
+            Text("\(value)").font(.geist(16, .medium)).monospacedDigit().frame(minWidth: 40)
+            Button { value += 1 } label: { Text(verbatim: "+").font(.geist(20)).frame(width: 46, height: 44).contentShape(.rect) }.disabled(value >= 999).accessibilityLabel("One more")
+        }
+        .background(Color.field, in: .capsule)
+    }
+}
+
 /// The title of a sheet, with buttons beside it.
 struct SheetTitle<Trailing: View>: View {
     let title: String

@@ -12,6 +12,8 @@ struct HomeScreen: View {
     @State private var scanned: [ScannedCard] = []
     @State private var shelves: [PlaceKey: CardList] = [:]
     @AppStorage("home.shows") private var shown = Shown.collections
+    /// The cards you looked at last.
+    @State private var seen = CardList("Recently viewed", [])
     @State private var making = false
     @State private var at: Int?
 
@@ -26,12 +28,17 @@ struct HomeScreen: View {
             .frame(height: 52).padding(.horizontal, Screen.margin)
             if let home {
                 if home.cards == 0, home.lists.isEmpty, home.collections.count < 2, scanned.isEmpty { nothingYet } else { filled(home) }
+                if !seen.tiles.isEmpty {
+                    Heading(title: seen.name)
+                    TileShelf(list: seen)
+                }
                 Legal()
             }
         }
-        .reading(0) {
-            let read = try await shell.rules.home(), waiting = try await shell.rules.scanned().cards
+        .reading(navigator.seen) {
+            let read = try await shell.rules.home(), waiting = try await shell.rules.scanned().cards, looked = try await shell.rules.tiles(navigator.seen)
             shelves = Dictionary(uniqueKeysWithValues: read.collections.map { (PlaceKey(kind: .collection, id: $0.id), CardList($0.name, $0.tiles)) } + read.lists.map { (PlaceKey(kind: .list, id: $0.id), CardList($0.name, $0.tiles)) })
+            if seen.tiles != looked { seen = CardList(seen.name, looked) }
             (home, scanned) = (read, waiting)
         }
         .newPlace($making, shown == .lists ? .list : .collection) { navigator.push(.place($0)) }
@@ -76,7 +83,7 @@ struct HomeScreen: View {
                     Text(shelf.name).font(.grenze(24)).lineLimit(1)
                     Text(Format.count(shelf.cards)).foregroundStyle(Color.quiet)
                     Spacer(minLength: 8)
-                    Text(Format.money(shelf.valueCents)).font(.geist(16, .medium)).fixedSize()
+                    Text(Format.money(shelf.valueCents)).font(.geist(15, .medium)).fixedSize()
                     if let change = shelf.changeCents { ChangeText(percent: Format.percent(from: shelf.valueCents - change, to: shelf.valueCents), size: 14) }
                 }
                 .monospacedDigit().frame(height: 44).contentShape(.rect)
@@ -92,7 +99,7 @@ struct HomeScreen: View {
 
     private var nothingYet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your fort is empty").font(.grenze(28))
+            Text("Your fort is empty").font(.grenze(26))
             Text("Scan your cards, import your Cardmarket orders, or open a Fort Mox file.").foregroundStyle(Color.quiet)
             UpdateLine()
             BigButton(title: "Scan cards") { navigator.cover = .scanner }.padding(.top, 8)
@@ -170,25 +177,20 @@ struct AddScansSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SheetTitle(title: "Add \(Format.plural(scans.count, "card"))") {}
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    DestinationFields(destination: $destination, kinds: [.collection])
-                    ConditionAndPaid(condition: $condition, paid: $paid)
-                    VStack(spacing: 0) {
-                        if twice > 0 { question("Scanned twice in a row", "\(Format.plural(twice, "card")). Add them as extra copies?", $repeatsToo) }
-                        if owned > 0 { question("You have these already", "\(Format.plural(owned, "card")). Add them as extra copies?", $ownedToo) }
-                    }
-                    .padding(.horizontal, Screen.margin)
+        SheetForm(title: "Add \(Format.plural(scans.count, "card"))", ready: plan != nil) {
+            DestinationFields(destination: $destination, kinds: [.collection])
+            ConditionAndPaid(condition: $condition, paid: $paid)
+            if twice + owned > 0 {
+                VStack(spacing: 0) {
+                    if twice > 0 { question("Scanned twice in a row", "\(Format.plural(twice, "card")). Add them as extra copies?", $repeatsToo) }
+                    if owned > 0 { question("You have these already", "\(Format.plural(owned, "card")). Add them as extra copies?", $ownedToo) }
                 }
-                .padding(.top, 4)
+                .padding(.horizontal, Screen.margin)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            BigButton(title: title, action: add).lineLimit(1).disabled(plan == nil || destination.chosen == nil || busy).padding(.horizontal, Screen.margin).padding(.vertical, 10)
+        } actions: {
+            BigButton(title: title, action: add).lineLimit(1).disabled(plan == nil || destination.chosen == nil || busy)
         }
         .fills($destination, kinds: [.collection])
-        .sheetLook([.height(330 + (twice > 0 ? 70 : 0) + (owned > 0 ? 70 : 0)), .large])
         .trouble($trouble)
         .task(id: [repeatsToo, ownedToo]) {
             do {
@@ -225,7 +227,7 @@ struct AddScansSheet: View {
                 Text(more).font(.geist(13)).foregroundStyle(Color.quiet)
             }
         }
-        .frame(minHeight: 68).overlay(alignment: .top) { Hairline() }
+        .frame(minHeight: 70).overlay(alignment: .top) { Hairline() }
     }
 }
 

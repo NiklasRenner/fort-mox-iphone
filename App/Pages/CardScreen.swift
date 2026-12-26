@@ -21,6 +21,9 @@ struct CardScreen: View {
         case add, pickPrinting
         var id: Self { self }
     }
+    private struct SeenNow: Equatable {
+        let card: CardSeen, shown: Bool
+    }
     private static let width: CGFloat = 290, gap: CGFloat = 12
 
     init(id: Int, foil: Bool, list: CardList?) {
@@ -61,6 +64,10 @@ struct CardScreen: View {
             try Task.checkCancellation()
             if view?.idProduct != read.idProduct { showFoil = read.finishes.count > 1 ? foil || read.foilFirst : read.finishes.first == .foil }
             view = read
+        }
+        .task(id: SeenNow(card: CardSeen(idProduct: id, foil: foil), shown: view?.idProduct == id)) {
+            guard view?.idProduct == id, (try? await Task.sleep(for: .seconds(1))) != nil else { return }  // not those you only swipe past
+            navigator.saw(CardSeen(idProduct: id, foil: foil))
         }
         .task {
             guard list == nil, let tiles = try? await shell.rules.setOf(id) else { return }
@@ -127,13 +134,12 @@ struct CardScreen: View {
                         CardLink(tile: tile, list: others) {
                             VStack(alignment: .leading, spacing: 2) {
                                 CardPicture(address: tile.image, width: 128, name: tile.setName ?? tile.name)
-                                    .overlay { if printing.current { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.ember, lineWidth: 2.5) } }
                                     .overlay(alignment: .bottomTrailing) { if tile.copies > 0 { Badge(text: "×\(tile.copies)").padding(5) } }
-                                    .padding(.bottom, 5)
+                                    .ringed(printing.current, width: 128).padding(.bottom, 5)
                                 Text(tile.setName ?? " ").font(.geist(13)).foregroundStyle(Color.quiet)
                                 Text(Format.money(tile.value)).font(.geist(14, .medium)).monospacedDigit()
                             }
-                            .lineLimit(1).frame(width: 128, alignment: .leading)
+                            .lineLimit(1).frame(width: 128, alignment: .leading).padding(.top, 3)
                         }
                         .disabled(printing.current)
                         .accessibilityAddTraits(printing.current ? .isSelected : [])
@@ -141,7 +147,7 @@ struct CardScreen: View {
                 }
             }
             .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin, for: .scrollContent)
-            .frame(height: 226)
+            .frame(height: 229)
         }
     }
 
@@ -334,7 +340,7 @@ private struct CardPrices: View {
                     if view.prices.count > 1 { Choice(name: "Finish", value: $foil, options: [(false, "Normal"), (true, "Foil")]) } else if prices.foil { Text("Foil").foregroundStyle(Color.quiet) }
                 }
                 Group {
-                    Text(Format.money(reading?.cents ?? prices.trend)).font(.geist(40, .medium)).tracking(-0.8).monospacedDigit()
+                    Text(Format.money(reading?.cents ?? prices.trend)).font(.geist(38, .medium)).tracking(-0.8).monospacedDigit()
                     if let reading { Text("\(Format.day(reading.day))\(reading.estimated ? " (estimated)" : "")").foregroundStyle(Color.quiet) } else if points.count > 1, let percent = Format.percent(from: points.first?.cents, to: points.last?.cents) {
                         Text("\(Text(Format.change(percent)).foregroundStyle(Color.change(percent))) since \(Format.day(points[0].day))").foregroundStyle(Color.quiet)
                     } else { Text("Cardmarket's trend price").foregroundStyle(Color.quiet) }
@@ -411,7 +417,7 @@ private struct CardCopies: View {
             }
             .accessibilityLabel("Remove from \(row.place)")
         }
-        .frame(height: 74).overlay(alignment: .bottom) { Hairline() }.padding(.horizontal, Screen.margin)
+        .frame(height: 70).overlay(alignment: .bottom) { Hairline() }.padding(.horizontal, Screen.margin)
     }
 
     private var bin: some View { Icon.trash.view(20, line: 1.7).foregroundStyle(Color.quiet).frame(width: 40, height: 44, alignment: .trailing).contentShape(.rect) }
@@ -422,32 +428,6 @@ private struct CardCopies: View {
                 let done = try await shell.rules.removeCards(kind, nos: nos)
                 navigator.notice = Notice(text: "Removed \(done.count > 1 ? "\(done.count) " : "")from \(row.place)", undo: done.undo)
             } catch { trouble = error.localizedDescription }
-        }
-    }
-}
-
-/// A line of a form: what it is on the left, how to set it on the right.
-struct FormRow<Content: View>: View {
-    let name: String
-    @ViewBuilder let content: Content
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(name).foregroundStyle(Color.quiet)
-            Spacer(minLength: 0)
-            content
-        }
-        .frame(minHeight: 60).overlay(alignment: .bottom) { Hairline() }
-    }
-}
-
-struct Counter: View {
-    @Binding var value: Int
-    var lowest = 1
-    var body: some View {
-        HStack(spacing: 6) {
-            Button { value -= 1 } label: { Text(verbatim: "−").font(.geist(20)).frame(width: 44, height: 44).background(Color.button, in: .circle) }.disabled(value <= lowest).opacity(value <= lowest ? 0.4 : 1).accessibilityLabel("One fewer")
-            Text("\(value)").font(.geist(17, .medium)).monospacedDigit().frame(minWidth: 34)
-            Button { value += 1 } label: { Text(verbatim: "+").font(.geist(20)).frame(width: 44, height: 44).background(Color.button, in: .circle) }.accessibilityLabel("One more")
         }
     }
 }

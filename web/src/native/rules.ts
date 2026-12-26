@@ -25,7 +25,7 @@ import * as scans from '../phone/scans'
 import type { ScansInto } from '../phone/scans'
 import { status } from '../phone/shell'
 import * as pages from './pages'
-import type { AddView, CardsAsked, CardsFound, CardView, DeckFinds, DeckPage, DeckTile, HomeView, PlaceView, Scanned, ScanPlan, Tile } from './pages'
+import type { AddView, CardsAsked, CardSeen, CardsFound, CardView, DeckFinds, DeckPage, DeckTile, HomeView, PlaceView, Scanned, ScanPlan, Tile } from './pages'
 
 /** The number of what was just made. */
 export interface Made { id: number }
@@ -37,6 +37,8 @@ export interface Rules {
   cards(asked: CardsAsked): Promise<CardsFound>
   /** The cards of the same set, by number, the card itself among them. */
   setOf(idProduct: number): Promise<Tile[]>
+  /** Cards you looked at, as they are now. */
+  tiles(seen: CardSeen[]): Promise<Tile[]>
   cardView(idProduct: number): Promise<CardView>
   searchSyntax(): Promise<SyntaxRow[]>
   deckTiles(): Promise<DeckTile[]>

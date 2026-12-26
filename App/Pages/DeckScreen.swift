@@ -125,9 +125,9 @@ struct DeckScreen: View {
 
     @ViewBuilder private func cards(_ page: DeckPage) -> some View {
         HStack(spacing: 10) {
-            Text("Group").font(.geist(14)).foregroundStyle(Color.quiet)
+            Text("Group").font(.geist(13)).foregroundStyle(Color.quiet)
             Menu { Picker("Group", selection: $group) { Text("Type").tag(GroupBy.type); Text("None").tag(GroupBy.none) } } label: { Pill(title: group == .type ? "Type" : "None", icon: .down) }
-            Text("Sort").font(.geist(14)).foregroundStyle(Color.quiet).padding(.leading, 8)
+            Text("Sort").font(.geist(13)).foregroundStyle(Color.quiet).padding(.leading, 8)
             Menu {
                 Picker("Sort", selection: $sort) { ForEach(SortBy.allCases, id: \.self) { Text(Self.name($0)).tag($0) } }
             } label: { Pill(title: Self.name(sort), icon: .down) }
@@ -168,7 +168,7 @@ struct DeckScreen: View {
                 .init(name: "Remove", icon: .trash) { change("Removed") { try await shell.rules.removeCards(.deck, nos: Array(selected)) } },
             ])
             .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) {
-                ForEach([(DeckBoard.main, "Main deck"), (.commander, "Commander"), (.maybe, "Maybe")], id: \.0) { board, name in
+                ForEach(DeckBoard.choices(commander: true), id: \.0) { board, name in
                     Button(name) { change("Moved") { try await shell.rules.moveInDeck(id, nos: Array(selected), board: board) } }
                 }
             }
@@ -225,7 +225,7 @@ struct DeckStats: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading(title: "Mana curve") { Text("without lands").foregroundStyle(Color.quiet) }
+            Heading(title: "Mana curve") { Text("without lands").font(.geist(14)).foregroundStyle(Color.quiet) }
             curve.padding(.horizontal, Screen.margin)
             Heading(title: "Card types")
             VStack(spacing: 10) {
@@ -305,7 +305,7 @@ private struct ExportSheet: View {
                 UIPasteboard.general.string = text
                 copied = true
             }
-            .disabled(text.isEmpty).padding(Screen.margin)
+            .disabled(text.isEmpty).padding(.horizontal, Screen.margin).padding(.vertical, 10)
         }
         .sheetLook()
         .task { text = (try? await shell.rules.exportDeck(deckId)) ?? "" }

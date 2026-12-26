@@ -13,10 +13,10 @@ struct MarketScreen: View {
         Page(art: shown?.first.flatMap { Art($0.card.imageArtCrop, artist: $0.card.artist) } ?? (shown?.isEmpty == true ? .decks : nil), top: asked) {
             TitleRow(title: "Market") { Choice(name: "Direction", value: $falling, options: [(false, "Rising"), (true, "Falling")]) }
             Text(movers.flatMap { $0.from.isEmpty || $0.from == $0.to ? nil : "\(Format.day($0.from, year: $0.from.prefix(4) != $0.to.prefix(4))) to \(Format.day($0.to))" } ?? " ")
-                .font(.geist(14)).monospacedDigit().foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 4)
+                .monospacedDigit().foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 4)
             SidewaysRow(spacing: 10) {
                 Choice(name: "Era", value: Binding { asked.era ?? .all } set: { asked.era = $0 }, options: [(.modern, "Modern era"), (.preModern, "Pre-modern"), (.all, "All")])
-                Choice(name: "Finish", value: Binding { asked.foil ?? false } set: { asked.foil = $0 }, options: [(false, "Non-foil"), (true, "Foil")])
+                Choice(name: "Finish", value: Binding { asked.foil ?? false } set: { asked.foil = $0 }, options: [(false, "Normal"), (true, "Foil")])
                 Menu {
                     Picker("Lowest price", selection: $asked.minCents) { ForEach([100, 500, 2000, 5000], id: \.self) { Text("From \($0 / 100) €").tag(Int?.some($0)) } }
                 } label: { Pill(title: "From \((asked.minCents ?? 0) / 100) €", icon: .down) }
@@ -58,7 +58,7 @@ struct MarketScreen: View {
             .fixedSize()
             ChangeText(percent: mover.changePct, size: 14, digits: 0).frame(width: 58, alignment: .trailing)
         }
-        .lineLimit(1).monospacedDigit().frame(height: 68).overlay(alignment: .bottom) { Hairline() }.contentShape(.rect)
+        .lineLimit(1).monospacedDigit().frame(height: 70).overlay(alignment: .bottom) { Hairline() }.contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }
