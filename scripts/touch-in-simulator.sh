@@ -23,6 +23,9 @@ film=$!
 sleep 2
 touch testBar
 result=$?
+# once more for people who asked the phone for less motion
+xcrun simctl spawn "$phone" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+touch testBar || result=1
 kill -INT $film
 wait $film
 avconvert --source build/touch.mov --preset Preset960x540 --output build/film.mp4 --replace >/dev/null

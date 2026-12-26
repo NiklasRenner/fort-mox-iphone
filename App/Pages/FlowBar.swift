@@ -181,6 +181,8 @@ private struct Blobs: View, Animatable {
     let navigator: Navigator
     let onScan: () -> Void
     @Binding var place: Double
+    /// The first drawing of the necks takes the phone a good while, so that is done when the app starts, where you can't see it.
+    @State private var warm = false
     @Environment(\.screen) private var screen
 
     var animatableData: BarShape {
@@ -205,13 +207,14 @@ private struct Blobs: View, Animatable {
             row.padding(.horizontal, Screen.margin).padding(.bottom, typing ? 10 : -min(screen.bottom - 10, 8))
         }
         .frame(maxHeight: .infinity, alignment: .bottom)
+        .task { if (try? await Task.sleep(for: .seconds(1))) != nil { warm = true } }
     }
 
     private var row: some View {
         ZStack(alignment: .topLeading) {
             blob(middle).opacity(apart)
             blob(left).modifier(Gone(hidden: hidden))
-            if sticky > 0.02 { necks }
+            if sticky > 0.02 || !warm { necks.opacity(warm ? 1 : 0.02) }
             contents
             tabRow.modifier(Gone(hidden: hidden))
             back
@@ -231,7 +234,7 @@ private struct Blobs: View, Animatable {
         return Canvas { canvas, _ in
             canvas.translateBy(x: room.width, y: room.height)
             canvas.addFilter(.alphaThreshold(min: 0.5, color: Color(hex: 0x251D18)))
-            canvas.addFilter(.blur(radius: 11 * sticky))
+            canvas.addFilter(.blur(radius: warm ? 11 * sticky : 8))
             canvas.drawLayer { drops in
                 for box in [left, middle] { drops.fill(Path(roundedRect: box, cornerRadius: box.height / 2), with: .color(.black)) }
             }
@@ -308,8 +311,8 @@ private struct Blobs: View, Animatable {
         let turn = clamp(shape.plus), size = max(0.001, shape.button)
         return Button { if tabs { onScan() } else { navigator.bars[front]?.onAdd() } } label: {
             ZStack {
-                Icon.scan.view(27, line: 2).scaleEffect(1 - 0.5 * turn).rotationEffect(.degrees(90 * turn)).opacity(clamp(1 - 2 * turn))
-                Icon.plus.view(23, line: 2).scaleEffect(0.5 + 0.5 * turn).rotationEffect(.degrees(90 * turn - 90)).opacity(clamp(2 * turn - 1))
+                Icon.scan.view(27, line: 2).scaleEffect(1 - 0.5 * turn).rotationEffect(.degrees(90 * turn)).opacity(clamp(1.5 - 2.4 * turn))
+                Icon.plus.view(23, line: 2).scaleEffect(0.5 + 0.5 * turn).rotationEffect(.degrees(90 * turn - 90)).opacity(clamp(2.4 * turn - 0.9))
             }
             .foregroundStyle(Color.onEmber).frame(width: 60, height: 60)
             .background { Circle().fill(Color.ember).shadow(color: .black.opacity(0.45), radius: 12, y: 8) }

@@ -40,6 +40,9 @@ final class TouchCheck: XCTestCase {
         let mine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My collection'")).firstMatch
         XCTAssert(mine.waitForExistence(timeout: 5), "Home has no collection")
         step("into a collection") { mine.tap() }
+        step("hold a card") { at(0.25, 0.42).press(forDuration: 0.8) }
+        XCTAssert(app.staticTexts["1 card selected"].exists && !tab("Back").exists, "holding a card doesn't select it")
+        step("stop selecting") { tab("Stop selecting").tap() }
         step("add to it") { tab("Add cards").tap() }
         search("llanowar")
         step("back") { tab("Back").tap() }
