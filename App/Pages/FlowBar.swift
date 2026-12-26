@@ -117,6 +117,22 @@ struct BarShape: VectorArithmetic {
     func toward(_ other: Self, _ part: Double) -> Self { Self(n + (other.n - n) * part) }
 }
 
+/// A spring that waits while the app is busy. The page that comes in takes a moment to build, and an ordinary animation would
+/// have jumped to its end by then.
+private struct Patient: CustomAnimation {
+    private struct Clock: AnimationStateKey {
+        static var defaultValue: (seen: TimeInterval, played: TimeInterval) { (0, 0) }
+    }
+    static let spring = Spring(duration: 0.5, bounce: 0.24)
+
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        var clock = context.state[Clock.self]
+        clock = (time, clock.played + min(max(0, time - clock.seen), 1 / 30))
+        context.state[Clock.self] = clock
+        return clock.played < Self.spring.settlingDuration ? Self.spring.value(target: value, time: clock.played) : nil
+    }
+}
+
 private func clamp(_ value: Double) -> Double { min(1, max(0, value)) }
 
 // MARK: the bar
@@ -138,7 +154,7 @@ struct FlowBar: View {
         let pieces = part.map { [Piece(key: front, look: look, shown: clamp(1 - 2.2 * $0)), Piece(key: under, look: navigator.look(under), shown: clamp(2.2 * $0 - 1.2))] } ?? [Piece(key: front, look: look, shown: 1)]
 
         Blobs(shape: now, total: total, pieces: pieces, front: front, look: look, typing: typing, navigator: navigator, onScan: onScan, place: $place)
-            .animation(part == nil && !still ? .spring(duration: 0.5, bounce: 0.24) : nil, value: now)
+            .animation(part == nil && !still ? Animation(Patient()) : nil, value: now)
             .animation(.snappy(duration: 0.25), value: typing)
             .id(still ? front : nil)  // without motion, one bar fades into the next
             .transition(.opacity)
@@ -242,10 +258,15 @@ private struct Blobs: View, Animatable {
             }
             .frame(width: middle.width, height: middle.height).clipShape(.capsule)
             .offset(x: middle.minX, y: middle.minY)
-            .opacity(piece.shown)
+            .opacity(piece.shown * room(for: piece))
             .allowsHitTesting(piece.key == front).accessibilityHidden(piece.key != front)
-            .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.14)), removal: .opacity.animation(.easeOut(duration: 0.12))))
+            .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)), removal: .opacity.animation(.easeOut(duration: 0.12))))
         }
+    }
+
+    /// What is in the middle only shows once that has come out from under the left part.
+    private func room(for piece: Piece) -> Double {
+        piece.key.route != nil ? clamp(1.8 - 2.6 * shape.tabs) : typing ? 1 : clamp(shape.up / 35 - 1)
     }
 
     private var tabRow: some View {

@@ -15,36 +15,38 @@ final class TouchCheck: XCTestCase {
     }
 
     func testBar() {
-        continueAfterFailure = false
+        continueAfterFailure = true  // the film shows the rest
         app.launch()
         let tab = { (name: String) in self.app.buttons[name].firstMatch }
         XCTAssert(tab("Scan cards").waitForExistence(timeout: 30), "no tabs")
 
         step("to cards") { tab("Cards").tap() }
         tab("All cards").tap()
-        search("delver of secrets")
+        search("t:werewolf")
         step("into a card") { at(0.25, 0.4).tap() }
         XCTAssert(tab("Back").waitForExistence(timeout: 5), "no way back from a card")
         step("turn the card") { at(0.5, 0.35).tap() }
+        step("add the card") { tab("Add cards").tap() }
+        step("add it") { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to '")).firstMatch.tap() }
         step("swipe a bit and let go") { swipeBack(to: 0.35) }
-        XCTAssert(tab("Back").isHittable && !tab("Scan cards").exists, "the bar doesn't belong to the card, which is still there")
+        XCTAssert(tab("Back").isHittable && !tab("Decks").isHittable, "the bar doesn't belong to the card, which is still there")
         step("swipe back") { swipeBack(to: 0.8) }
-        XCTAssert(tab("Scan cards").isHittable && !tab("Back").exists, "the bar doesn't belong to the Cards page")
+        XCTAssert(tab("Decks").isHittable && !tab("Back").exists, "the bar doesn't belong to the Cards page")
         step("into a card again") { at(0.25, 0.4).tap() }
-        step("flick back") { at(0.005, 0.5).press(forDuration: 0.02, thenDragTo: at(0.6, 0.5), withVelocity: .fast, thenHoldForDuration: 0) }
-        XCTAssert(tab("Scan cards").isHittable, "a flick doesn't bring the tabs back")
+        step("flick back") { at(0, 0.6).press(forDuration: 0.02, thenDragTo: at(0.6, 0.5), withVelocity: .fast, thenHoldForDuration: 0) }
+        XCTAssert(tab("Decks").isHittable, "a flick doesn't bring the tabs back")
 
         step("home") { tab("Home").tap() }
-        step("into a collection") { app.staticTexts["My collection"].firstMatch.tap() }
+        step("into a collection") { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'My collection'")).firstMatch.tap() }
         step("add to it") { tab("Add cards").tap() }
         search("llanowar")
         step("back") { tab("Back").tap() }
         step("back home") { tab("Back").tap() }
-        XCTAssert(tab("Scan cards").isHittable, "the tabs aren't back")
+        XCTAssert(tab("Decks").isHittable, "the tabs aren't back")
     }
 
     private func at(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
-    private func swipeBack(to x: Double) { at(0.005, 0.5).press(forDuration: 0.05, thenDragTo: at(x, 0.5), withVelocity: 250, thenHoldForDuration: 0.5) }
+    private func swipeBack(to x: Double) { at(0, 0.6).press(forDuration: 0.05, thenDragTo: at(x, 0.5), withVelocity: 250, thenHoldForDuration: 0.5) }
 
     private func search(_ words: String) {
         step("type") {
