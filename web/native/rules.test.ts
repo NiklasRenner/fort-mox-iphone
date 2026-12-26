@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
 import { build } from 'vite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { Bridge } from '../dev/bridge.ts'
+import type { Bridge } from '../src/phone/db.ts'
 import { makePhone, program } from '../dev/phone.ts'
 import { misfit, readRules, toSwift } from './swift.ts'
 

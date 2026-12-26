@@ -38,8 +38,6 @@ jobs:
       FULL: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '--self-test' || '--pages' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Start the simulator, which takes a minute and a half
-        run: scripts/run-in-simulator.sh start
       - name: Tools
         run: |
           xcodebuild -version
@@ -61,6 +59,8 @@ jobs:
         run: npm ci --no-audit --no-fund && npm run build
         working-directory: web
       - run: xcodegen
+      - name: Start the simulator, which takes a minute and a half
+        run: scripts/run-in-simulator.sh start
       - name: Build for the simulator
         run: >
           xcodebuild build -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
