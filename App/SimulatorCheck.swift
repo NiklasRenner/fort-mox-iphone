@@ -120,7 +120,7 @@ struct SimulatorCheck {
         let owned = try await timed("collection") { try await rules.collection() }
         try check(owned.map(\.quantity).reduce(0, +) == 2500 && owned.allSatisfy { ($0.valueCents ?? 0) > 0 }, "the collection is wrong")
         _ = try await timed("collection again") { try await rules.collection() }
-        let found = try await timed("search") { try await rules.search(Search(q: "t:goblin", unique: true, sort: .priceDesc, limit: 60)) }
+        let found = try await timed("search") { try await rules.search(Search(q: "t:werewolf", unique: true, sort: .priceDesc, limit: 60)) }
         try check(found.cards.count == 60 && found.count > 400, "\(found.count) goblins")
         let card = try await timed("card") { try await rules.card(owned[0].card.idProduct) }
         try check(card.card == owned[0].card, "the card page has another card")
@@ -161,7 +161,7 @@ struct SimulatorCheck {
         try await look("01-home", also: 700) { navigator.show(.home, []) }
         try await look("02-cards", also: 900) { navigator.show(.cards, []) }
         var asked = CardsAsked.usual
-        (asked.mine, asked.q) = (false, "t:goblin")
+        (asked.mine, asked.q) = (false, "t:werewolf")
         try await look("03-search") { navigator.push(.cards(asked)) }
         if let window, let field = Self.field(in: window) {
             field.becomeFirstResponder()

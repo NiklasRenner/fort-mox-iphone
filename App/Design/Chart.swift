@@ -92,7 +92,7 @@ struct PriceChart: View {
     private struct Geometry {
         let points: [ChartPoint], size: CGSize
         private let low: Int, high: Int, below: CGFloat
-        private static let above: CGFloat = 26, right: CGFloat = 8
+        private static let above: CGFloat = 26, right = Screen.margin + 5  // the last dot ends where the words do
 
         init(points: [ChartPoint], paid: Int?, size: CGSize) {
             (self.points, self.size) = (points, size)

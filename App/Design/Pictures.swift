@@ -88,6 +88,39 @@ struct CardPicture: View {
     }
 }
 
+/// A card that turns over to its back.
+struct Turning: View {
+    let front: String?
+    /// The large picture, laid over the one that was there already.
+    var sharp: String?
+    let back: String?
+    let turned: Bool
+    let name: String
+    let width: CGFloat
+
+    var body: some View {
+        ZStack {
+            CardPicture(address: front, width: width, name: name)
+                .overlay { if let sharp, sharp != front { Picture(address: sharp, width: width).clipShape(.rect(cornerRadius: width * 0.046)) } }
+                .modifier(Side(angle: turned ? 180 : 0))
+            if let back { CardPicture(address: back, width: width, name: "\(name), back").modifier(Side(angle: turned ? 0 : -180)) }
+        }
+        .contentShape(.rect)
+    }
+
+    /// Only the side that faces you is there.
+    private struct Side: ViewModifier, Animatable {
+        var angle: Double
+        var animatableData: Double {
+            get { angle }
+            set { angle = newValue }
+        }
+        func body(content: Content) -> some View {
+            content.rotation3DEffect(.degrees(angle), axis: (0, 1, 0), perspective: 0.4).opacity(abs(angle) < 90 ? 1 : 0).accessibilityHidden(abs(angle) >= 90)
+        }
+    }
+}
+
 /// The art of a card, cut to the frame it gets.
 struct ArtPicture: View {
     let address: String?

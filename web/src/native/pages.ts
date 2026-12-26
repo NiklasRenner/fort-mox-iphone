@@ -80,8 +80,9 @@ const ownedTile = (e: OwnedRow): Tile => tile(e.card, e.cardFoil ?? e.foil, e.qu
 export interface HomeView {
   cards: number
   valueCents: number
-  /** Change of today's cards since about a month ago; null while there is nothing to compare with. */
-  monthCents: number | null
+  /** Change of today's cards since a day about a month ago, or the first day with prices; null while there is nothing to compare with. */
+  changeCents: number | null
+  since: string | null
   /** For the copies whose price you know. */
   paidCents: number
   gainCents: number
@@ -99,9 +100,9 @@ export async function home(): Promise<HomeView> {
   const [s, all, history] = await Promise.all([collection.summary(), collection.entries(), collection.valueHistory()])
   const moving = (up: boolean) => all.filter((e) => (e.unitValueCents ?? 0) >= MOVER_MIN_CENTS && (up ? (monthPct(e) ?? 0) > 0 : (monthPct(e) ?? 0) < 0))
     .sort((a, b) => (up ? 1 : -1) * ownedSorters.change(a, b)).slice(0, SHOWCASE).map(ownedTile)
+  const since = s.previousPriceDate && s.previousPriceDate !== s.priceDate ? s.previousPriceDate : null
   return {
-    cards: s.cards, valueCents: s.valueCents,
-    monthCents: s.previousPriceDate && s.previousPriceDate !== s.priceDate ? s.valueCents - s.valuePrevCents : null,
+    cards: s.cards, valueCents: s.valueCents, changeCents: since ? s.valueCents - s.valuePrevCents : null, since,
     paidCents: s.paidCents, gainCents: s.pricedValueCents - s.paidCents, history,
     recent: [...all].sort(ownedSorters.added).slice(0, SHOWCASE).map(ownedTile), rising: moving(true), falling: moving(false),
   }

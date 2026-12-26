@@ -38,7 +38,7 @@ struct Page<Content: View>: View {
                 .padding(.bottom, room)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(alignment: .top) { PageArt(art: art).offset(y: -screen.top) }
-                .overlay(alignment: .topTrailing) { if credit, let art { Credit(artist: art.artist).padding(.top, 47).padding(.trailing, 6) } }
+                .overlay(alignment: .topTrailing) { if credit, let art { Credit(artist: art.artist).padding(.top, 48).padding(.leading, Screen.margin).padding(.trailing, 6) } }
         }
         .scrollIndicators(.hidden)
         .scrollPosition($place)
@@ -124,20 +124,27 @@ private struct PageArt: View {
     }
 }
 
-/// A faint brush that says who made the art behind the page.
+/// A faint brush that says, for a few seconds, who made the art behind the page.
 private struct Credit: View {
     let artist: String?
     @State private var open = false
 
     var body: some View {
-        Button { open = true } label: {
-            Icon.brush.view(17, line: 1.7).foregroundStyle(Color(hex: 0xFFE2C8, opacity: 0.55)).frame(width: 44, height: 44).contentShape(.rect)
+        HStack(spacing: 0) {
+            if open {
+                Text("\(artist.map { "Art: \($0). " } ?? "")© Wizards of the Coast").font(.geist(13)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 14).frame(height: 32).background(Color.floating, in: .capsule)
+                    .transition(.opacity)
+            }
+            Button { open.toggle() } label: {
+                Icon.brush.view(17, line: 1.7).foregroundStyle(Color(hex: 0xFFE2C8, opacity: open ? 1 : 0.55)).frame(width: 44, height: 44).contentShape(.rect)
+            }
+            .accessibilityLabel("Artist")
         }
-        .accessibilityLabel("Artist")
-        .popover(isPresented: $open) {
-            Text("\(artist.map { "Art: \($0). " } ?? "")© Wizards of the Coast").font(.geist(13)).foregroundStyle(Color.ink).padding(.horizontal, 14).padding(.vertical, 10)
-                .presentationCompactAdaptation(.popover)
-                .presentationBackground(Color(hex: 0x30241D))
+        .animation(.easeOut(duration: 0.15), value: open)
+        .task(id: open) {
+            guard open, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+            open = false
         }
     }
 }
@@ -153,7 +160,7 @@ struct TitleRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 10) {
             if back { BackButton() }
-            Text(title).font(.grenze(34)).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText())
+            Text(title).besideButtons(34).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText())
                 .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             trailing
         }

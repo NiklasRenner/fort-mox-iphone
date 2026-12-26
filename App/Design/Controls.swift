@@ -210,7 +210,7 @@ struct SheetTitle<Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
     var body: some View {
         HStack(spacing: 8) {
-            Text(title).font(.grenze(26)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+            Text(title).besideButtons(26).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             trailing
         }
         .frame(height: 66).padding(.horizontal, Screen.margin).padding(.top, 10)

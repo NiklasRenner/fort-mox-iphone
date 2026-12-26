@@ -16,7 +16,7 @@ struct HomeScreen: View {
         Page(art: home.flatMap { h in (h.recent.first { $0.art != nil } ?? h.rising.first).flatMap { Art($0.art, artist: $0.artist) } } ?? (home == nil ? nil : .decks)) {
             HStack(spacing: 10) {
                 Logo(size: 27)
-                Text("Fort Mox").font(.grenze(34)).accessibilityAddTraits(.isHeader)
+                Text("Fort Mox").besideButtons(34).accessibilityAddTraits(.isHeader)
                 Spacer()
                 RoundButton(.gear, "Settings") { navigator.cover = .web("/settings/data") }
             }
@@ -33,9 +33,10 @@ struct HomeScreen: View {
                 (asked.sort, asked.reversed) = (sort, reversed)
                 return asked
             }
+            let since = read.since.map { " since \(Format.day($0, year: false))" } ?? ""
             strips = [Strip(id: "Recently added", list: CardList("Recently added", read.recent), all: all(.added)),
-                      Strip(id: "Rising this month", list: CardList("Rising this month", read.rising), all: all(.change)),
-                      Strip(id: "Falling this month", list: CardList("Falling this month", read.falling), all: all(.change, reversed: true))]
+                      Strip(id: "Rising\(since)", list: CardList("Rising\(since)", read.rising), all: all(.change)),
+                      Strip(id: "Falling\(since)", list: CardList("Falling\(since)", read.falling), all: all(.change, reversed: true))]
             home = read
         }
     }
@@ -44,10 +45,11 @@ struct HomeScreen: View {
         let points = range.of(home.history.map { ChartPoint(day: $0.date, cents: $0.valueCents, estimated: $0.estimated) })
         let reading = at.flatMap { points.indices.contains($0) ? points[$0] : nil }
         VStack(alignment: .leading, spacing: 4) {
+            Text("Your collection").foregroundStyle(Color.quiet)
             Text(Format.money(reading?.cents ?? home.valueCents)).font(.geist(48, .medium)).tracking(-1).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             Group {
-                if let reading { Text("\(Format.day(reading.day))\(reading.estimated ? " (estimated)" : "")").foregroundStyle(Color.quiet) } else if let month = home.monthCents {
-                    Text("\(Text(Format.change(cents: month)).foregroundStyle(Color.change(Double(month)))) this month").foregroundStyle(Color.quiet)
+                if let reading { Text("\(Format.day(reading.day))\(reading.estimated ? " (estimated)" : "")").foregroundStyle(Color.quiet) } else if let change = home.changeCents, let since = home.since {
+                    Text("\(Text(Format.change(cents: change)).foregroundStyle(Color.change(Double(change)))) since \(Format.day(since, year: false))").foregroundStyle(Color.quiet)
                 } else { Text("\(Format.plural(home.cards, "card"))").foregroundStyle(Color.quiet) }
             }
             .font(.geist(16)).monospacedDigit()
@@ -60,8 +62,10 @@ struct HomeScreen: View {
         }
         HStack(alignment: .top) {
             Fact("Cards", Format.count(home.cards)).frame(maxWidth: .infinity, alignment: .leading)
-            Fact("Paid", Format.money(home.paidCents)).frame(maxWidth: .infinity, alignment: .leading)
-            Fact("Gain", Text(Format.change(cents: home.gainCents)).foregroundStyle(Color.change(Double(home.gainCents)))).frame(maxWidth: .infinity, alignment: .leading)
+            if home.paidCents > 0 {
+                Fact("Paid", Format.money(home.paidCents)).frame(maxWidth: .infinity, alignment: .leading)
+                Fact("Gain", Text(Format.change(cents: home.gainCents)).foregroundStyle(Color.change(Double(home.gainCents)))).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(.horizontal, Screen.margin).padding(.top, 20)
         ForEach(strips) { strip in

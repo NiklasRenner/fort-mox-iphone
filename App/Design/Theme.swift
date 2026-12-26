@@ -25,6 +25,11 @@ extension Font {
     static func grenze(_ size: CGFloat) -> Font { .custom("Grenze-Medium", size: size, relativeTo: .title) }
 }
 
+extension View {
+    /// A title in a row of buttons. The letters of Grenze lie low in their line, so without this they look lower than the buttons.
+    func besideButtons(_ size: CGFloat) -> some View { font(.grenze(size)).offset(y: -size * 0.09) }
+}
+
 /// The screen the pages lie on.
 struct Screen: Equatable {
     var width: CGFloat = 402, height: CGFloat = 874

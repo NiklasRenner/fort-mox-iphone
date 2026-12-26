@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One card: its picture between those of its neighbours, what it says, its prices, other printings, and your copies.
+/// One card: its picture (a tap turns it over) between those of its neighbours, what it says, its prices, other printings, and your copies.
 struct CardScreen: View {
     @State private var id: Int
     @State private var foil: Bool
@@ -129,19 +129,12 @@ struct CardScreen: View {
                 .scrollIndicators(.hidden)
             } else {
                 Turning(front: view?.image, back: view?.back, turned: turned, name: view?.name ?? "", width: Self.width)
+                    .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
                     .onTapGesture { if view?.back != nil { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } } }
                     .frame(maxWidth: .infinity)
             }
         }
         .frame(height: Self.height)
-        .overlay(alignment: .bottom) {
-            if back != nil {
-                Button { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } } label: {
-                    Icon.turn.view(20).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color(hex: 0x1B1410, opacity: 0.85), in: .circle)
-                }
-                .accessibilityLabel(turned ? "Show the front" : "Show the back").offset(x: Self.width / 2 - 32, y: -10)
-            }
-        }
     }
 
     private var back: String? { view?.idProduct == id ? view?.back : nil }
@@ -149,6 +142,7 @@ struct CardScreen: View {
     private func picture(_ tile: Tile) -> some View {
         let here = tile.idProduct == id
         return Turning(front: tile.image, sharp: here && view?.idProduct == id ? view?.image : nil, back: here ? back : nil, turned: here && turned, name: tile.name, width: Self.width)
+            .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
     }
 
     // MARK: the other printings
@@ -202,40 +196,6 @@ struct CardScreen: View {
                 }
                 .frame(height: 60).overlay(alignment: .bottom) { Hairline() }.padding(.horizontal, Screen.margin)
             }
-        }
-    }
-}
-
-/// A card that turns over to its back.
-private struct Turning: View {
-    let front: String?
-    /// The large picture, laid over the one that was there already.
-    var sharp: String?
-    let back: String?
-    let turned: Bool
-    let name: String
-    let width: CGFloat
-
-    var body: some View {
-        ZStack {
-            CardPicture(address: front, width: width, name: name)
-                .overlay { if let sharp, sharp != front { Picture(address: sharp, width: width).clipShape(.rect(cornerRadius: width * 0.046)) } }
-                .modifier(Side(angle: turned ? 180 : 0))
-            if let back { CardPicture(address: back, width: width, name: "\(name), back").modifier(Side(angle: turned ? 0 : -180)) }
-        }
-        .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
-        .contentShape(.rect)
-    }
-
-    /// Only the side that faces you is there.
-    private struct Side: ViewModifier, Animatable {
-        var angle: Double
-        var animatableData: Double {
-            get { angle }
-            set { angle = newValue }
-        }
-        func body(content: Content) -> some View {
-            content.rotation3DEffect(.degrees(angle), axis: (0, 1, 0), perspective: 0.4).opacity(abs(angle) < 90 ? 1 : 0).accessibilityHidden(abs(angle) >= 90)
         }
     }
 }

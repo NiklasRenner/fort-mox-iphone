@@ -1,15 +1,37 @@
 import SwiftUI
 
-/// A card in a grid or a strip, with its data under it.
-struct TileView: View {
-    let tile: Tile
+/// A card in a grid or a strip: opens it, and a card with two sides can be turned over right there.
+struct CardTile: View {
+    let tile: Tile, list: CardList
     let width: CGFloat
     /// Among all cards, says how many you have.
     var counts = false
+    @State private var turned = false
+
+    var body: some View {
+        CardLink(tile: tile, list: list) { TileView(tile: tile, width: width, counts: counts, turned: turned) }
+            .overlay(alignment: .topTrailing) {
+                if tile.imageBack != nil {
+                    // at the height of the art, so that it hides no words
+                    Button { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } } label: {
+                        Icon.turn.view(17).foregroundStyle(Color.ink).frame(width: 34, height: 34).background(Color(hex: 0x1B1410, opacity: 0.85), in: .circle)
+                            .frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                    .accessibilityLabel(turned ? "Show the front" : "Show the back")
+                    .padding(.top, width * 88 / 63 * 0.38 - 22)
+                }
+            }
+    }
+}
+
+private struct TileView: View {
+    let tile: Tile
+    let width: CGFloat
+    let counts: Bool, turned: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CardPicture(address: tile.image, width: width, name: tile.name)
+            Turning(front: tile.image, back: tile.imageBack, turned: turned, name: tile.name, width: width)
                 .overlay(alignment: .topLeading) { if let doubt = tile.doubt { Badge(text: doubt).padding(6) } }
                 .overlay(alignment: .bottomTrailing) { if counts || tile.copies > 1, tile.copies > 0 { Badge(text: counts ? "Have \(tile.copies)" : "×\(tile.copies)").padding(6) } }
             HStack(spacing: 5) {
@@ -66,7 +88,7 @@ struct TileGrid: View {
         let gap: CGFloat = 14, width = ((screen.width - 2 * Screen.margin - gap) / 2).rounded(.down)
         LazyVGrid(columns: [GridItem(.fixed(width), spacing: gap, alignment: .top), GridItem(.fixed(width), alignment: .top)], alignment: .center, spacing: 26) {
             ForEach(list.tiles) { tile in
-                CardLink(tile: tile, list: list) { TileView(tile: tile, width: width, counts: counts) }
+                CardTile(tile: tile, list: list, width: width, counts: counts)
                     .onAppear { if tile.id == list.tiles.last?.id { onEnd() } }
             }
         }
@@ -114,6 +136,6 @@ struct TileTable: View {
 struct TileStrip: View {
     let list: CardList
     var body: some View {
-        SidewaysRow(spacing: 14) { ForEach(list.tiles) { tile in CardLink(tile: tile, list: list) { TileView(tile: tile, width: 158) } } }
+        SidewaysRow(spacing: 14) { ForEach(list.tiles) { tile in CardTile(tile: tile, list: list, width: 158) } }
     }
 }
