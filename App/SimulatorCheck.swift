@@ -110,10 +110,10 @@ struct SimulatorCheck {
         let folder = FileManager.default.temporaryDirectory
         func guide(_ day: String, _ name: String) throws -> URL {
             let lines = try shell.vault.rows("SELECT id_product AS id, low, trend FROM price_point WHERE guide_date = (SELECT MAX(guide_date) FROM price_snapshot)").compactMap { row in
-                (row["trend"] as? Int).map { #"{"idProduct":\(row["id"] as? Int ?? 0),"low":\(Double(row["low"] as? Int ?? $0) / 100),"trend":\(Double($0) / 100)}"# }
+                (row["trend"] as? Int).map { #"{"idProduct":\#(row["id"] as? Int ?? 0),"low":\#(Double(row["low"] as? Int ?? $0) / 100),"trend":\#(Double($0) / 100)}"# }
             }
             let file = folder.appending(path: name)
-            try Data(#"{"version":1,"createdAt":"\(day)T02:44:58+0200","priceGuides":[\(lines.joined(separator: ","))]}"#.utf8).write(to: file)
+            try Data(#"{"version":1,"createdAt":"\#(day)T02:44:58+0200","priceGuides":[\#(lines.joined(separator: ","))]}"#.utf8).write(to: file)
             return file
         }
         let days = try shell.vault.rows("SELECT MAX(guide_date) AS last, DATE(MAX(guide_date), '-60 days') AS old FROM price_snapshot").first ?? [:]
