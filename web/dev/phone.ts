@@ -30,7 +30,7 @@ export function makePhone(printings: Printing[], listings: { id: number; printin
     const p = printings.find((x) => x.id === l.printing)!
     add('product', {
       id_product: l.id, name: p.name, set_name: p.set.toUpperCase(), set_code: p.set, collector_number: p.number, oracle_id: p.oracle, scryfall_id: p.id,
-      printing_id: p.id, finish: l.finish ?? null, match_type: 'EXACT', is_mtg: 1, link_certain: 1,
+      printing_id: p.id, finish: l.finish ?? null, match_type: 'EXACT', link_method: 'CARDMARKET_ID', is_mtg: 1, link_certain: 1,
     })
     add('current_price', { id_product: l.id, value: 100, value_foil: 300, value_prev: 80, value_foil_prev: 200 })
   }

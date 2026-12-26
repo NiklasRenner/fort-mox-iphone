@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && npm run build:native",
+    "build:native": "vite build --config native/vite.config.ts",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run"

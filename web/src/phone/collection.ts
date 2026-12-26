@@ -111,8 +111,10 @@ export async function addItem(i: NewItem): Promise<{ id: number }> {
   return { id: done.row - done.count + 1 }
 }
 
+export interface ItemChange { quantity: number; condition?: string | null; note?: string | null }
+
 /** Copies you take off the list are marked gone, not erased. Without a condition a copy keeps the one it has. */
-export async function updateItem(id: number, i: { quantity: number; condition?: string | null; note?: string | null }): Promise<void> {
+export async function updateItem(id: number, i: ItemChange): Promise<void> {
   await change([
     { sql: `UPDATE copy SET gone_at = :now WHERE no IN (${COPIES} LIMIT -1 OFFSET :quantity)`, params: { id, quantity: i.quantity, now: now() } },
     {

@@ -1,5 +1,8 @@
 // What the pages get to work with. Money is always euro cents (integers).
 
+/** A number that needn't be whole; every plain `number` here is (native pages rely on that, see src/native/rules.ts). */
+export type Fraction = number
+
 export interface CardSummary {
   idProduct: number
   name: string
@@ -71,7 +74,7 @@ export interface CardExpansion {
   anchorSetName: string | null
   /** LINKED: Scryfall gives Cardmarket ids for this set. SAME_CARDS: a reprint with the same card list (e.g. foreign white-bordered). */
   anchorMethod: 'LINKED' | 'SAME_CARDS' | null
-  coverage: number | null
+  coverage: Fraction | null
   products: number
   exact: number
   manual: number
@@ -286,7 +289,7 @@ export interface Status {
 /** Getting new cards and prices. step: what it is doing now, null when nothing; part: how far a download is, 0 to 1. */
 export type UpdateState =
   /** `part` of 1, when it is known how long the step takes */
-  | { step: string; part: number | null }
+  | { step: string; part: Fraction | null }
   | { step: null; error: string | null }
 
 export interface Mover {
@@ -294,7 +297,7 @@ export interface Mover {
   foil: boolean
   fromCents: number
   toCents: number
-  changePct: number
+  changePct: Fraction
 }
 
 /** Period of a printing's set release; MODERN = 8th Edition (28 Jul 2003) onward. */
@@ -450,7 +453,7 @@ export interface DeckCard {
   collectorNumber: string | null
   manaCost: string | null
   typeLine: string | null
-  cmc: number | null
+  cmc: Fraction | null
   /** WUBRG letters */
   colorIdentity: string | null
   finishes: DeckFinish[]

@@ -16,6 +16,10 @@ targets:
       - path: build/web
         type: folder
         buildPhase: resources
+      - path: build/rules
+        type: folder
+        buildPhase: resources
+      - path: build/rule-types
       - path: Frameworks/simdjson
       - path: Models
         type: folder

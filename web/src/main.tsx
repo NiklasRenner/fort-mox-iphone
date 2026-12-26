@@ -15,6 +15,9 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 60_000, refetchOnWindowFocus: false, retry: 1 } },
 })
 
+// a page outside this web page changed something (App/Shell.swift)
+addEventListener('changed', () => { void queryClient.invalidateQueries() })
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

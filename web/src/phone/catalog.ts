@@ -295,7 +295,7 @@ export async function linkCandidates(idProduct: number): Promise<LinkCandidate[]
 
 /** Ties a listing to the printing you picked, or with null undoes that. The next link run applies it. */
 export async function pinLink(idProduct: number, scryfallId: string | null, note?: string): Promise<void> {
-  if (scryfallId === null) {
+  if (!scryfallId) {
     await change([{ sql: 'DELETE FROM link_override WHERE id_product = :id', params: { id: idProduct } }])
     return
   }

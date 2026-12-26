@@ -57,8 +57,10 @@ export function fillGaps<K extends string, T extends { date: string } & Record<K
 const MODERN_START = '2003-07-28'
 const ERAS: Record<Era, string> = { ALL: '1', MODERN: `p.released_at >= '${MODERN_START}'`, PRE_MODERN: `p.released_at < '${MODERN_START}'` }
 
+export interface MoversAsked { minCents?: number; era?: Era; foil?: boolean; limit?: number }
+
 /** The biggest changes in value over a week, leaving out cards worth less than minCents on either day. */
-export async function movers(p: { minCents?: number; era?: Era; foil?: boolean; limit?: number }): Promise<MoversView> {
+export async function movers(p: MoversAsked): Promise<MoversView> {
   const { latest, previous } = await dates('week')
   if (!latest || latest === previous) return { from: previous, to: latest, risers: [], fallers: [] }
   const value = p.foil ? 'value_foil' : 'value'

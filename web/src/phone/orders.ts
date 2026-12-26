@@ -1,5 +1,5 @@
 /** What you bought on Cardmarket. The seller is left out: the phone doesn't keep other people's names. */
-import type { OrderDetail, OrderLine, OrderStatus, OrderSummary, SourceFile } from '../api/types'
+import type { Imported, OrderDetail, OrderLine, OrderStatus, OrderSummary, SourceFile } from '../api/types'
 import { plural } from '../lib/format'
 import { Refused, change, now, query, type Step } from './db'
 import { isOrderCsv, parseOrders, type Order } from './orderCsv'
@@ -40,7 +40,8 @@ export async function setOrderStatus(orderId: string, status: OrderStatus | null
 
 export const files = () => query<SourceFile>('SELECT id, file_name, kind, size_bytes, imported_at, summary FROM source_file ORDER BY id DESC')
 
-export interface Imported { fileId: number | null; added: number; duplicates: number; message: string }
+/** How long a text is as a UTF-8 file. */
+const bytes = (text: string) => encodeURIComponent(text).replace(/%../g, '.').length
 
 /** Adds the orders the phone doesn't have yet, by Cardmarket's order number, so overlapping files never count twice. */
 export async function importOrders(fileName: string, text: string): Promise<Imported> {
@@ -56,7 +57,7 @@ export async function importOrders(fileName: string, text: string): Promise<Impo
   const [file] = await change([
     {
       sql: 'INSERT INTO source_file (fingerprint, file_name, kind, size_bytes, imported_at, summary) VALUES (:print, :name, :kind, :size, :now, :summary)',
-      params: { print: `orders:${fresh.map((o) => o.orderId).join()}`, name: fileName, kind: 'ORDER_CSV', size: new Blob([text]).size, now: now(), summary: message },
+      params: { print: `orders:${fresh.map((o) => o.orderId).join()}`, name: fileName, kind: 'ORDER_CSV', size: bytes(text), now: now(), summary: message },
     },
     ...fresh.flatMap(orderSteps),
   ])

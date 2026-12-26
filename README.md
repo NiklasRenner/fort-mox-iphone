@@ -6,6 +6,7 @@ cards and pictures from Scryfall and prices from Cardmarket's public files, and 
 | Folder | What it does |
 | --- | --- |
 | `web/` | The screens (React). `src/phone/` holds the rules: search, values, deck checks, order files. |
+| `web/src/native/` | The same rules for native pages: `App/Rules.swift` runs them without a web page, and their Swift types are made from the TypeScript ones. |
 | `App/` | The app around them (Swift): camera, downloads, backups, and `Shell.swift`, which answers what the screens ask. |
 | `Core/catalog/` | The two databases (C++ and SQL): `catalog.db`, all cards and prices, can be rebuilt; `mine.db` is yours. |
 | `Core/recognition/` | The card scanner (C++). |
@@ -23,8 +24,10 @@ FORT_MOX_DB="../build/tools/bridge <catalog.db> <mine.db> ../Core/catalog/sql" n
 
 ## Builds
 
-GitHub builds every push and runs the whole app in a simulator (`App/SimulatorCheck.swift`): it downloads today's cards, opens every
-screen, stops the page while saving, scans drawn cards and restores a backup. Off `main`, pictures of the screens are in its log.
-A push to `main` that passes goes to TestFlight.
+GitHub builds every push and runs the app in a simulator (`App/SimulatorCheck.swift`) with today's cards. Mac minutes are scarce, so:
+
+- a push to another branch opens every page and asks the rules, about 3 minutes; pictures of the pages are in its log;
+- "Run workflow" on a branch, and every push to `main`, also scans drawn cards, stops the page while saving and restores a backup;
+- a push to `main` that passes goes to TestFlight; `[skip ci]` in a commit message builds nothing.
 
 Secrets: `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (an App Store Connect team key) and `APPLE_TEAM_ID`.

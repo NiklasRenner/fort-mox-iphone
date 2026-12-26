@@ -6,6 +6,8 @@ import WebKit
 @MainActor @Observable
 final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored let vault: Vault
+    /// For native pages.
+    @ObservationIgnored let rules: Rules
     @ObservationIgnored let updates: Updates
     @ObservationIgnored let scanner: ScanModel
     @ObservationIgnored let backups: Backups
@@ -21,11 +23,14 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
 
     init(vault: Vault) {
         self.vault = vault
+        rules = Rules(vault: vault)
         updates = Updates(vault: vault)
         scanner = ScanModel(vault: vault)
         backups = Backups(vault: vault)
         super.init()
         updates.onNewCards = { [scanner] in scanner.forget() }
+        // the web pages read again what a native page changed (web/src/main.tsx)
+        rules.onChange = { [weak self] in self?.view.evaluateJavaScript("dispatchEvent(new Event('changed'))") }
     }
 
     /// Whenever the app comes to the front.

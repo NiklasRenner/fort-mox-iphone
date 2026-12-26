@@ -1,16 +1,18 @@
 import WebKit
 
-/// What GitHub's Mac runs in a simulator before a build may go out: the real app, with today's real cards and prices.
+/// What GitHub's Mac runs in a simulator: the real app, with today's real cards and prices. "--self-test" checks everything,
+/// before a build may go out; "--pages" only the pages, for work on those in a fraction of the time.
 @MainActor
 struct SimulatorCheck {
     private static let cards = [("ltr", "322"), ("5ed", "388"), ("mh3", "226"), ("aer", "175"), ("jou", "65"), ("dom", "241")]
     let shell: Shell
 
     static func runIfAsked(_ shell: Shell) {
-        guard CommandLine.arguments.contains("--self-test") else { return }
+        let everything = CommandLine.arguments.contains("--self-test")
+        guard everything || CommandLine.arguments.contains("--pages") else { return }
         Task {
             do {
-                try await SimulatorCheck(shell: shell).run()
+                try await SimulatorCheck(shell: shell).run(everything)
                 print("SELF-TEST END")
                 exit(0)
             } catch {
@@ -20,16 +22,18 @@ struct SimulatorCheck {
         }
     }
 
-    private func run() async throws {
+    private func run(_ everything: Bool) async throws {
         print("SELF-TEST")
         let window = shell.view.window, edges = window?.safeAreaInsets ?? .zero
         print("\(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "?"), window \(window?.bounds.size ?? .zero), page \(shell.view.bounds.size), edges \(edges)")
         try await waitFor("Get the cards", at: "/", "0-welcome")
-        print(await Task.detached { SelfTest.run() }.value)
-        try await updateEverything()
+        if everything { print(await Task.detached { SelfTest.run() }.value) }
+        try await update(times: everything ? 2 : 1)
         try fillCollection()
-        try await scan()
+        try await rules()
+        if everything { try await scan() }
         try await screens()
+        guard everything else { return }
         try await killPages()
         try await backup()
     }
@@ -39,11 +43,11 @@ struct SimulatorCheck {
 
     // MARK: cards and prices
 
-    private func updateEverything() async throws {
-        for what in [Updates.What.everything, .everything] {
+    private func update(times: Int) async throws {
+        for _ in 0..<times {
             var step: String?, since = Date.now
             let start = Date.now
-            shell.updates.start(what)
+            shell.updates.start(.everything)
             while let now = shell.updates.state.step {
                 if now != step {
                     if let step { print("  \(step): \(Self.seconds(since))") }
@@ -75,6 +79,56 @@ struct SimulatorCheck {
              """, [:]),
         ])
         try check(try number("SELECT COUNT(*) FROM owned_item") == 2500, "the collection wasn't filled")
+    }
+
+    // MARK: rules
+
+    /// Native pages get from the rules what web pages do, at a bearable speed, and each hears of the other's changes.
+    private func rules() async throws {
+        let rules = shell.rules
+        func timed<Answer>(_ what: String, _ ask: () async throws -> Answer) async throws -> Answer {
+            let start = Date.now
+            let answer = try await ask()
+            print("Rules, \(what): \(Self.seconds(start))")
+            return answer
+        }
+        let status = try await timed("start and status") { try await rules.status() }
+        try check(status.collectionCards == 2500, "the rules count \(status.collectionCards) cards")
+        let owned = try await timed("collection") { try await rules.collection() }
+        try check(owned.map(\.quantity).reduce(0, +) == 2500 && owned.allSatisfy { ($0.valueCents ?? 0) > 0 }, "the collection is wrong")
+        _ = try await timed("collection again") { try await rules.collection() }
+        let found = try await timed("search") { try await rules.search(Search(q: "t:goblin", unique: true, sort: .priceDesc, limit: 60)) }
+        try check(found.cards.count == 60 && found.count > 400, "\(found.count) goblins")
+        let card = try await timed("card") { try await rules.card(owned[0].card.idProduct) }
+        try check(card.card == owned[0].card, "the card page has another card")
+        let movers = try await timed("movers") { try await rules.movers(MoversAsked()) }
+        try check(!movers.to.isEmpty, "no dates for the movers")
+        let deck = try await timed("deck") { try await rules.deck(1) }
+        try check(deck.summary.cards == 100, "the deck has \(deck.summary.cards) cards")
+
+        do {
+            _ = try await rules.changeDeckCard(99, cardId: 1, to: DeckCardChange(quantity: 1))
+            throw Problem("a deck that isn't there was changed")
+        } catch { try check(error.localizedDescription == "No such card in this deck", error.localizedDescription) }
+
+        try await waitFor("Test deck", at: "/decks", "5-decks")
+        let made = try await rules.createDeck("Made natively", format: "modern")
+        try await wait("the web page shows a deck made natively", until: "Made natively")
+        try await rules.deleteDeck(made.id)
+        // many at once must neither mix up nor block each other
+        let names = try await withThrowingTaskGroup(of: (Int, Int).self) { group in
+            for entry in owned.prefix(50) { group.addTask { (entry.card.idProduct, try await rules.card(entry.card.idProduct).card.idProduct) } }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        try check(names.count == 50 && names.allSatisfy { $0.0 == $0.1 }, "answers were mixed up")
+    }
+
+    private func wait(_ what: String, until text: String) async throws {
+        let start = Date.now
+        while await javaScript("document.body.innerText")?.contains(text) != true {
+            try check(Date.now.timeIntervalSince(start) < 10, "it takes too long until \(what)")
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     // MARK: screens

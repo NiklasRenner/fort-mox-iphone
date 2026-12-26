@@ -34,8 +34,12 @@ jobs:
     timeout-minutes: 40
     env:
       SIGNING: ${{ secrets.ASC_KEY_P8 != '' }}
+      # Mac minutes are scarce: a push to another branch only checks the pages; "Run workflow" there checks everything
+      FULL: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '--self-test' || '--pages' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Start the simulator, which takes a minute and a half
+        run: scripts/run-in-simulator.sh start
       - name: Tools
         run: |
           xcodebuild -version
@@ -62,8 +66,9 @@ jobs:
           xcodebuild build -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
           -sdk iphonesimulator -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
       - name: Run in the simulator
-        run: scripts/run-in-simulator.sh build/simulator/Build/Products/Release-iphonesimulator/FortMoxTest.app
+        run: scripts/run-in-simulator.sh build/simulator/Build/Products/Release-iphonesimulator/FortMoxTest.app $FULL
       - name: Build for iPhone
+        if: env.FULL == '--self-test'
         run: >
           xcodebuild archive -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
           -destination generic/platform=iOS -archivePath build/FortMoxTest.xcarchive
