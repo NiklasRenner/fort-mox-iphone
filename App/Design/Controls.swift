@@ -212,7 +212,6 @@ struct SheetForm<Fields: View, Actions: View>: View {
     @ViewBuilder let fields: Fields
     @ViewBuilder let actions: Actions
     @State private var height: CGFloat = 0
-    @Environment(\.screen) private var screen
 
     var body: some View {
         VStack(spacing: 0) {
@@ -226,7 +225,7 @@ struct SheetForm<Fields: View, Actions: View>: View {
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
             actions.frame(height: 54).padding(.horizontal, Screen.margin).padding(.vertical, 10)
         }
-        .sheetLook([.height((ready ? height : 340) + (title == nil ? 0 : 76) + 74 + screen.bottom)])
+        .sheetLook([.height((ready ? height : 340) + (title == nil ? 0 : 76) + 74)])
     }
 }
 
