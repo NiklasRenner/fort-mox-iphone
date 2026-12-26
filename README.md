@@ -37,11 +37,11 @@ Settings, and adding scans to a deck, are still web pages.
 
 ## Builds
 
-GitHub builds every push and runs the app in a simulator (`App/SimulatorCheck.swift`) with today's cards. Mac minutes are scarce, so:
+GitHub builds the app. Mac minutes cost money (0.062 USD each after the free ones), so a push only does what it says:
 
-- `[types]` in a commit message only checks that the Swift code compiles, 1 minute (`types.yml`);
-- a push to another branch opens every page and scans drawn cards, about 7 minutes; pictures of the pages are in its log;
-- "Run workflow" on a branch, and every push to `main`, also stops the web page while it saves and restores a backup;
-- a push to `main` that passes goes to TestFlight; `[skip ci]` in a commit message builds nothing.
+- to `main`: the tests that run on Linux, then the app goes to TestFlight, about 3 minutes;
+- to `main` with `[full]` in the commit message: before that, the whole app is checked in a simulator (`App/SimulatorCheck.swift`) with today's cards, about 8 minutes. For new pages, and for changes to the scanner, the data or iOS settings;
+- to another branch: only the tests on Linux. `[types]` also checks that the Swift code compiles, 1 minute (`types.yml`); `[pages]` opens every page in the simulator and puts pictures of them in the log, about 7 minutes;
+- `[skip ci]` does nothing. GitHub reads the message of the last commit in the push.
 
 Secrets: `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (an App Store Connect team key) and `APPLE_TEAM_ID`.

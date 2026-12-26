@@ -31,13 +31,17 @@ jobs:
       - run: npx tsc -b && npx oxlint && npm test
         working-directory: web
   build:
-    if: ${{ !contains(github.event.head_commit.message, '[types]') }}
+    # Mac minutes cost money, so another branch only gets a Mac when its commit message asks for one
+    if: >
+      github.event_name == 'workflow_dispatch' || (!contains(github.event.head_commit.message, '[types]') &&
+      (github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[pages]')))
+    needs: screens
     runs-on: xcode-27
     timeout-minutes: 40
     env:
       SIGNING: ${{ secrets.ASC_KEY_P8 != '' }}
-      # Mac minutes are scarce: a push to another branch only checks the pages; "Run workflow" there checks everything
-      FULL: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '--self-test' || '--pages' }}
+      # In the simulator: everything, only the pages, or (a usual release) nothing
+      CHECK: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full]')) && '--self-test' || github.ref != 'refs/heads/main' && '--pages' || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -62,13 +66,15 @@ jobs:
         working-directory: web
       - run: xcodegen
       - name: Build for the simulator
+        if: env.CHECK != ''
         run: >
           xcodebuild build -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
           -sdk iphonesimulator -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
       - name: Run in the simulator
-        run: scripts/run-in-simulator.sh build/simulator/Build/Products/Release-iphonesimulator/FortMoxTest.app $FULL
+        if: env.CHECK != ''
+        run: scripts/run-in-simulator.sh build/simulator/Build/Products/Release-iphonesimulator/FortMoxTest.app $CHECK
       - name: Build for iPhone
-        if: env.FULL == '--self-test'
+        if: env.CHECK != '--pages'
         run: >
           xcodebuild archive -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
           -destination generic/platform=iOS -archivePath build/FortMoxTest.xcarchive
@@ -84,19 +90,7 @@ jobs:
           key="$RUNNER_TEMP/key.p8"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s\n' "$KEY" > "$key")
-          export_app() {
-            sed "s/TEAM_ID/$TEAM/; s/DESTINATION/$1/" ExportOptions.plist > build/ExportOptions.plist
-            xcodebuild -exportArchive -archivePath build/FortMoxTest.xcarchive -exportPath "build/$1" \
-              -exportOptionsPlist build/ExportOptions.plist -allowProvisioningUpdates \
-              -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
-          }
-          export_app export
-          unzip -q build/export/*.ipa -d build/signed
-          codesign -d --entitlements - build/signed/Payload/*.app 2>/dev/null
-          export_app upload
-      - uses: actions/upload-artifact@v4
-        if: always() && env.SIGNING == 'true' && github.ref == 'refs/heads/main'
-        with:
-          name: FortMoxTest
-          path: build/export/*.ipa
-          retention-days: 14
+          sed "s/TEAM_ID/$TEAM/" ExportOptions.plist > build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/FortMoxTest.xcarchive -exportPath build/upload \
+            -exportOptionsPlist build/ExportOptions.plist -allowProvisioningUpdates \
+            -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
