@@ -19,9 +19,10 @@ struct ScanView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
             // the camera's picture fills the width; the place for the card lies just under the clock
-            CameraView(session: model.camera.session).frame(width: screen.width, height: pictureHeight).offset(y: -lift).ignoresSafeArea()
+            Color.black
+                .overlay(alignment: .top) { CameraView(session: model.camera.session).frame(width: screen.width, height: pictureHeight).offset(y: -lift) }
+                .ignoresSafeArea()
             if model.stage == .ready { Guide(taken: model.items.count, size: guide).padding(.top, Self.above) } else { waiting.frame(height: guide.height).padding(.top, Self.above) }
             topRow
             VStack(spacing: 10) {

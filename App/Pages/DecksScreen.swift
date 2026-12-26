@@ -102,7 +102,7 @@ struct DeckImportSheet: View {
                 }
             } else { Toggle("Replace the deck's cards", isOn: $replace).frame(height: 60) }
             TextEditor(text: $text).font(.geist(15)).scrollContentBackground(.hidden).autocorrectionDisabled().textInputAutocapitalization(.never)
-                .padding(10).background(Color.field, in: .rect(cornerRadius: 16))
+                .padding(10).background(Color.button, in: .rect(cornerRadius: 16))
                 .overlay(alignment: .topLeading) { if text.isEmpty { Text(verbatim: "1 Caesar, Legion's Emperor (PIP) 529 *F*\n1 Arcane Signet (PIP) 356\n…").foregroundStyle(Color.quiet.opacity(0.7)).padding(.horizontal, 15).padding(.vertical, 18).allowsHitTesting(false) } }
                 .padding(.top, 14)
                 .accessibilityLabel("Deck list")

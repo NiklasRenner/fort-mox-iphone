@@ -58,11 +58,14 @@ struct RootView: View {
             let shown = tab == navigator.tab
             NavigationStack(path: Binding { navigator.paths[tab] ?? [] } set: { navigator.paths[tab] = $0 }) {
                 first(tab).navigationDestination(for: Route.self) { route in
-                    switch route {
-                    case .card(let id, let foil, let list): CardScreen(id: id, foil: foil, list: list)
-                    case .deck(let id): DeckScreen(id: id)
-                    case .cards(let asked): CardsScreen(asked: asked, pushed: true)
+                    Group {
+                        switch route {
+                        case .card(let id, let foil, let list): CardScreen(id: id, foil: foil, list: list)
+                        case .deck(let id): DeckScreen(id: id)
+                        case .cards(let asked): CardsScreen(asked: asked, pushed: true)
+                        }
                     }
+                    .id(route)  // another page in the same place starts afresh
                 }
             }
             .environment(\.inFront, shown)

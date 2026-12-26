@@ -132,7 +132,7 @@ struct CardFinder: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SearchField(text: $text, hint: "Card name", focus: $typing).frame(height: 48).background(Color.field, in: .capsule).padding(.horizontal, Screen.margin)
+            SearchField(text: $text, hint: "Card name", focus: $typing).frame(height: 48).background(Color.button, in: .capsule).padding(.horizontal, Screen.margin)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(found, id: \.idProduct) { card in
