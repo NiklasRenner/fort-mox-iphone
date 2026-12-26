@@ -10,7 +10,7 @@ import { ErrorBox, Loading } from '../components/Loading'
 import SearchFilters from '../components/SearchFilters'
 import SearchSyntax from '../components/SearchSyntax'
 import SyncedInput from '../components/SyncedInput'
-import { Badge, Button, PageHeader, Segmented } from '../components/ui'
+import { Button, PageHeader, Segmented } from '../components/ui'
 import { groupByCard, gridSorters, ownedCounts, ownedSorters, serverSort, sortFor, SORTS, worksForAll, type CardsSort } from '../lib/cardsView'
 import {
   activeCount, applyFilter, emptyFilter, filterFromParams, filterToParams, gain, monthPct, totals, type CollectionFilter, type OwnedRow,
@@ -116,9 +116,6 @@ export default function CardsPage() {
         <select value={sort} onChange={(e) => update({ sort: e.target.value })} aria-label="Sort">
           {SORTS.filter((s) => owned || worksForAll(s.id)).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
-        <Segmented label="Printings" value={perCard ? 'one' : 'all'} onChange={(v) => update({ all: v === 'all' ? '1' : null })}
-                   options={[['one', 'One per card'], ['all', 'Every printing']]} />
-        <Segmented label="View" value={view} onChange={setView} options={[['grid', 'Grid'], ['table', 'Table']]} />
         {(q || (owned && activeCount(filter) > 0)) && (
           <Button variant="ghost" onClick={() => setParams((prev) => {
             const next = filterToParams(emptyFilter, prev)
@@ -126,6 +123,9 @@ export default function CardsPage() {
             return next
           }, { replace: true })}>Clear</Button>
         )}
+        <Segmented label="Printings" value={perCard ? 'one' : 'all'} onChange={(v) => update({ all: v === 'all' ? '1' : null })}
+                   options={[['one', 'One per card'], ['all', 'Every printing']]} />
+        <Segmented label="View" value={view} onChange={setView} options={[['grid', 'Grid'], ['table', 'Table']]} />
       </div>
 
       {showFilters && (
@@ -209,11 +209,10 @@ function OwnedResults({ entries, shown, total, perCard, sum, filtered, waiting, 
           ))}
         </div>
       ) : (
-        <div className="table-box table-scroll">
+        <div className="table-box">
           <table className="table hoverable data">
             <thead>
-              <tr><th>Card</th><th>Set</th><th className="num">Qty</th><th className="num">Each</th>
-                <th className="num">Value</th><th className="num">Paid</th><th className="num">Gain</th><th className="num">Month</th></tr>
+              <tr><th>Card</th><th className="num">Value<div>Paid</div></th><th className="num">Month<div>Gain</div></th></tr>
             </thead>
             <tbody>
               {shown.map((e) => (
@@ -221,18 +220,19 @@ function OwnedResults({ entries, shown, total, perCard, sum, filtered, waiting, 
                   <td>
                     <span className="cell-name">
                       <RowArt card={e.card} />
-                      <Link to={`/card/${e.card.idProduct}`} onClick={(ev) => ev.stopPropagation()}>{e.card.name}</Link>
-                      {e.foil && <Badge tone="foil">Foil</Badge>}
-                      {e.parts && <span className="muted small">{e.parts.length} printings</span>}
+                      <span className="cell-text">
+                        <Link to={`/card/${e.card.idProduct}`} onClick={(ev) => ev.stopPropagation()}>{e.card.name}</Link>
+                        <span className="muted small">
+                          {[e.quantity > 1 && `${e.quantity}×`, e.parts ? `${e.parts.length} printings` : setLabel(e.card), e.foil && 'foil'].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
                     </span>
                   </td>
-                  <SetCell card={e.card} />
-                  <td className="num muted">{e.quantity}</td>
-                  <td className="num muted">{money(e.unitValueCents)}</td>
-                  <td className="num">{money(e.valueCents)}</td>
-                  <td className="num muted">{e.pricedQuantity ? money(e.paidCents) : '–'}</td>
-                  <td className={`num ${trendClass(gain(e))}`}>{e.pricedQuantity ? moneyDelta(gain(e)) : '–'}</td>
-                  <td className={`num ${trendClass(monthPct(e))}`}>{pct(monthPct(e))}</td>
+                  <td className="num">{money(e.valueCents)}<div className="muted small">{e.pricedQuantity ? money(e.paidCents) : '–'}</div></td>
+                  <td className="num">
+                    <span className={trendClass(monthPct(e))}>{pct(monthPct(e))}</span>
+                    <div className="muted small">{e.pricedQuantity ? moneyDelta(gain(e)) : '–'}</div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -273,11 +273,10 @@ function CatalogResults({ cards, loading, count, perCard, sort, view, owned, lim
           {cards.map((c) => <CardTile key={c.idProduct} card={c} owned={owned(c)} />)}
         </div>
       ) : cards.length > 0 && (
-        <div className="table-box table-scroll">
-          <table className="table hoverable data">
+        <div className="table-box">
+          <table className="table hoverable data all">
             <thead>
-              <tr><th>Card</th><th>Set</th><th>Rarity</th><th className="num">Released</th><th className="num">Value</th>
-                <th className="num">Owned</th></tr>
+              <tr><th>Card</th><th className="num">Value</th><th className="num">Owned</th></tr>
             </thead>
             <tbody>
               {cards.map((c) => (
@@ -285,12 +284,12 @@ function CatalogResults({ cards, loading, count, perCard, sort, view, owned, lim
                   <td>
                     <span className="cell-name">
                       <RowArt card={c} />
-                      <Link to={`/card/${c.idProduct}`} onClick={(ev) => ev.stopPropagation()}>{c.name}</Link>
+                      <span className="cell-text">
+                        <Link to={`/card/${c.idProduct}`} onClick={(ev) => ev.stopPropagation()}>{c.name}</Link>
+                        <span className="muted small">{[setLabel(c), c.rarity, c.releasedAt?.slice(0, 4)].filter(Boolean).join(' · ')}</span>
+                      </span>
                     </span>
                   </td>
-                  <SetCell card={c} />
-                  <td className="muted">{c.rarity ?? '–'}</td>
-                  <td className="num muted">{c.releasedAt?.slice(0, 4) ?? '–'}</td>
                   <td className="num">{money(copyValue(c, false))}</td>
                   <td className="num">{owned(c) || ''}</td>
                 </tr>
@@ -310,11 +309,5 @@ function RowArt({ card }: { card: CardSummary }) {
   return url ? <img className="row-art" src={url} alt="" loading="lazy" /> : <span className="row-art" />
 }
 
-function SetCell({ card }: { card: CardSummary }) {
-  return (
-    <td title={card.setName ?? ''}>
-      <span className="set-code">{card.setCode?.toUpperCase() ?? '—'}</span>
-      {card.collectorNumber && <span className="muted set-code"> #{card.collectorNumber}</span>}
-    </td>
-  )
-}
+/** "CMM #410" */
+const setLabel = (c: CardSummary) => [c.setCode?.toUpperCase(), c.collectorNumber && `#${c.collectorNumber}`].filter(Boolean).join(' ')

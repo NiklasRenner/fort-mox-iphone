@@ -285,12 +285,17 @@ input:is([type=checkbox], [type=radio]) { width: 16px; height: 16px; margin: 0; 
 .table tr.clickable { cursor: pointer; }
 .table tr.clickable:hover td { background: var(--hover); }
 /* a data table: one line per card, with a sliver of its art */
-.table.data td { padding-top: 0; padding-bottom: 0; height: 46px; white-space: nowrap; }
+.table.data { table-layout: fixed; width: 100%; }
+.table.data :is(th, td):not(:first-child) { width: 98px; white-space: nowrap; }
+.table.data :is(th, td):last-child { width: 88px; }
+.table.data.all :is(th, td):last-child { width: 68px; }
+.table.data td { padding-top: 0; padding-bottom: 0; height: 52px; }
+.cell-text { display: flex; flex-direction: column; min-width: 0; }
+.cell-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-art { width: 46px; height: 33px; border-radius: 5px; object-fit: cover; flex: none; background: var(--panel-2); }
 .table.data .cell-name { display: flex; align-items: center; gap: var(--space-2); }
 .table.data .cell-name a { font-weight: 500; }
 .table.data .cell-name a:hover { color: var(--text); }
-.set-code { font-size: var(--text-xs); letter-spacing: -0.01em; }
 tr.struck td { color: var(--muted); }
 tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-5); margin: 0; }
@@ -373,19 +378,18 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
   background: linear-gradient(rgb(var(--ground) / .62), rgb(var(--ground) / .52) 35%, rgb(var(--ground) / .22) 68%, transparent); }
 /* who made the art: a faint brush above the page's top right corner, with the words in a bubble. Comes before
    the page in .shell, so a button that reaches up there stays on top; only its open bubble lies over the page. */
-.page-art-credit { position: absolute; top: max(4px, var(--safe-top) - 8px); right: calc(var(--space-6) + 11px); color: var(--text); }
+.page-art-credit { position: absolute; top: max(4px, var(--safe-top) - 8px); right: var(--space-6); color: var(--text); }
 .page-art-credit > svg { opacity: .45; transition: opacity .12s; }
 .page-art-credit:hover > svg, .page-art-credit.open > svg, .page-art-credit:focus-visible > svg { opacity: 1; }
 .page-art-credit:hover, .page-art-credit.open, .page-art-credit:focus-visible { z-index: 3; }
 .page-art-credit .tip-bubble { right: calc(100% + 6px); top: -5px; width: max-content; max-width: calc(100vw - 72px); white-space: normal; }
-@media (max-width: 960px) { .page-art-credit { right: calc(var(--space-4) + 11px); } }
-@media (max-width: 700px) { .page-art-credit { right: calc(var(--space-4) + 7px); } }
+@media (max-width: 960px) { .page-art-credit { right: var(--space-4); } }
 /* a bigger place to tap, without moving the brush */
 @media (pointer: coarse) { .page-art-credit { padding: 2px 14px 12px; margin: -2px -14px -12px; } .page-art-credit .tip-bubble { right: calc(100% - 8px); } }
 @media (max-width: 700px) { .page-art-picture { width: 100%; height: 250px; opacity: .5; } .page-art-picture.tall { height: 400px; opacity: .38; } }
 @media (prefers-reduced-motion: reduce) { .page-art { animation: none; } .page-art.leaving { transition: none; } }
-.legal { margin-top: var(--space-7); color: var(--muted); font-size: var(--text-xs); text-align: center; }
-.legal a { text-decoration: underline; }
+.fan-notice { margin-top: var(--space-7); color: var(--muted); font-size: var(--text-xs); text-align: center; }
+.fan-notice a { text-decoration: underline; }
 .update-banner {
   display: flex; align-items: center; justify-content: center; gap: var(--space-3);
   padding: var(--space-2) var(--space-6); font-size: var(--text-sm); background: var(--panel-2); border-bottom: 1px solid var(--line);
@@ -404,12 +408,13 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
 @media (max-width: 960px) {
   .two-col, .settings { grid-template-columns: minmax(0, 1fr); }
   .side-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .page { padding: var(--space-4) var(--space-4) calc(var(--nav-h) + var(--space-5)); }
 }
 
 @media (max-width: 640px) {
   .panel > .table { display: block; overflow-x: auto; }
-  .table-scroll > .table { display: table; }
-    .side-nav { flex-wrap: nowrap; gap: 0; }
+  .table-scroll > .table, .order-page .table { display: table; }
+  .side-nav { flex-wrap: nowrap; gap: 0; }
   .side-nav a { padding: var(--space-2); white-space: nowrap; font-size: var(--text-sm); }
 }
 
@@ -572,7 +577,7 @@ a.stat-link:hover .stat-label { color: var(--text); }
 .copy-main, .copy-sub { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .copy-sub { font-size: var(--text-sm); color: var(--muted); }
 .copy-sub .link-btn { min-height: var(--control-h-sm); }
-.copy-delta { font-size: var(--text-sm); }
+.copy-delta { font-size: var(--text-sm); margin-left: var(--space-2); }
 .card-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-height: 88vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4);
   padding: var(--space-2) var(--space-4) var(--space-5); background: var(--panel);
   border-radius: 14px 14px 0 0; box-shadow: 0 -20px 50px rgba(0, 0, 0, .55); }
@@ -681,6 +686,7 @@ a.stat-link:hover .stat-label { color: var(--text); }
 .mini-set { font-size: var(--text-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini-price { font-size: var(--text-sm); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .chart { width: 100%; }
+.chart + p { margin-top: calc(-1 * var(--space-2)); }
 .chart-empty { color: var(--muted); padding: 40px 0; text-align: center; }
 
 /* --- market --- */
@@ -714,6 +720,7 @@ a.stat-link:hover .stat-label { color: var(--text); }
 @media (max-width: 699px) { .order-total { text-align: left; } }
 .panel.marked p { margin-top: var(--space-2); }
 .mark-order { gap: var(--space-3); }
+.mark-order .note { width: 100%; }
 
 /* --- scan page: phone first, one column; settings left and photos right on a wide screen --- */
 /* choices fill the panel's width and wrap, with big enough targets for a thumb */
@@ -794,6 +801,13 @@ a.stat-link:hover .stat-label { color: var(--text); }
 .syntax td { padding: var(--space-1) var(--space-3) var(--space-1) 0; vertical-align: middle; border-top: 1px solid var(--line); }
 .syntax td:first-child { white-space: nowrap; width: 1%; }
 .syntax td:last-child { text-align: right; white-space: nowrap; }
+@media (max-width: 640px) {
+  .syntax tr { display: grid; grid-template-columns: 1fr auto; border-top: 1px solid var(--line); padding: var(--space-2) 0; }
+  .syntax td { border: 0; padding: 0; }
+  .syntax td:first-child { width: auto; }
+  .syntax td:last-child { grid-area: 1 / 2; }
+  .syntax td:nth-child(2) { grid-column: 1 / -1; padding-top: var(--space-1); color: var(--text-2); }
+}
 .syntax .pick { font-family: var(--mono); font-size: var(--text-xs); }
 
 /* ========== decks (pages/Decks*, DeckPage) ========== */

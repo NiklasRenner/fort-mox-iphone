@@ -58,9 +58,9 @@ export default function OrderPage() {
             Refunded, or never arrived? Then its cards leave your collection.
           </div>
           <div className="toolbar">
-            <input className="grow" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" />
-            <Button disabled={mark.isPending} onClick={() => mark.mutate({ status: 'REFUNDED' })}>Mark refunded</Button>
-            <Button disabled={mark.isPending} onClick={() => mark.mutate({ status: 'NOT_RECEIVED' })}>Mark never received</Button>
+            <input className="note" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" />
+            <Button disabled={mark.isPending} onClick={() => mark.mutate({ status: 'REFUNDED' })}>Refunded</Button>
+            <Button disabled={mark.isPending} onClick={() => mark.mutate({ status: 'NOT_RECEIVED' })}>Never received</Button>
           </div>
         </section>
       )}
@@ -68,19 +68,18 @@ export default function OrderPage() {
 
       <Panel title="Cards" count={cards.reduce((n, l) => n + l.quantity, 0)}>
         <table className="table compact">
-          <thead><tr><th>Card</th><th>Set</th><th>Qty</th><th>Finish</th><th>Cond.</th><th>Language</th>
-            <th className="num">Paid each</th><th>Collection</th></tr></thead>
+          <thead><tr><th>Card</th><th className="num">Paid each</th></tr></thead>
           <tbody>
             {cards.map((l) => (
               <tr key={l.id}>
-                <td><Link to={`/card/${l.idProduct}`}>{l.name}</Link></td>
-                <td className="muted">{l.expansion}</td>
-                <td>{l.quantity}</td>
-                <td>{l.foil ? 'Foil' : ''}</td>
-                <td>{l.condition}</td>
-                <td>{l.language}</td>
-                <td className="num">{money(l.unitPriceCents)}</td>
-                <td className="small">{collectionLabel(l.inCollection, l.collectionStatus, !!o.status)}</td>
+                <td>
+                  {l.quantity > 1 && `${l.quantity}× `}<Link to={`/card/${l.idProduct}`}>{l.name}</Link>
+                  <div className="muted small">{[l.expansion, l.foil && 'foil', l.condition, l.language].filter(Boolean).join(' · ')}</div>
+                </td>
+                <td className="num">
+                  {money(l.unitPriceCents)}
+                  <div className="small">{collectionLabel(l.inCollection, l.collectionStatus, !!o.status)}</div>
+                </td>
               </tr>
             ))}
           </tbody>

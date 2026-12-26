@@ -19,7 +19,7 @@ export default function DeckSummary({ view: { deck, summary, cards }, children }
           {curve.map((n, i) => <span key={i} style={{ height: `${Math.max(2, (n / max) * 100)}%` }} />)}
         </span>
       </div>
-      <Fact label="Avg mana value" value={avg === null ? '–' : decimal(avg)} />
+      <Fact label="Avg mana" value={avg === null ? '–' : decimal(avg)} />
       <Fact label="Game changers" value={summary.gameChangers} />
       <Fact label="Value" value={money(summary.valueCents)} title="Today's value of the printings you picked" />
       {children}

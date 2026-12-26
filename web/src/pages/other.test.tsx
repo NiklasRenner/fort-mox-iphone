@@ -56,7 +56,7 @@ describe('Orders', () => {
     expect(await screen.findByText('in collection')).toBeTruthy()
     expect(screen.getByText('Other items')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'fake' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Mark refunded' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refunded' }))
     expect(await screen.findByText('set aside')).toBeTruthy()
     expect(app.changes()).toEqual([['setOrderStatus', '9001', 'REFUNDED', 'fake']])
   })

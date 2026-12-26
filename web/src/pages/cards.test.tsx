@@ -39,8 +39,8 @@ describe('Cards page, your cards', () => {
     await screen.findByText(all)
     fireEvent.click(screen.getByRole('button', { name: 'Table' }))
     expect(rows()).toHaveLength(2)
-    expect(rows()).toContain('Sol RingCMM #41031,20 €3,60 €1,50 €+2,10 €+20,0%')
-    expect(rows()).toContain('Lightning BoltFoilLEA #4101–––––')
+    expect(rows()).toContain('Sol Ring3× · CMM #4103,60 €1,50 €+20,0%+2,10 €')
+    expect(rows()).toContain('Lightning BoltLEA #410 · foil––––')
     expect(localStorage.getItem('fortmox.cards.view')).toBe('table')
   })
 
@@ -90,7 +90,7 @@ describe('Cards page, all cards', () => {
     expect(screen.getByText('Cards without a price are left out.')).toBeTruthy()
     expect(app.asked('search')).toEqual([[{ q: '', unique: false, sort: 'PRICE_DESC', limit: 60 }]])
     fireEvent.click(screen.getByRole('button', { name: 'Table' }))
-    await waitFor(() => expect(rows()[0]).toBe('Sol RingCMM #410uncommon20231,20 €3'))
+    await waitFor(() => expect(rows()[0]).toBe('Sol RingCMM #410 · uncommon · 20231,20 €3'))
   })
 })
 

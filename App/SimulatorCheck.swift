@@ -102,6 +102,15 @@ struct SimulatorCheck {
             try check(!page.hasPrefix("ERROR"), "\(path) shows an error: \(page.prefix(600))")
         }
         print("\(path): \(Self.seconds(start))")
+        let layout = await javaScript("""
+            (() => { const page = document.querySelector('.page'), grid = document.querySelector('.grid'); if (!page) return 'fine'
+              const wrong = []
+              if (document.documentElement.scrollWidth > innerWidth) wrong.push('wider than the screen')
+              if (getComputedStyle(page).paddingLeft !== '16px') wrong.push('margin ' + getComputedStyle(page).paddingLeft)
+              if (grid && getComputedStyle(grid).gridTemplateColumns.split(' ').length !== 2) wrong.push('not two cards in a row')
+              return wrong.join(', ') || 'fine' })()
+            """)
+        try check(layout == "fine", "\(path) looks wrong: \(layout ?? "?")")
         try await Task.sleep(for: .seconds(2))  // for the card pictures
         let folder = URL.documentsDirectory.appending(path: "screenshots")
         try Files.make(folder)

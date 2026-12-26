@@ -84,29 +84,22 @@ export default function CardDataPage() {
           )}
       </Panel>
 
-      <Panel title="Expansions" actions={
+      <Panel title="Sets" actions={
         <Segmented label="Show" value={scope} onChange={(k) => { setScope(k); setLimit(60) }}
-                   options={[['mine', 'You own cards from'], ['issues', 'Not fully exact'], ['all', 'All']]} />
+                   options={[['mine', 'Yours'], ['issues', 'Not exact'], ['all', 'All']]} />
       }>
         <table className="table compact">
-          <thead><tr><th>Cardmarket expansion</th><th>Anchored to</th><th className="num">Cards</th><th className="num">Exact</th>
-            <th className="num">Variant</th><th className="num">Other printing</th><th className="num">Name only</th>
-            <th className="num">Not found</th><th className="num">Yours unsure</th></tr></thead>
+          <thead><tr><th>Cardmarket set</th><th className="num">Exact</th><th className="num">Yours to check</th></tr></thead>
           <tbody>
             {shown.map((e) => (
               <Fragment key={e.idExpansion}>
                 <tr className="clickable" onClick={() => setOpen(open === e.idExpansion ? null : e.idExpansion)}>
-                  <td>{e.name ?? (e.anchorMethod === 'SAME_CARDS' ? `${e.anchorSetName} (other printing)` : <span className="muted">Unnamed #{e.idExpansion} <span className="small">(named once you buy from it)</span></span>)}</td>
-                  <td><Anchor e={e} /></td>
-                  <td className="num">{e.products}</td>
-                  <td className="num">{e.exact + e.manual + e.sameNumber}</td>
-                  <td className="num">{e.sameSet || ''}</td>
-                  <td className="num">{e.twinSet || ''}</td>
-                  <td className="num">{e.nameOnly || ''}</td>
-                  <td className="num">{e.none || ''}</td>
+                  <td>{e.name ?? (e.anchorMethod === 'SAME_CARDS' ? `${e.anchorSetName} (other printing)` : <span className="muted">Unnamed #{e.idExpansion} <span className="small">(named once you buy from it)</span></span>)}
+                    <div className="small"><Anchor e={e} /></div></td>
+                  <td className="num nowrap">{e.exact + e.manual + e.sameNumber}<span className="muted"> / {e.products}</span></td>
                   <td className="num">{e.ownedUncertain ? <Badge tone="accent">{e.ownedUncertain}</Badge> : ''}</td>
                 </tr>
-                {open === e.idExpansion && <tr><td colSpan={9}><ExpansionCards id={e.idExpansion} /></td></tr>}
+                {open === e.idExpansion && <tr><td colSpan={3}><ExpansionCards id={e.idExpansion} /></td></tr>}
               </Fragment>
             ))}
           </tbody>
@@ -120,7 +113,7 @@ export default function CardDataPage() {
 }
 
 function Anchor({ e }: { e: CardExpansion }) {
-  if (!e.anchorSetCode) return <span className="muted">Not anchored</span>
+  if (!e.anchorSetCode) return <span className="muted">Not matched</span>
   const how = e.anchorMethod === 'LINKED'
     ? 'Scryfall gives Cardmarket ids for cards in this set'
     : `Same card list as this set (${Math.round((e.coverage ?? 0) * 100)}% of names match): a foreign, alternate-border or reprint edition`
