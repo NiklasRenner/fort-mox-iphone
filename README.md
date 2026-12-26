@@ -24,22 +24,24 @@ FORT_MOX_DB="../build/tools/bridge <catalog.db> <mine.db> ../Core/catalog/sql" n
 
 ## From web pages to native ones
 
-The pages become native (SwiftUI) one tab at a time, and the app works all along:
+Home, Cards, card, Decks, deck, Market and the scanner are native (`App/Pages`, `App/ScanView.swift`; how they look: `App/Design`).
+Settings, and adding scans to a deck, are still web pages.
 
-- The app gets a native tab bar, and every tab its own stack of pages. A page is known by its address (`/card/5`), as in `web/src/App.tsx`.
-- A page that isn't native yet shows in the one web view, without the web page's own tabs. It is one web view, not one per page, because
-  each takes a process of its own; whichever page is in front has it.
-- A link from a web page to a native one asks the app to open it, and the other way round.
-- Both kinds use the same rules and database. After a change on one side the other reads again (`Rules.onChange`, "changed" in `web/src/main.tsx`).
-- A rule that a web page still has in `web/src/lib` or in the page itself moves to `src/native/rules.ts` when that page becomes native.
-- When the last page is native, `Shell`, `WebFiles` and all of `web/` but `src/phone`, `src/native`, `native` and `dev` go.
+- `Navigator` says which page is open: four tabs with a stack each, and one `Cover` over everything (the scanner or a web page).
+- What a page shows is worked out in TypeScript (`web/src/native/pages.ts`), so that Swift only draws it. The Swift types and functions are made
+  from `web/src/native/rules.ts` at every build.
+- `.reading(id) { ... }` reads what a page shows, and again after every change (`Shell.revision`); a page out of sight waits until you see it.
+- A web page is in the one web view, over the native pages. Its links to native pages ask the app to open them (`isNative` in `web/src/phone/shell.ts`).
+- The web versions of native pages are still in `web/src/pages`, for `npm run dev`. When the last page is native, `Shell`'s web view, `WebFiles` and all of
+  `web/` but `src/phone`, `src/native`, `native` and `dev` go.
 
 ## Builds
 
 GitHub builds every push and runs the app in a simulator (`App/SimulatorCheck.swift`) with today's cards. Mac minutes are scarce, so:
 
-- a push to another branch opens every page and asks the rules, about 4 minutes; pictures of the pages are in its log;
-- "Run workflow" on a branch, and every push to `main`, also scans drawn cards, stops the page while saving and restores a backup;
+- `[types]` in a commit message only checks that the Swift code compiles, 1 minute (`types.yml`);
+- a push to another branch opens every page and scans drawn cards; pictures of the pages are in its log;
+- "Run workflow" on a branch, and every push to `main`, also stops the web page while it saves and restores a backup;
 - a push to `main` that passes goes to TestFlight; `[skip ci]` in a commit message builds nothing.
 
 Secrets: `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (an App Store Connect team key) and `APPLE_TEAM_ID`.
