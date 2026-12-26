@@ -4,7 +4,7 @@ import { activeCount, applyFilter, emptyFilter, filterFromParams, filterToParams
 
 function entry(name: string, opts: Partial<CollectionEntry> & { rarity?: string; setName?: string } = {}): CollectionEntry {
   const card = { idProduct: name.length, name, setName: opts.setName ?? 'Alpha', rarity: opts.rarity ?? 'rare' } as CardSummary
-  const copies = opts.copies ?? [{ id: 1, quantity: 1, unitPriceCents: 100, acquiredOn: '2024-03-01', addedAt: '2026-12-01T10:00:00Z' }]
+  const copies = opts.copies ?? [{ id: 1, quantity: 1, unitPriceCents: 100, acquiredOn: '2024-03-01', addedAt: '2026-12-01T10:00:00Z', nos: [] }]
   const quantity = copies.reduce((n, c) => n + c.quantity, 0)
   const unit = opts.unitValueCents === undefined ? 200 : opts.unitValueCents
   return {
@@ -19,12 +19,12 @@ describe('collection filter', () => {
   const bolt = entry('Lightning Bolt', {
     rarity: 'common',
     copies: [
-      { id: 1, quantity: 2, unitPriceCents: 50, acquiredOn: '2023-01-10', addedAt: '2026-12-01T10:00:00Z' },
-      { id: 2, quantity: 1, unitPriceCents: 300, acquiredOn: '2025-06-01', addedAt: '2026-12-01T10:00:00Z' },
+      { id: 1, quantity: 2, unitPriceCents: 50, acquiredOn: '2023-01-10', addedAt: '2026-12-01T10:00:00Z', nos: [] },
+      { id: 2, quantity: 1, unitPriceCents: 300, acquiredOn: '2025-06-01', addedAt: '2026-12-01T10:00:00Z', nos: [] },
     ],
   })
   const doom = entry('Doctor Doom', { setName: 'Marvel Super Heroes', foil: true, unitValueCents: 50 })
-  const manual = entry('Narwhal', { copies: [{ id: 3, quantity: 1, unitPriceCents: null, acquiredOn: '2026-12-01', addedAt: '2026-12-01T10:00:00Z' }] })
+  const manual = entry('Narwhal', { copies: [{ id: 3, quantity: 1, unitPriceCents: null, acquiredOn: '2026-12-01', addedAt: '2026-12-01T10:00:00Z', nos: [] }] })
   const all = [bolt, doom, manual]
 
   it('keeps everything with no filter', () => {

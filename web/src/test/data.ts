@@ -21,7 +21,7 @@ export function entry(c: CardSummary, over: Partial<CollectionEntry> = {}): Coll
   return {
     card: c, foil: false, quantity, unitValueCents: c.value, valueCents: (c.value ?? 0) * quantity, paidCents: 50 * quantity,
     pricedQuantity: quantity, unitValuePrevCents: c.valuePrev, itemIds: [c.idProduct],
-    copies: [{ id: c.idProduct, quantity, unitPriceCents: 50, acquiredOn: '2026-01-10', addedAt: '2026-01-11T10:00:00Z' }],
+    copies: [{ id: c.idProduct, quantity, unitPriceCents: 50, acquiredOn: '2026-01-10', addedAt: '2026-01-11T10:00:00Z', nos: [c.idProduct] }],
     ...over,
   }
 }
@@ -29,7 +29,7 @@ export function entry(c: CardSummary, over: Partial<CollectionEntry> = {}): Coll
 export function item(over: Partial<CollectionItem> = {}): CollectionItem {
   return {
     id: 7, idProduct: 1, quantity: 2, foil: false, condition: 'NM', language: 'English', unitPriceCents: 80,
-    acquiredOn: '2026-01-10', sourceOrderLine: null, note: null, addedAt: '2026-01-11T10:00:00Z', ...over,
+    acquiredOn: '2026-01-10', sourceOrderLine: null, note: null, addedAt: '2026-01-11T10:00:00Z', collectionId: 1, nos: [7], ...over,
   }
 }
 

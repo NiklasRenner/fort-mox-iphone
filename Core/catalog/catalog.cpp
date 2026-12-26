@@ -274,7 +274,7 @@ void Catalog::refreshPrices() {
 /// changes the other file; when it is missed, the next update does it.
 void Catalog::keepPriceHistory() {
     db.change("INSERT OR IGNORE INTO price_history SELECT * FROM price_point WHERE id_product IN ("
-              "SELECT id_product FROM copy UNION SELECT id_product FROM order_line "
+              "SELECT id_product FROM copy UNION SELECT id_product FROM order_line UNION SELECT id_product FROM list_card "
               "UNION SELECT p.id_product FROM deck_card d JOIN product p ON p.scryfall_id = d.scryfall_id)");
 }
 

@@ -4,7 +4,7 @@
  * out, a number is a whole number unless it says Fraction, and an answer's type has a name.
  */
 import type {
-  CardDataOverview, CardDetail, CardSummary, CardTag, CollectionEntry, CollectionSummary, DeckImportReport, DeckPrinting, DeckView, Imported, LinkCandidate,
+  CardDataOverview, CardDetail, CardSummary, CardTag, CollectionEntry, CollectionSummary, DeckBoard, DeckImportReport, DeckPrinting, DeckView, Imported, LinkCandidate,
   MoversView, OrderDetail, OrderStatus, OrderSummary, OwnedMatches, PendingView, PricePoint, ScanDeckTarget, ScanFinish, ScanImportOutcome,
   ScanSession, ScanToAdd, SearchResult, SourceFile, Status, ValuePoint,
 } from '../api/types'
@@ -17,12 +17,15 @@ import type { ItemChange, NewItem } from '../phone/collection'
 import * as decks from '../phone/decks'
 import type { DeckCardChange, NewDeckCard } from '../phone/decks'
 import * as orders from '../phone/orders'
+import * as places from '../phone/places'
+import type { CardToAdd, Changed, Place, PlaceKind } from '../phone/places'
 import * as prices from '../phone/prices'
 import type { MoversAsked } from '../phone/prices'
 import * as scans from '../phone/scans'
+import type { ScansInto } from '../phone/scans'
 import { status } from '../phone/shell'
 import * as pages from './pages'
-import type { CardsAsked, CardsFound, CardView, DeckPage, DeckTile, HomeView, Scanned, ScanPlan, Tile } from './pages'
+import type { AddView, CardsAsked, CardsFound, CardView, DeckPage, DeckTile, HomeView, PlaceView, Scanned, ScanPlan, Tile } from './pages'
 
 /** The number of what was just made. */
 export interface Made { id: number }
@@ -40,7 +43,27 @@ export interface Rules {
   deckPage(id: number, by: GroupBy, sort: SortBy): Promise<DeckPage>
   /** Every scanned card that isn't in the collection yet. */
   scanned(): Promise<Scanned>
-  scanPlan(repeatsToo: boolean, ownedToo: boolean): Promise<ScanPlan>
+  scanPlan(chosen: number[], repeatsToo: boolean, ownedToo: boolean): Promise<ScanPlan>
+  /** The top of the page of a collection or list; its cards come from `cards`. */
+  placeView(kind: PlaceKind, id: number): Promise<PlaceView>
+  addView(idProduct: number): Promise<AddView>
+
+  /** Your collections, lists and decks. */
+  places(): Promise<Place[]>
+  makePlace(kind: PlaceKind, name: string): Promise<Made>
+  renamePlace(kind: PlaceKind, id: number, name: string): Promise<void>
+  coverPlace(kind: PlaceKind, id: number, idProduct: number): Promise<void>
+  /** `cardsTo`: the collection that gets the cards of a collection. */
+  deletePlace(kind: PlaceKind, id: number, cardsTo?: number): Promise<void>
+  /** `got`: the rows of a list that these cards were on, which they leave. */
+  addCards(kind: PlaceKind, id: number, cards: CardToAdd[], got?: number[]): Promise<Changed>
+  /** `nos`: Tile.nos or CopyRow.nos. */
+  moveCards(nos: number[], to: number): Promise<Changed>
+  removeCards(kind: PlaceKind, nos: number[]): Promise<Changed>
+  /** `nos`: DeckRow.id */
+  moveInDeck(deck: number, nos: number[], board: DeckBoard): Promise<Changed>
+  /** Takes a change back, by Changed.undo. */
+  undo(change: string): Promise<void>
 
   search(asked: Search): Promise<SearchResult>
   /** The owned listings that a search finds. */
@@ -75,7 +98,7 @@ export interface Rules {
   scansToAdd(): Promise<ScanToAdd[]>
   chooseCard(scan: number, printingId: string, finish: ScanFinish | null, versionPicked?: boolean): Promise<void>
   skipScan(id: number): Promise<void>
-  acceptScans(add: number[], skip: number[], deck?: ScanDeckTarget, remove?: number[]): Promise<ScanImportOutcome>
+  acceptScans(add: number[], skip: number[], deck?: ScanDeckTarget, remove?: number[], into?: ScansInto): Promise<ScanImportOutcome>
   scanSessions(): Promise<ScanSession[]>
   startScanSession(name?: string): Promise<void>
   deleteScanSession(id: number | null): Promise<void>
@@ -99,14 +122,15 @@ export const rules: Rules = {
   ...cards,
   ...decks,
   ...scans,
+  ...places,
   ...pages,
   searchSyntax: () => Promise.resolve(SEARCH_SYNTAX),
   status,
   history: prices.history,
   movers: prices.movers,
-  collection: collection.entries,
-  collectionSummary: collection.summary,
-  valueHistory: collection.valueHistory,
+  collection: () => collection.entries(),
+  collectionSummary: () => collection.summary(),
+  valueHistory: () => collection.valueHistory(),
   addItem: collection.addItem,
   updateItem: collection.updateItem,
   deleteItem: collection.deleteItem,

@@ -1,6 +1,6 @@
 /** What the native pages show, worked out here so that a page only has to draw it. Names of types are Swift names too. */
 import type {
-  CardDetail, CardSummary, CollectionItem, Deck, DeckCard, DeckSummary, Fraction, OrderLine, OrderStatus, ScanCard, ScanFinish, ScanToAdd,
+  CardDetail, CardSummary, CollectionEntry, CollectionItem, Deck, DeckCard, DeckSummary, Fraction, ScanCard, ScanFinish, ScanToAdd,
   ValuePoint,
 } from '../api/types'
 import { groupByCard, gridSorters, ownedCounts, ownedSorters, serverSort, sortFor, type CardsSort } from '../lib/cardsView'
@@ -15,7 +15,6 @@ import { linkMethodInfo } from '../lib/linkMethod'
 import {
   cardmarketProduct, finishesOf, finishLabel, listingFor, ownedFirst, printingKey, samePrinting, tileFoilBadge, treatmentName,
 } from '../lib/listings'
-import { orderStatusLabel } from '../lib/orderStatus'
 import { decide, defaultChoice, defaultRepeatChoice, findRepeats, repeatsToRemove, splitReady } from '../lib/scanImport'
 import { finishesOf as scanFinishes } from '../lib/scanLabel'
 import { copyValue, copyValuePrev, pricedFoilOnly } from '../lib/value'
@@ -23,6 +22,8 @@ import * as catalog from '../phone/catalog'
 import * as collection from '../phone/collection'
 import { first, query } from '../phone/db'
 import * as decks from '../phone/decks'
+import { cheapest, listLabel, listRows, place, places, type ListRow, type PlaceKind } from '../phone/places'
+import { byIds, finishList, listingKey, listings as sellers } from '../phone/printings'
 import * as scans from '../phone/scans'
 
 // ----- cards in a list -----
@@ -46,6 +47,10 @@ export interface Tile {
   doubt: string | null
   /** Copies this tile stands for; 0 for a card you don't have. */
   copies: number
+  /** What to move or remove for it: the numbers of your copies, or of rows of a list. */
+  nos: number[]
+  /** The value is that of the cheapest printing. */
+  from: boolean
   /** Today's value of one copy, and its change over a month. */
   value: number | null
   changePct: Fraction | null
@@ -65,17 +70,28 @@ function tile(card: CardSummary, foil: boolean, copies: number, extra: Partial<T
     id: `${card.idProduct}${foil ? ' foil' : ''}`, idProduct: card.idProduct, foil, name: frontName(card.name), setName: card.setName,
     image: card.imageNormal, imageBack: card.imageBack, art: card.imageArtCrop, artist: card.artist,
     foilName: card.finish === 'etched' ? finishLabel.etched : tileFoilBadge(card, foil), etched: card.finish === 'etched',
-    doubt: linkMethodInfo[card.linkMethod]?.badge ?? null, copies, value, changePct: pctChange(copyValuePrev(card, foil), value),
+    doubt: linkMethodInfo[card.linkMethod]?.badge ?? null, copies, nos: [], from: false, value, changePct: pctChange(copyValuePrev(card, foil), value),
     line: [setLabel(card), card.rarity, card.releasedAt?.slice(0, 4)].filter(Boolean).join(' · '), total: value, paid: null, gain: null, ...extra,
   }
 }
 
 const ownedTile = (e: OwnedRow): Tile => tile(e.card, e.cardFoil ?? e.foil, e.quantity, {
   line: [e.quantity > 1 && `${e.quantity}×`, e.parts ? `${e.parts.length} printings` : setLabel(e.card), e.foil && 'foil'].filter(Boolean).join(' · '),
-  total: e.valueCents, ...(e.pricedQuantity > 0 && { paid: e.paidCents, gain: gain(e) }),
+  nos: e.copies.flatMap((c) => c.nos), total: e.valueCents, ...(e.pricedQuantity > 0 && { paid: e.paidCents, gain: gain(e) }),
 })
 
 // ----- Home -----
+
+/** A collection or a list, with the cards that came last. */
+export interface Shelf {
+  id: number
+  name: string
+  cards: number
+  valueCents: number
+  /** null for a list, and while there is nothing to compare with. */
+  changeCents: number | null
+  tiles: Tile[]
+}
 
 export interface HomeView {
   cards: number
@@ -83,29 +99,88 @@ export interface HomeView {
   /** Change of today's cards since a day about a month ago, or the first day with prices; null while there is nothing to compare with. */
   changeCents: number | null
   since: string | null
-  /** For the copies whose price you know. */
-  paidCents: number
-  gainCents: number
   history: ValuePoint[]
-  recent: Tile[]
-  rising: Tile[]
-  falling: Tile[]
+  collections: Shelf[]
+  lists: Shelf[]
 }
 
-/** Cards that move less than this (one copy's value) aren't news. */
-const MOVER_MIN_CENTS = 100
-const SHOWCASE = 10
+const ON_A_SHELF = 12
+
+type Worth = Awaited<ReturnType<typeof collection.summary>>
+const sinceWhen = (s: Worth) => (s.previousPriceDate && s.previousPriceDate !== s.priceDate ? s.previousPriceDate : null)
+const changeOf = (s: Worth) => (sinceWhen(s) ? s.valueCents - s.valuePrevCents : null)
 
 export async function home(): Promise<HomeView> {
-  const [s, all, history] = await Promise.all([collection.summary(), collection.entries(), collection.valueHistory()])
-  const moving = (up: boolean) => all.filter((e) => (e.unitValueCents ?? 0) >= MOVER_MIN_CENTS && (up ? (monthPct(e) ?? 0) > 0 : (monthPct(e) ?? 0) < 0))
-    .sort((a, b) => (up ? 1 : -1) * ownedSorters.change(a, b)).slice(0, SHOWCASE).map(ownedTile)
-  const since = s.previousPriceDate && s.previousPriceDate !== s.priceDate ? s.previousPriceDate : null
+  const [{ all, of }, history, known, onLists] = await Promise.all([collection.entriesByCollection(), collection.valueHistory(), places(), listed()])
+  const s = await collection.summary(all)
+  const newest = (rows: OwnedRow[]) => [...rows].sort(ownedSorters.added).slice(0, ON_A_SHELF)
   return {
-    cards: s.cards, valueCents: s.valueCents, changeCents: since ? s.valueCents - s.valuePrevCents : null, since,
-    paidCents: s.paidCents, gainCents: s.pricedValueCents - s.paidCents, history,
-    recent: [...all].sort(ownedSorters.added).slice(0, SHOWCASE).map(ownedTile), rising: moving(true), falling: moving(false),
+    cards: s.cards, valueCents: s.valueCents, changeCents: changeOf(s), since: sinceWhen(s), history,
+    collections: await Promise.all(known.filter((p) => p.kind === 'collection').map(async ({ id, name }) => {
+      const its = of.get(id) ?? [], sum = await collection.summary(its)
+      return { id, name, cards: sum.cards, valueCents: sum.valueCents, changeCents: changeOf(sum), tiles: newest(its).map(ownedTile) }
+    })),
+    lists: known.filter((p) => p.kind === 'list').map(({ id, name, cards }) => {
+      const its = onLists.filter((l) => l.row.listId === id)
+      return { id, name, cards, valueCents: total(its), changeCents: null, tiles: newest(its.map((l) => l.entry)).map((e) => listTile(its.find((l) => l.entry === e)!)) }
+    }),
   }
+}
+
+// ----- lists -----
+
+/** A row of a list, and as if you owned it, so that it can be sorted and filtered like your cards. */
+interface Listed { row: ListRow; entry: CollectionEntry }
+
+async function listed(list?: number): Promise<Listed[]> {
+  const rows = await listRows(list), ids = rows.map((r) => r.idProduct)
+  const [cards, low] = await Promise.all([catalog.summaries(ids), cheapest(rows.filter((r) => r.anyPrinting).map((r) => r.idProduct))])
+  return rows.flatMap((row) => {
+    const card = cards.get(row.idProduct)
+    if (!card) return []
+    const price = row.anyPrinting ? low.get(row.idProduct) ?? card : card
+    const foil = row.finish === 'foil' || row.finish === 'etched'
+    const value = row.finish !== 'any' ? copyValue(price, foil)
+      : row.anyPrinting && price.value !== null && price.valueFoil !== null ? Math.min(price.value, price.valueFoil) : copyValue(price, false)
+    return [{ row, entry: {
+      card, foil, quantity: row.quantity, unitValueCents: value, valueCents: value === null ? null : value * row.quantity, paidCents: 0, pricedQuantity: 0,
+      unitValuePrevCents: row.anyPrinting ? null : copyValuePrev(card, foil), itemIds: [row.id],
+      copies: [{ id: row.id, quantity: row.quantity, unitPriceCents: null, acquiredOn: row.addedAt.slice(0, 10), addedAt: row.addedAt, nos: [row.id] }],
+    } }]
+  })
+}
+
+const total = (list: Listed[]) => list.reduce((sum, l) => sum + (l.entry.valueCents ?? 0), 0)
+
+const listTile = ({ row, entry: e }: Listed): Tile => tile(e.card, e.foil, e.quantity, {
+  id: `row ${row.id}`, nos: [row.id], from: row.anyPrinting && e.unitValueCents !== null, value: e.unitValueCents, total: e.valueCents,
+  ...(row.anyPrinting && { setName: 'Any printing', changePct: null, doubt: null }), ...(!e.foil && { foilName: null }),
+  line: [row.quantity > 1 && `${row.quantity}×`, row.anyPrinting ? 'Any printing' : setLabel(e.card), listLabel(row)?.toLowerCase()].filter(Boolean).join(' · '),
+})
+
+/** The top of the page of a collection or list. */
+export interface PlaceView {
+  id: number
+  name: string
+  cards: number
+  valueCents: number
+  changeCents: number | null
+  /** Empty for a list. */
+  history: ValuePoint[]
+  art: string | null
+  artist: string | null
+}
+
+export async function placeView(kind: PlaceKind, id: number): Promise<PlaceView> {
+  const { name, cover } = await place(kind, id)
+  const picture = cover === null ? undefined : (await catalog.summaries([cover])).get(cover)
+  const art = { art: picture?.imageArtCrop ?? null, artist: picture?.artist ?? null }
+  if (kind !== 'collection') {
+    const its = await listed(id)
+    return { id, name, cards: its.reduce((n, l) => n + l.row.quantity, 0), valueCents: total(its), changeCents: null, history: [], ...art }
+  }
+  const [s, history] = await Promise.all([collection.entries(id).then(collection.summary), collection.valueHistory(id)])
+  return { id, name, cards: s.cards, valueCents: s.valueCents, changeCents: changeOf(s), history, ...art }
 }
 
 // ----- Cards -----
@@ -116,6 +191,9 @@ export type BoughtWhen = 'ANY' | 'LAST_30_DAYS' | 'LAST_90_DAYS' | 'THIS_YEAR' |
 export interface CardsAsked {
   /** Your cards, or every card there is. */
   mine: boolean
+  /** Only the cards of this collection, or of this list. */
+  collection?: number
+  list?: number
   q: string
   /** Left out: the usual one for what is asked. */
   sort?: CardsSort
@@ -170,22 +248,24 @@ function boughtBetween(when: BoughtWhen, today = new Date()): { boughtFrom: stri
 }
 
 export async function cards(a: CardsAsked): Promise<CardsFound> {
-  const q = searchText(a), sort = sortFor(a.sort ?? null, a.mine, a.q)
-  const all = await collection.entries()
-  if (!a.mine) {
+  const q = searchText(a), onList = a.list === undefined ? undefined : await listed(a.list)
+  const sort = onList && !a.sort ? 'added' : sortFor(a.sort ?? null, a.mine || !!onList, a.q)
+  const all = onList?.map((l) => l.entry) ?? await collection.entries(a.collection)
+  if (!a.mine && !onList) {
     const found = await catalog.search({ q, unique: !a.everyPrinting, sort: a.reversed && sort === 'value' ? 'PRICE_ASC' : serverSort(sort), limit: a.limit })
     const owned = ownedCounts(all)
     return { cards: found.cards.map((c) => tile(c, false, owned.of(c, !a.everyPrinting))), count: found.count, sort }
   }
-  const matches = q ? await catalog.ownedMatches(q) : null
+  const matches = q ? await catalog.ownedMatches(q, onList && all.map((e) => e.card.idProduct)) : null
   const rows: OwnedRow[] = applyFilter(all, { ...emptyFilter, finish: a.finish, gain: a.gain, ...boughtBetween(a.bought) }, matches && new Set(matches.ids))
-  const shown = (a.everyPrinting ? rows : groupByCard(rows, new Set(matches?.preferred))).sort((!a.table && gridSorters[sort]) || ownedSorters[sort])
+  const shown = (a.everyPrinting || onList ? rows : groupByCard(rows, new Set(matches?.preferred))).sort((!a.table && gridSorters[sort]) || ownedSorters[sort])
   if (a.reversed) {
     const known = { change: monthPct, gain, gainPct }[sort as string]
     shown.reverse()
     if (known) shown.sort((x, y) => Number(known(x) === null) - Number(known(y) === null))  // what isn't known stays last
   }
-  return { cards: shown.map(ownedTile), count: shown.length, sort }
+  const row = new Map(onList?.map((l) => [l.row.id, l.row]))
+  return { cards: shown.map((e) => (onList ? listTile({ row: row.get(e.itemIds[0])!, entry: e }) : ownedTile(e))), count: shown.length, sort }
 }
 
 /** The cards of the same set, by number; the card itself is among them. */
@@ -224,20 +304,20 @@ export interface OtherPrinting { tile: Tile; current: boolean }
 /** One of the listings Cardmarket has for this very printing, one for each finish. */
 export interface FinishListing { idProduct: number; name: string; trend: number | null; low: number | null; current: boolean; address: string }
 
-/** A copy, or some that are the same. */
+/** Where some copies of a card are, in any printing: ones that are the same, in one collection, list or part of a deck. */
 export interface CopyRow {
-  /** null: bought, but not in your collection */
-  itemId: number | null
+  /** For Rules.removeCards. */
+  nos: number[]
+  /** The collection, list or deck. */
+  placeId: number
+  place: string
   quantity: number
-  finish: string
-  condition: string | null
-  paid: number | null
+  /** "CMM #410 · Foil · NM" */
+  line: string
+  image: string | null
+  value: number | null
+  /** For the copies whose price you know. */
   gain: number | null
-  /** yyyy-MM-dd */
-  day: string
-  orderId: string | null
-  /** Why it isn't in your collection. */
-  why: string | null
 }
 
 export interface CardView {
@@ -272,8 +352,9 @@ export interface CardView {
   printings: OtherPrinting[]
   ownedPrintings: number
   listings: FinishListing[]
-  copies: CopyRow[]
-  copyCount: number
+  inCollections: CopyRow[]
+  onLists: CopyRow[]
+  inDecks: CopyRow[]
   finishes: ScanFinish[]
 }
 
@@ -281,7 +362,7 @@ export interface CardMatch { sure: boolean; pinned: boolean; name: string; why: 
 
 export async function cardView(idProduct: number): Promise<CardView> {
   const d = await catalog.card(idProduct)
-  const { card, details, listings, owned, purchases } = d
+  const { card, details, listings, owned } = d
   const comesIn = finishesOf(card, details.finishes)
   const foiled = listingFor(card, listings, true), info = linkMethodInfo[card.linkMethod] ?? linkMethodInfo.NONE
   const legal = formatRows(details.legalities, details.gameChanger === 1, card.name)
@@ -314,9 +395,7 @@ export async function cardView(idProduct: number): Promise<CardView> {
         low: foil ? l.lowFoil : l.low, current: l.idProduct === idProduct, address: cardmarketProduct(l.idProduct),
       }
     }),
-    copies: [...owned.map((o) => ownedCopy(card, o, purchases)),
-      ...purchases.filter((p) => !owned.some((o) => o.sourceOrderLine === p.id)).map((p) => boughtCopy(card, p))],
-    copyCount: owned.reduce((n, o) => n + o.quantity, 0),
+    ...(await whereItIs(card, owned)),
     finishes: [...(comesIn.normal ? ['nonfoil' as const] : []), ...(comesIn.foil ? ['foil' as const] : [])],
   }
 }
@@ -334,23 +413,86 @@ function pricesOf({ card, listings, owned }: CardDetail, foil: boolean): FinishP
   }
 }
 
-const since = (now: number | null, paid: number | null) => (now === null || paid === null ? null : now - paid)
+const boardName: Record<string, string> = { commander: 'Commander', main: 'Main deck', maybe: 'Maybe' }
 
-function ownedCopy(card: CardSummary, o: CollectionItem, purchases: OrderLine[]): CopyRow {
+/** The copies of a card in any printing, this one first. */
+async function whereItIs(card: CardSummary, owned: CollectionItem[]): Promise<Pick<CardView, 'inCollections' | 'onLists' | 'inDecks'>> {
+  const [mine, wanted, known] = await Promise.all([card.oracleId ? collection.itemsForCard(card.oracleId) : owned, listed(), places()])
+  const inDecks = card.oracleId ? await query<{ id: number; deckId: number; board: string; scryfallId: string; finish: ScanFinish; quantity: number }>(`
+    SELECT dc.id, dc.deck_id, dc.board, dc.scryfall_id, dc.finish, dc.quantity FROM deck_card dc JOIN scryfall_card sc ON sc.id = dc.scryfall_id
+    WHERE sc.oracle_id = :oracle ORDER BY dc.id`, { oracle: card.oracleId }) : []
+  const [cards, printings, selling] = await Promise.all([
+    catalog.summaries(mine.map((i) => i.idProduct)), byIds(inDecks.map((c) => c.scryfallId)), sellers(inDecks.map((c) => ({ printingId: c.scryfallId, finish: c.finish }))),
+  ])
+  const prices = await catalog.summaries(selling.values())
+  const name = (kind: PlaceKind, id: number) => known.find((p) => p.kind === kind && p.id === id)?.name ?? ''
+  const line = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ')
+  const other = (c: CardSummary) => !samePrinting(c, card) && setLabel(c)
+  const thisFirst = (c: CardSummary) => Number(!samePrinting(c, card))
+
+  const same = Map.groupBy(mine.filter((i) => cards.has(i.idProduct)), (i) => [i.collectionId, i.idProduct, i.foil, i.condition].join(' '))
+  const collections = [...same.values()].map((its) => {
+    const [i] = its, c = cards.get(i.idProduct)!, each = copyValue(c, i.foil), quantity = its.reduce((n, x) => n + x.quantity, 0)
+    const priced = its.filter((x) => x.unitPriceCents !== null)
+    return { first: thisFirst(c), row: {
+      nos: its.flatMap((x) => x.nos), placeId: i.collectionId, place: name('collection', i.collectionId), quantity, image: c.imageNormal,
+      line: line(other(c), i.foil ? 'Foil' : 'Normal', i.condition), value: each === null ? null : each * quantity,
+      gain: each === null || !priced.length ? null : priced.reduce((sum, x) => sum + (each - x.unitPriceCents!) * x.quantity, 0),
+    } }
+  })
   return {
-    itemId: o.id, quantity: o.quantity, finish: o.foil ? 'Foil' : 'Normal', condition: o.condition, paid: o.unitPriceCents,
-    gain: since(copyValue(card, o.foil), o.unitPriceCents), day: o.acquiredOn,
-    orderId: purchases.find((p) => p.id === o.sourceOrderLine)?.orderId ?? null, why: null,
+    inCollections: collections.sort((a, b) => a.first - b.first || a.row.placeId - b.row.placeId).map((x) => x.row),
+    onLists: wanted.filter(({ entry: { card: c } }) => (card.oracleId ? c.oracleId === card.oracleId : c.idProduct === card.idProduct)).map(({ row, entry }) => ({
+      nos: [row.id], placeId: row.listId, place: name('list', row.listId), quantity: row.quantity, image: entry.card.imageNormal,
+      line: line(row.anyPrinting ? 'Any printing' : other(entry.card), listLabel(row)) || 'Any finish', value: entry.valueCents, gain: null,
+    })),
+    inDecks: inDecks.map((c) => {
+      const p = printings.get(c.scryfallId), price = prices.get(selling.get(listingKey(c.scryfallId, c.finish)) ?? -1)
+      const each = price ? copyValue(price, c.finish !== 'nonfoil') : null
+      return {
+        nos: [c.id], placeId: c.deckId, place: name('deck', c.deckId), quantity: c.quantity, image: p?.imageNormal ?? null,
+        line: line(c.scryfallId !== card.printingId && p && `${p.setCode.toUpperCase()} #${p.collectorNumber}`, boardName[c.board], c.finish !== 'nonfoil' && 'Foil'),
+        value: each === null ? null : each * c.quantity, gain: null,
+      }
+    }),
   }
 }
 
-function boughtCopy(card: CardSummary, p: OrderLine): CopyRow {
-  return {
-    itemId: null, quantity: p.quantity, finish: p.foil ? 'Foil' : 'Normal', condition: p.condition, paid: p.unitPriceCents,
-    gain: since(copyValue(card, p.foil), p.unitPriceCents), day: p.purchasedAt.slice(0, 10), orderId: p.orderId,
-    why: p.orderStatus ? orderStatusLabel[p.orderStatus satisfies OrderStatus]
-      : p.collectionStatus === 'DECLINED' ? 'Not added' : p.collectionStatus === 'ADDED' ? 'Removed' : 'Not decided',
+// ----- adding a card -----
+
+export interface FinishChoice { finish: ScanFinish; idProduct: number; value: number | null }
+/** A printing you can add, by one of its listings. */
+export interface PrintingChoice { idProduct: number; label: string; setName: string | null; image: string | null; finishes: FinishChoice[] }
+
+/** What the add sheet needs of a card. */
+export interface AddView {
+  name: string
+  manaCost: string | null
+  /** The one asked for is first. */
+  printings: PrintingChoice[]
+  /** Of any printing. */
+  cheapest: number | null
+}
+
+export async function addView(idProduct: number): Promise<AddView> {
+  const { card, printings, details } = await catalog.card(idProduct)
+  const all = [card, ...printings.filter((p) => !samePrinting(p, card))]
+  const known = await byIds(all.flatMap((c) => c.printingId ?? []))
+  const comesIn = (c: CardSummary): ScanFinish[] => {
+    const list = c.printingId && known.has(c.printingId) ? finishList(known.get(c.printingId)!) : [], from = finishesOf(c)
+    return list.length ? list : [...(from.normal ? ['nonfoil' as const] : []), ...(from.foil ? ['foil' as const] : [])]
   }
+  const selling = await sellers(all.flatMap((c) => (c.printingId ? comesIn(c).map((finish) => ({ printingId: c.printingId!, finish })) : [])))
+  const prices = await catalog.summaries(selling.values())
+  const choices = all.map((c): PrintingChoice => ({
+    idProduct: c.idProduct, label: setLabel(c) || (c.setName ?? 'Unknown set'), setName: c.setName, image: c.imageNormal,
+    finishes: comesIn(c).map((finish) => {
+      const sold = prices.get((c.printingId && selling.get(listingKey(c.printingId, finish))) || c.idProduct) ?? c
+      return { finish, idProduct: sold.idProduct, value: copyValue(sold, finish !== 'nonfoil') }
+    }),
+  }))
+  const values = choices.flatMap((c) => c.finishes.flatMap((f) => f.value ?? []))
+  return { name: frontName(card.name), manaCost: details.manaCost || null, printings: choices, cheapest: values.length ? Math.min(...values) : null }
 }
 
 // ----- decks -----
@@ -478,8 +620,8 @@ export interface ScanPlan { add: number[]; skip: number[]; remove: number[] }
  * Without a yes, a card that was scanned twice in a row counts once, and one you already have isn't added again unless
  * more copies were scanned than you have.
  */
-export async function scanPlan(repeatsToo: boolean, ownedToo: boolean): Promise<ScanPlan> {
-  const list = await scans.scansToAdd()
+export async function scanPlan(chosen: number[], repeatsToo: boolean, ownedToo: boolean): Promise<ScanPlan> {
+  const list = (await scans.scansToAdd()).filter((e) => chosen.includes(e.photo.id))
   const remove = repeatsToo ? [] : repeatsToRemove(findRepeats(list), defaultRepeatChoice)
   const { fresh, duplicates } = splitReady(list.filter((e) => !remove.includes(e.photo.id)))
   return { ...decide(fresh, duplicates, ownedToo ? () => 'all' : defaultChoice), remove }

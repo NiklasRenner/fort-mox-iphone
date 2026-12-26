@@ -93,14 +93,14 @@ function searchSql(s: Search, params: Params): { rows: string; order: string } {
   }
 }
 
-/** Your listings that match, and those of them in the printing that a deck: term's deck names. */
-export async function ownedMatches(q: string): Promise<OwnedMatches> {
+/** Your listings that match, or those among some others, and which of them are the printing that a deck: term's deck names. */
+export async function ownedMatches(q: string, among?: number[]): Promise<OwnedMatches> {
   const root = parseQuery(q.trim())
   const [deck] = required(root, 'deck')
-  const params: Params = { deckShown: deck }
+  const params: Params = { deckShown: deck, among }
   const rows = await query<{ idProduct: number; preferred: number }>(
     `SELECT p.id_product, ${deck === undefined ? '0' : namedByDeck('p.printing_key')} AS preferred
-     FROM card_search p WHERE p.id_product IN (SELECT id_product FROM owned_item) AND ${nodeSql(root, params)}`, params)
+     FROM card_search p WHERE p.id_product IN (SELECT ${among ? 'value FROM json_each(:among)' : 'id_product FROM owned_item'}) AND ${nodeSql(root, params)}`, params)
   return { ids: rows.map((r) => r.idProduct), preferred: rows.filter((r) => r.preferred).map((r) => r.idProduct) }
 }
 

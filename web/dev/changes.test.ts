@@ -5,6 +5,8 @@ import { importOrders, orders, setOrderStatus } from '../src/phone/orders'
 import { acceptPending, addItem, declinePending, deleteItem, entries, itemsForProduct, pending, updateItem } from '../src/phone/collection'
 import { change, connectDatabase, query } from '../src/phone/db'
 import { addDeckCard, changeDeckCard, createDeck, deck, exportDeck, importDeck, importIntoDeck } from '../src/phone/decks'
+import { addCards, deletePlace, listRows, makePlace, moveCards, moveInDeck, places, removeCards, undo } from '../src/phone/places'
+import { cards, home } from '../src/native/pages'
 import { acceptScans, deleteScanSession, scanSessions, scansToAdd, startScanSession, updateScan } from '../src/phone/scans'
 import { makePhone, program } from './phone'
 
@@ -58,6 +60,94 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       expect(await owned()).toEqual(['2 Sol Ring'])
       // gone cards stay in the file, so that merging with another phone doesn't bring them back
       expect(p.rows('SELECT COUNT(*) AS n FROM copy WHERE gone_at IS NOT NULL')[0].n).toBe(6)
+    })
+  })
+
+  describe('collections and lists', () => {
+    const where = async () => (await places()).map((p) => `${p.kind} ${p.name} ${p.cards}`)
+    const asked = { mine: true, q: '', reversed: false, colors: '', types: [], rarities: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60 } as const
+    const card = (idProduct: number, more = {}) => ({ idProduct, finish: 'nonfoil' as const, quantity: 1, anyPrinting: false, ...more })
+
+    it('has every card in one collection, the first unless told otherwise', async () => {
+      const { id } = await addItem({ idProduct: 1, quantity: 3, foil: false })
+      expect(await where()).toEqual(['collection My collection 3'])
+      const binder = (await makePlace('collection', ' Binder ')).id
+      await addCards('collection', binder, [card(1, { quantity: 2, condition: 'NM' }), card(3, { finish: 'foil' })])
+      expect(await where()).toEqual(['collection My collection 3', 'collection Binder 3'])
+      expect((await cards({ ...asked, collection: binder })).cards.map((t) => [t.name, t.foil, t.copies])).toEqual([['Gix, Yawgmoth Praetor', true, 1], ['Sol Ring', false, 2]])
+      expect((await cards({ ...asked, collection: binder, q: 'gix' })).count).toBe(1)
+      const { collections, valueCents } = await home()
+      expect(collections.map((c) => c.valueCents)).toEqual([300, 500])
+      expect(valueCents).toBe(800)
+
+      const [first] = await itemsForProduct(1)
+      const moved = await moveCards(first.nos.slice(0, 1), binder)
+      expect(await where()).toEqual(['collection My collection 2', 'collection Binder 4'])
+      await updateItem(first.nos[0], { quantity: 2 }) // one more of the one that moved, in the same collection
+      expect(await where()).toEqual(['collection My collection 2', 'collection Binder 5'])
+      await undo(moved.undo)
+      expect(await where()).toEqual(['collection My collection 3', 'collection Binder 4'])
+      await deleteItem(id)
+      expect(await where()).toEqual(['collection My collection 0', 'collection Binder 4'])
+    })
+
+    it('takes back what was added and removed', async () => {
+      const added = await addCards('collection', 1, [card(1, { quantity: 2 }), card(3)])
+      expect(added.count).toBe(3)
+      const nos = (await itemsForProduct(1))[0].nos
+      const removed = await removeCards('collection', nos)
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor'])
+      await undo(removed.undo)
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor', '2 Sol Ring'])
+      await undo(added.undo)
+      expect(await owned()).toEqual([])
+    })
+
+    it('deletes a collection only once its cards have another, and never the last', async () => {
+      await addItem({ idProduct: 1, quantity: 2, foil: false })
+      const binder = (await makePlace('collection', 'Binder')).id
+      await addCards('collection', binder, [card(3)])
+      await expect(deletePlace('collection', 1)).rejects.toThrow('need another collection')
+      await deletePlace('collection', 1, binder)
+      expect(await where()).toEqual(['collection Binder 3'])
+      await addItem({ idProduct: 4, quantity: 1, foil: false })
+      expect(await where()).toEqual(['collection Binder 4'])
+      await expect(change([{ sql: 'DELETE FROM collection' }])).rejects.toThrow()
+    })
+
+    it('counts a card once on a list, whichever printing it was added by, and moves it to a collection', async () => {
+      const wants = (await makePlace('list', '')).id
+      await addCards('list', wants, [card(1, { anyPrinting: true, finish: 'any' })])
+      const again = await addCards('list', wants, [card(2, { anyPrinting: true, finish: 'any' }), card(3)])
+      expect(await where()).toEqual(['collection My collection 0', 'list New list 3'])
+      const { cards: tiles } = await cards({ ...asked, mine: false, list: wants })
+      expect(tiles.map((t) => [t.name, t.setName, t.copies, t.value, t.from])).toEqual([['Gix, Yawgmoth Praetor', 'BRO', 1, 100, false], ['Sol Ring', 'Any printing', 2, 100, true]])
+      expect((await cards({ ...asked, mine: false, list: wants, q: 'gix' })).count).toBe(1)
+      expect(await owned()).toEqual([])
+      const got = await addCards('collection', 1, [card(1)], tiles[1].nos)
+      expect(await where()).toEqual(['collection My collection 1', 'list New list 1'])
+      await undo(got.undo)
+      expect(await where()).toEqual(['collection My collection 0', 'list New list 3'])
+      await undo(again.undo)
+      expect(await listRows()).toMatchObject([{ idProduct: 1, quantity: 1, anyPrinting: true, finish: 'any' }])
+      await deletePlace('list', wants)
+      expect(await listRows()).toEqual([])
+    })
+
+    it('moves cards between the parts of a deck, and back', async () => {
+      const { id } = await createDeck({ name: 'Gix' })
+      await addCards('deck', id, [card(1, { quantity: 2 }), card(3, { board: 'commander' }), card(1, { board: 'maybe' })])
+      const lines = async () => (await deck(id)).cards.map((c) => `${c.board} ${c.quantity} ${c.scryfallId}`)
+      const before = await lines()
+      expect(before).toEqual(['commander 1 gix', 'main 2 ring', 'maybe 1 ring'])
+      const moved = await moveInDeck(id, (await deck(id)).cards.map((c) => c.id), 'maybe')
+      expect(await lines()).toEqual(['maybe 1 gix', 'maybe 3 ring'])
+      await undo(moved.undo)
+      expect(await lines()).toEqual(before)
+      const removed = await removeCards('deck', (await deck(id)).cards.map((c) => c.id))
+      expect(removed.count).toBe(4)
+      await undo(removed.undo)
+      expect(await lines()).toEqual(before)
     })
   })
 
@@ -208,13 +298,16 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
   })
 
   describe('backup', () => {
-    const everything = () => ['copy', 'purchase_order', 'order_line', 'deck', 'deck_card', 'scan', 'scan_session', 'link_override', 'source_file', 'price_history']
+    const everything = () => ['copy', 'purchase_order', 'order_line', 'deck', 'deck_card', 'scan', 'scan_session', 'link_override', 'source_file', 'price_history', 'collection', 'copy_place', 'card_list', 'list_card']
       .map((t) => p.rows(`SELECT * FROM ${t}`))
     const fill = async () => {
       await importOrders('a.csv', [HEADER, twoRings, gix].join('\n'))
       await acceptPending()
       await importDeck({ name: 'Gix', text: '1 Sol Ring' })
       await startScanSession('Pile')
+      const binder = await makePlace('collection', 'Binder'), wants = await makePlace('list', 'Wants')
+      await moveCards((await itemsForProduct(1))[0].nos, binder.id)
+      await addCards('list', wants.id, [{ idProduct: 4, finish: 'any', quantity: 1, anyPrinting: true }])
     }
 
     it('gives everything back, on this phone or another, and starts over from there', async () => {
@@ -241,11 +334,12 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       await expect(bridge.restore(p.file('missing'))).rejects.toThrow()
       expect(everything()).toEqual(before)
       const older = new DatabaseSync(p.file('good'))
-      older.exec('DROP TABLE scan; DROP TABLE scan_session; ALTER TABLE copy DROP COLUMN for_trade')
+      older.exec('DROP TABLE scan; DROP TABLE scan_session; DROP VIEW placed_item; DROP TABLE copy_place; DROP TABLE collection; DROP TABLE list_card; DROP TABLE card_list; ALTER TABLE copy DROP COLUMN for_trade')
       older.close()
       await bridge.restore(p.file('good'))
       expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor foil', '2 Sol Ring'])
       expect(await scanSessions()).toEqual([])
+      expect(await places()).toMatchObject([{ name: 'My collection', cards: 3 }, { kind: 'deck' }])
     })
   })
 

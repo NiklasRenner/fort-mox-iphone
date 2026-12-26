@@ -76,7 +76,7 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     expect(await ask('cards', { ...anyCard, mine: false, reversed: true, sort: 'value', types: ['Creature', 'Artifact'] })).toMatchObject({ count: 2 })
     expect(await ask('cards', { ...anyCard, types: ['Creature'] })).toMatchObject({ count: 0 })
     expect(await ask('cardView', 1)).toMatchObject({
-      facts: ['#410'], prices: [{ foil: false, paid: 80 }, { foil: true, paid: null }], copyCount: 3, copies: [{ quantity: 3, gain: 20, orderId: null }],
+      facts: ['#410'], prices: [{ foil: false, paid: 80 }, { foil: true, paid: null }], inCollections: [{ quantity: 3, gain: 60, value: 300, place: 'My collection', line: 'Normal · NM' }], onLists: [], inDecks: [],
       printings: [{ current: true, tile: { copies: 3 } }],
     })
     expect(await ask('setOf', 3)).toMatchObject([{ name: 'Gix, Yawgmoth Praetor' }])
@@ -109,6 +109,26 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     await ask('deckPrintings', 'o-ring')
     await ask('deleteDeck', made.id)
 
+    const { id: binder } = await ask('makePlace', 'collection', 'Binder') as { id: number }
+    const { id: wants } = await ask('makePlace', 'list', 'Wants') as { id: number }
+    await ask('renamePlace', 'list', wants, 'Wishlist')
+    await ask('coverPlace', 'collection', binder, 1)
+    const some = { idProduct: 3, finish: 'foil', quantity: 2, anyPrinting: false }
+    const added = await ask('addCards', 'collection', binder, [some], []) as { undo: string }
+    await ask('addCards', 'list', wants, [{ ...some, anyPrinting: true }])
+    expect(await ask('places')).toMatchObject([{ name: 'My collection' }, { name: 'Binder', cards: 2 }, { name: 'Wishlist', cards: 2 }, { kind: 'deck' }])
+    expect(await ask('placeView', 'collection', binder)).toMatchObject({ cards: 2, valueCents: 600 })
+    expect(await ask('home')).toMatchObject({ collections: [{}, { name: 'Binder', changeCents: 200, tiles: [{ copies: 2 }] }], lists: [{ name: 'Wishlist', tiles: [{ from: true }] }] })
+    expect(await ask('cardView', 3)).toMatchObject({ inCollections: [{ place: 'My collection' }, { place: 'Binder' }], onLists: [{ line: 'Any printing · Foil' }] })
+    const { cards: [there] } = await ask('cards', { ...anyCard, collection: binder }) as { cards: { nos: number[] }[] }
+    await ask('undo', (await ask('moveCards', there.nos, 1) as { undo: string }).undo)
+    await ask('removeCards', 'collection', there.nos)
+    await ask('undo', added.undo)
+    expect(await ask('addView', 1)).toMatchObject({ name: 'Sol Ring', cheapest: 100, printings: [{ label: 'CMM #410', finishes: [{ finish: 'nonfoil', value: 100 }, { finish: 'foil', value: 300 }] }] })
+    const other = await ask('createDeck', 'Parts') as { id: number }, part = await ask('addDeckCard', other.id, { idProduct: 1 }) as { id: number }
+    await ask('moveInDeck', other.id, [part.id], 'maybe')
+    await ask('deletePlace', 'collection', binder, 1)
+
     await ask('startScanSession')
     p.write(`INSERT INTO scan (uuid, taken_at, session_id, state) SELECT 'photo-' || value, '2026-01-01T10:00:00Z', (SELECT MAX(id) FROM scan_session), IIF(value = 3, 'new', 'pending') FROM json_each('[1, 2, 3]')`)
     const [a, b] = await ask('scansToAdd') as { photo: { id: number } }[]
@@ -116,8 +136,8 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     await ask('skipScan', b.photo.id)
     await ask('scanSessions')
     expect(await ask('scanned')).toMatchObject({ ready: 1, valueCents: 100, cards: [{ reading: true, uuid: 'photo-3' }, { name: 'Sol Ring', printing: 'CMM 410', finish: 'nonfoil' }] })
-    expect(await ask('scanPlan', false, false)).toEqual({ add: [], skip: [a.photo.id], remove: [] })  // you have it already
-    expect(await ask('scanPlan', false, true)).toEqual({ add: [a.photo.id], skip: [], remove: [] })
+    expect(await ask('scanPlan', [a.photo.id], false, false)).toEqual({ add: [], skip: [a.photo.id], remove: [] })  // you have it already
+    expect(await ask('scanPlan', [a.photo.id], false, true)).toEqual({ add: [a.photo.id], skip: [], remove: [] })
     expect(await ask('acceptScans', [a.photo.id], [], { newName: 'Scanned' })).toMatchObject({ added: 1, deckCards: 1 })
     await ask('deleteScanSession', null)
     await ask('deleteItem', id)

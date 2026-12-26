@@ -81,6 +81,42 @@ WHERE ci.source_order_line IS NULL
    OR NOT EXISTS (SELECT 1 FROM order_line l JOIN purchase_order o ON o.order_id = l.order_id
                   WHERE l.id = ci.source_order_line AND o.status IS NOT NULL);
 
+-- Your collections: every card is in exactly one of them. A card without a row in copy_place is in the first, so there is always
+-- one. `cover` is the card whose art lies behind its page.
+CREATE TABLE IF NOT EXISTS collection (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid        TEXT    NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(10)))),
+    name       TEXT    NOT NULL,
+    cover      INTEGER,
+    created_at TEXT    NOT NULL
+);
+CREATE TABLE IF NOT EXISTS copy_place (
+    copy_no       INTEGER PRIMARY KEY REFERENCES copy(no) ON DELETE CASCADE,
+    collection_id INTEGER NOT NULL REFERENCES collection(id)
+);
+CREATE INDEX IF NOT EXISTS copy_place_collection ON copy_place(collection_id);
+CREATE TRIGGER IF NOT EXISTS collection_stays BEFORE DELETE ON collection WHEN (SELECT COUNT(*) FROM collection) = 1 AND EXISTS (SELECT 1 FROM copy)
+BEGIN SELECT RAISE(ABORT, 'Your cards need a collection to be in.'); END;
+
+-- Lists of cards you want, or want to remember. They have nothing to do with what you own.
+CREATE TABLE IF NOT EXISTS card_list (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid        TEXT    NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(10)))),
+    name       TEXT    NOT NULL,
+    cover      INTEGER,
+    created_at TEXT    NOT NULL
+);
+CREATE TABLE IF NOT EXISTS list_card (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    list_id      INTEGER NOT NULL REFERENCES card_list(id) ON DELETE CASCADE,
+    id_product   INTEGER NOT NULL,
+    any_printing INTEGER NOT NULL DEFAULT 0,
+    finish       TEXT    NOT NULL DEFAULT 'any',   -- any, nonfoil, foil or etched
+    quantity     INTEGER NOT NULL CHECK (quantity > 0),
+    added_at     TEXT    NOT NULL,
+    UNIQUE (list_id, id_product, any_printing, finish)
+);
+
 CREATE TABLE IF NOT EXISTS deck (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
@@ -162,3 +198,10 @@ CREATE TABLE IF NOT EXISTS done_change (
     done_at TEXT NOT NULL,
     result  TEXT NOT NULL
 ) WITHOUT ROWID;
+
+-- What you own, with the collection each copy is in.
+CREATE VIEW IF NOT EXISTS placed_item AS
+SELECT o.*, COALESCE(p.collection_id, (SELECT MIN(id) FROM collection)) AS collection_id
+FROM owned_item o LEFT JOIN copy_place p ON p.copy_no = o.id;
+
+INSERT INTO collection (name, created_at) SELECT 'My collection', strftime('%Y-%m-%dT%H:%M:%SZ') WHERE NOT EXISTS (SELECT 1 FROM collection);

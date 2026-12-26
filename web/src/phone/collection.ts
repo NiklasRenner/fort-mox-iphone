@@ -1,7 +1,7 @@
 /** Your cards. Every physical copy is a row of its own; the screens show equal copies as one item with a quantity. */
-import type { CollectionEntry, CollectionItem, CollectionSummary, PendingView, ValuePoint } from '../api/types'
+import type { CardSummary, CollectionEntry, CollectionItem, CollectionSummary, PendingView, ValuePoint } from '../api/types'
 import { summaries } from './catalog'
-import { change, now, query, today, type Step } from './db'
+import { change, first, now, query, today, type Step, type StepRow } from './db'
 import { copyValue, copyValueSql, dates, fillGaps } from './prices'
 
 /** Every copy has a condition; this is the one a copy gets when nobody said. */
@@ -9,14 +9,21 @@ const DEFAULT_CONDITION = 'EX'
 
 /** What makes two copies equal. An item is known by the number of its first copy. */
 const FACTS = 'id_product, foil, condition, language, unit_price_cents, acquired_on, source_order_line, note, added_at'
-const ITEMS = `SELECT MIN(id) AS id, COUNT(*) AS quantity, ${FACTS} FROM owned_item`
+const ITEMS = `SELECT MIN(id) AS id, COUNT(*) AS quantity, GROUP_CONCAT(id) AS nos, ${FACTS}, collection_id FROM placed_item`
 /** The copies of the item that copy :id belongs to, first one first. */
-const COPIES = `SELECT no FROM copy WHERE gone_at IS NULL AND (${FACTS}) IS (SELECT ${FACTS} FROM copy WHERE no = :id) ORDER BY no`
+const PLACED = `(SELECT c.*, COALESCE(p.collection_id, (SELECT MIN(id) FROM collection)) AS collection_id
+                 FROM copy c LEFT JOIN copy_place p ON p.copy_no = c.no WHERE c.gone_at IS NULL)`
+const COPIES = `SELECT no FROM ${PLACED} WHERE (${FACTS}, collection_id) IS (SELECT ${FACTS}, collection_id FROM ${PLACED} WHERE no = :id) ORDER BY no`
 
 const items = async (where: string, order: string, params = {}): Promise<CollectionItem[]> =>
-  (await query<CollectionItem>(`${ITEMS} ${where} GROUP BY ${FACTS} ORDER BY ${order}`, params)).map((i) => ({ ...i, foil: !!i.foil }))
+  (await query<Omit<CollectionItem, 'nos'> & { nos: string }>(`${ITEMS} ${where} GROUP BY ${FACTS}, collection_id ORDER BY ${order}`, params))
+    .map((i) => ({ ...i, foil: !!i.foil, nos: i.nos.split(',').map(Number) }))
 
 export const itemsForProduct = (id: number) => items('WHERE id_product = :id', 'acquired_on, MIN(id)', { id })
+
+/** Of every printing of a card. */
+export const itemsForCard = (oracleId: string) =>
+  items('WHERE id_product IN (SELECT id_product FROM product WHERE oracle_id = :oracleId)', 'acquired_on, MIN(id)', { oracleId })
 
 /** Copies you own of each printing of a card, by Scryfall id, or "product:<id>" for a listing without a printing. */
 export async function ownedByPrinting(oracleId: string | null): Promise<Record<string, number>> {
@@ -27,10 +34,20 @@ export async function ownedByPrinting(oracleId: string | null): Promise<Record<s
   return Object.fromEntries(rows.map((r) => [r.printing, r.copies]))
 }
 
-/** One row per printing and finish, worth the most first. */
-export async function entries(): Promise<CollectionEntry[]> {
+/** One row per printing and finish, worth the most first; of one collection, or of all together. */
+export async function entries(collection?: number): Promise<CollectionEntry[]> {
+  const all = await items(collection === undefined ? '' : 'WHERE collection_id = :collection', 'MIN(id)', { collection })
+  return rows(all, await summaries(all.map((i) => i.idProduct)))
+}
+
+/** The entries of all your collections together and of each, by its number. */
+export async function entriesByCollection(): Promise<{ all: CollectionEntry[]; of: Map<number, CollectionEntry[]> }> {
   const all = await items('', 'MIN(id)')
   const cards = await summaries(all.map((i) => i.idProduct))
+  return { all: rows(all, cards), of: new Map([...Map.groupBy(all, (i) => i.collectionId)].map(([id, its]) => [id, rows(its, cards)])) }
+}
+
+function rows(all: CollectionItem[], cards: Map<number, CardSummary>): CollectionEntry[] {
   const groups = new Map<string, CollectionItem[]>()
   for (const i of all) {
     const key = `${i.idProduct} ${i.foil}`
@@ -52,14 +69,15 @@ export async function entries(): Promise<CollectionEntry[]> {
       pricedQuantity: priced.reduce((n, i) => n + i.quantity, 0),
       unitValuePrevCents: copyValue(card.valuePrev, card.valueFoilPrev, foil),
       itemIds: list.map((i) => i.id),
-      copies: list.map(({ id, quantity, unitPriceCents, acquiredOn, addedAt }) => ({ id, quantity, unitPriceCents, acquiredOn, addedAt })),
+      copies: list.map(({ id, quantity, unitPriceCents, acquiredOn, addedAt, nos }) => ({ id, quantity, unitPriceCents, acquiredOn, addedAt, nos })),
     })
   }
   return out.sort((a, b) => (b.valueCents ?? 0) - (a.valueCents ?? 0))
 }
 
-export async function summary(): Promise<CollectionSummary> {
-  const [all, { latest, previous }] = await Promise.all([entries(), dates('month')])
+export async function summary(all?: CollectionEntry[]): Promise<CollectionSummary> {
+  all ??= await entries()
+  const { latest, previous } = await dates('month')
   const s = { cards: 0, uniquePrintings: all.length, valueCents: 0, paidCents: 0, pricedValueCents: 0, valuePrevCents: 0 }
   for (const e of all) {
     s.cards += e.quantity
@@ -74,15 +92,15 @@ export async function summary(): Promise<CollectionSummary> {
   return { ...s, priceDate: latest, previousPriceDate: previous }
 }
 
-/** What today's collection was worth on each day; days without a price guide are estimated. */
-export async function valueHistory(): Promise<ValuePoint[]> {
+/** What today's cards were worth on each day, of one collection or of all; days without a price guide are estimated. */
+export async function valueHistory(collection?: number): Promise<ValuePoint[]> {
   // each step on its own (MATERIALIZED), or SQLite reads every price of every day instead of only your cards'
   const known = await query<{ date: string; valueCents: number }>(`
-    WITH owned AS MATERIALIZED (SELECT id_product, foil, COUNT(*) AS n FROM owned_item GROUP BY id_product, foil),
+    WITH owned AS MATERIALIZED (SELECT id_product, foil, COUNT(*) AS n FROM placed_item WHERE :collection IS NULL OR collection_id = :collection GROUP BY id_product, foil),
          worth AS MATERIALIZED (
            SELECT pp.guide_date AS date, o.n * COALESCE(${copyValueSql('o.foil', 'pp.value', 'pp.value_foil')}, 0) AS cents
            FROM owned o CROSS JOIN product_price pp ON pp.id_product = o.id_product)
-    SELECT date, SUM(cents) AS value_cents FROM worth GROUP BY date ORDER BY date`)
+    SELECT date, SUM(cents) AS value_cents FROM worth GROUP BY date ORDER BY date`, { collection })
   return fillGaps(known, ['valueCents'])
 }
 
@@ -106,6 +124,12 @@ export function addStep(i: NewItem, addedAt = now()): Step {
   }
 }
 
+/** Puts the copies that addStep just made in a collection. */
+export const placeStep = (last: StepRow, quantity: number, collection: number): Step => ({
+  sql: `INSERT INTO copy_place (copy_no, collection_id) SELECT :last - i + 1, :collection FROM ${REPEAT} WHERE i <= :quantity`,
+  params: { last, collection, quantity: Math.max(1, quantity) },
+})
+
 export async function addItem(i: NewItem): Promise<{ id: number }> {
   const [done] = await change([addStep(i)])
   return { id: done.row - done.count + 1 }
@@ -115,12 +139,17 @@ export interface ItemChange { quantity: number; condition?: string | null; note?
 
 /** Copies you take off the list are marked gone, not erased. Without a condition a copy keeps the one it has. */
 export async function updateItem(id: number, i: ItemChange): Promise<void> {
+  const last = (await first<{ no: number }>('SELECT MAX(no) AS no FROM copy'))?.no
   await change([
     { sql: `UPDATE copy SET gone_at = :now WHERE no IN (${COPIES} LIMIT -1 OFFSET :quantity)`, params: { id, quantity: i.quantity, now: now() } },
     {
       sql: `INSERT INTO copy (${FACTS}, for_trade, off_list) SELECT ${FACTS}, for_trade, off_list FROM copy, ${REPEAT}
             WHERE no = :id AND i <= :quantity - (SELECT COUNT(*) FROM (${COPIES}))`,
       params: { id, quantity: i.quantity },
+    },
+    {
+      sql: 'INSERT INTO copy_place SELECT c.no, p.collection_id FROM copy c JOIN copy_place p ON p.copy_no = :id WHERE c.no > :last',
+      params: { id, last },
     },
     {
       sql: `UPDATE copy SET condition = COALESCE(NULLIF(TRIM(:condition), ''), condition), note = :note WHERE no IN (${COPIES})`,

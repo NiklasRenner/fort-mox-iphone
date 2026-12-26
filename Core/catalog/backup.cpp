@@ -9,7 +9,7 @@ namespace backup {
 namespace {
 
 /// Every table of yours, those that others point to first. done_change stays out: it is about this phone's last days, not your cards.
-const char* const TABLES[] = {"source_file", "purchase_order", "order_line", "copy", "deck", "deck_card", "link_override", "price_history", "scan_session", "scan"};
+const char* const TABLES[] = {"source_file", "purchase_order", "order_line", "collection", "copy", "copy_place", "card_list", "list_card", "deck", "deck_card", "link_override", "price_history", "scan_session", "scan"};
 /// Without these it isn't a copy of a collection.
 const char* const NEEDED[] = {"copy", "deck", "deck_card", "purchase_order", "order_line"};
 
@@ -80,6 +80,8 @@ void restore(Database& mine, const std::string& file) {
                 if (std::find(theirs.begin(), theirs.end(), column) != theirs.end()) both += (both.empty() ? "" : ",") + column;
             if (!both.empty()) mine.run("INSERT INTO main." + table + " (" + both + ") SELECT " + both + " FROM old." + table);
         }
+        // a copy from before there were collections (as mine.sql does for a phone from then)
+        mine.run("INSERT INTO collection (name, created_at) SELECT 'My collection', strftime('%Y-%m-%dT%H:%M:%SZ') WHERE NOT EXISTS (SELECT 1 FROM collection)");
     });
 }
 

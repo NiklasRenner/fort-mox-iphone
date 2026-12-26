@@ -148,8 +148,7 @@ export const deleteDeck = async (id: number): Promise<void> => { await change([{
 export interface NewDeckCard { scryfallId?: string; idProduct?: number; finish?: DeckFinish; board?: DeckBoard; quantity?: number }
 
 /** Without a finish: the listing's own when Cardmarket sells it by finish, else the printing's first. */
-export async function addDeckCard(deckId: number, c: NewDeckCard): Promise<{ id: number }> {
-  await requireDeck(deckId)
+export async function deckPrinting(c: NewDeckCard): Promise<{ id: string; finish: DeckFinish }> {
   let { scryfallId: printing, finish } = c
   if (!printing && c.idProduct !== undefined) {
     const listing = await first<{ printingId: string | null; finish: DeckFinish | null }>(
@@ -161,11 +160,16 @@ export async function addDeckCard(deckId: number, c: NewDeckCard): Promise<{ id:
   }
   const p = printing ? (await byIds([printing])).get(printing) : undefined
   if (!p) throw new Refused('Unknown printing')
-  finish ??= finishList(p)[0] ?? 'nonfoil'
+  return { id: p.id, finish: finish ?? finishList(p)[0] ?? 'nonfoil' }
+}
+
+export async function addDeckCard(deckId: number, c: NewDeckCard): Promise<{ id: number }> {
+  await requireDeck(deckId)
+  const { id: card, finish } = await deckPrinting(c)
   const board = c.board ?? 'main'
-  await change([addCardStep(deckId, board, p.id, finish, Math.max(1, c.quantity ?? 1)), touch(deckId)])
+  await change([addCardStep(deckId, board, card, finish, Math.max(1, c.quantity ?? 1)), touch(deckId)])
   const row = await first<{ id: number }>('SELECT id FROM deck_card WHERE deck_id = :deckId AND board = :board AND scryfall_id = :card AND finish = :finish',
-    { deckId, board, card: p.id, finish })
+    { deckId, board, card, finish })
   return { id: row!.id }
 }
 

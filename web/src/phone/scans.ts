@@ -1,7 +1,7 @@
 /** Scanned cards that wait to be added to the collection. The scanner writes them (App/ScanModel.swift); the rest is here. */
 import type { ScanCard, ScanDeckTarget, ScanFinish, ScanImportOutcome, ScanSession, ScanToAdd } from '../api/types'
 import { dayTime } from '../lib/format'
-import { addStep } from './collection'
+import { addStep, placeStep } from './collection'
 import { Refused, change, first, now, query, type Step } from './db'
 import { addCardStep, createStep, touch } from './decks'
 import { anyNumber, byIds, canBeCommander, listingKey, listings, type Printing } from './printings'
@@ -69,11 +69,14 @@ const leaveList = (ids: number[]): Step =>
 
 export const skipScan = async (id: number): Promise<void> => { await change([leaveList([id])]) }
 
+/** The collection the cards go into, and what is the same for each of them. */
+export interface ScansInto { collection: number; condition?: string; unitPriceCents?: number }
+
 /**
  * add: into the collection, one copy each; skip: off the list, but still in the deck; remove: off the list and not in the deck
  * (the scanner read the same card twice). Scans that can't be added stay on the list and are reported.
  */
-export async function acceptScans(add: number[], skip: number[], deck?: ScanDeckTarget, remove: number[] = []): Promise<ScanImportOutcome> {
+export async function acceptScans(add: number[], skip: number[], deck?: ScanDeckTarget, remove: number[] = [], into?: ScansInto): Promise<ScanImportOutcome> {
   if (new Set([...add, ...skip, ...remove]).size < add.length + skip.length + remove.length) throw new Refused('A scan is on two lists')
   const waiting = new Map((await scansToAdd()).map((e) => [e.photo.id, e]))
   const entries = (ids: number[]) => ids.flatMap((id) => { const e = waiting.get(id); return e ? [e] : [] })
@@ -83,9 +86,10 @@ export async function acceptScans(add: number[], skip: number[], deck?: ScanDeck
   if (leaving.length) steps.push(leaveList(leaving))
   // after the others have left, so that the last one added ends the session
   for (const e of good) {
-    steps.push(addStep({ idProduct: e.idProduct!, quantity: 1, foil: e.foil, note: 'Scanned' }), {
-      sql: "UPDATE scan SET state = 'added', copy_no = :copy WHERE id = :id", params: { id: e.photo.id, copy: { step: steps.length } },
-    })
+    const copy = { step: steps.length }
+    steps.push(addStep({ idProduct: e.idProduct!, quantity: 1, foil: e.foil, note: 'Scanned', condition: into?.condition, unitPriceCents: into?.unitPriceCents }))
+    if (into) steps.push(placeStep(copy, 1, into.collection))
+    steps.push({ sql: "UPDATE scan SET state = 'added', copy_no = :copy WHERE id = :id", params: { id: e.photo.id, copy } })
   }
   let deckStep: number | null = null
   const forDeck = deck ? entries([...add, ...skip]).filter((e) => e.photo.printingId) : []

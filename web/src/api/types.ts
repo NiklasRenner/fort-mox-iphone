@@ -157,6 +157,9 @@ export interface CollectionItem {
   sourceOrderLine: number | null
   note: string | null
   addedAt: string
+  /** The collection it is in, and the number of each copy. */
+  collectionId: number
+  nos: number[]
 }
 
 export interface CardDetail {
@@ -218,6 +221,8 @@ export interface CollectionCopy {
   acquiredOn: string
   /** when it went into the collection (ISO instant) */
   addedAt: string
+  /** the number of each copy */
+  nos: number[]
 }
 
 export interface CollectionSummary {

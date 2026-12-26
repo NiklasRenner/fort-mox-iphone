@@ -24,9 +24,9 @@ export const api = {
   history: prices.history,
   movers: prices.movers,
 
-  collection: collection.entries,
-  collectionSummary: collection.summary,
-  valueHistory: collection.valueHistory,
+  collection: () => collection.entries(),
+  collectionSummary: () => collection.summary(),
+  valueHistory: () => collection.valueHistory(),
   pending: collection.pending,
   acceptPending: collection.acceptPending,
   declinePending: collection.declinePending,
