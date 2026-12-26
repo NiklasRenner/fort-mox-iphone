@@ -196,8 +196,8 @@ private struct Blobs: View, Animatable {
     private var sticky: Double { clamp(4 * shape.tabs * (1 - shape.tabs)) }
     /// The middle is somewhere else than hidden under the left part.
     private var apart: Double { clamp((abs(middle.minX) + abs(middle.width - left.width) + abs(middle.minY) + abs(60 - middle.height)) / 8) }
-    /// While you type on a tab, the tabs stay under the keyboard.
-    private var sink: Double { typing && tabs ? 200 : 0 }
+    /// While you type on a tab, the tabs make room for the field.
+    private var hidden: Bool { typing && tabs }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -210,12 +210,12 @@ private struct Blobs: View, Animatable {
     private var row: some View {
         ZStack(alignment: .topLeading) {
             blob(middle).opacity(apart)
-            blob(left).offset(y: sink)
+            blob(left).modifier(Gone(hidden: hidden))
             if sticky > 0.02 { necks }
             contents
-            tabRow.offset(y: sink)
+            tabRow.modifier(Gone(hidden: hidden))
             back
-            button.offset(y: sink)
+            button.modifier(Gone(hidden: hidden))
         }
         .frame(width: total, height: 60, alignment: .topLeading)
     }
@@ -318,6 +318,11 @@ private struct Blobs: View, Animatable {
         .scaleEffect(size).opacity(clamp(3 * shape.button)).offset(x: total - 60)
         .allowsHitTesting(tabs || look.adds).accessibilityLabel(tabs ? "Scan cards" : "Add cards").accessibilityHidden(!tabs && !look.adds)
     }
+}
+
+private struct Gone: ViewModifier {
+    let hidden: Bool
+    func body(content: Content) -> some View { content.opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(hidden).animation(.easeOut(duration: hidden ? 0.08 : 0.25), value: hidden) }
 }
 
 /// The search field of the page in front, with the filters at its end.

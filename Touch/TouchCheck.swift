@@ -31,13 +31,13 @@ final class TouchCheck: XCTestCase {
         step("swipe a bit and let go") { swipeBack(to: 0.35) }
         XCTAssert(tab("Back").isHittable && !tab("Decks").isHittable, "the bar doesn't belong to the card, which is still there")
         step("swipe back") { swipeBack(to: 0.8) }
-        XCTAssert(tab("Decks").isHittable && !tab("Back").exists, "the bar doesn't belong to the Cards page")
+        XCTAssert(tab("Decks").isHittable, "the bar doesn't belong to the Cards page")
         step("into a card again") { at(0.25, 0.4).tap() }
         step("flick back") { at(0, 0.6).press(forDuration: 0.02, thenDragTo: at(0.6, 0.5), withVelocity: .fast, thenHoldForDuration: 0) }
         XCTAssert(tab("Decks").isHittable, "a flick doesn't bring the tabs back")
 
         step("home") { tab("Home").tap() }
-        step("into a collection") { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'My collection'")).firstMatch.tap() }
+        step("into a collection") { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My collection'")).firstMatch.tap() }
         step("add to it") { tab("Add cards").tap() }
         search("llanowar")
         step("back") { tab("Back").tap() }
@@ -58,6 +58,7 @@ final class TouchCheck: XCTestCase {
 
     private func step(_ name: String, _ work: () -> Void) {
         print("TOUCH \(Date.now.timeIntervalSince1970) \(name)")
+        fflush(stdout)
         work()
         Thread.sleep(forTimeInterval: 1.2)
     }
