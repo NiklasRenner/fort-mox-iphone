@@ -7,6 +7,8 @@ private let grades = ["NM", "EX", "GD", "LP"]
 struct AddSheet: View {
     let idProduct: Int
     let foil: Bool
+    /// Where it goes, when that is clear from the page you are on: then nobody is asked.
+    var into: PlaceKey?
     /// The rows of a list that this card is on, when you got it: they leave the list.
     var got: [Int] = []
     var done: () -> Void = {}
@@ -20,14 +22,18 @@ struct AddSheet: View {
     @State private var amount = 1
     @State private var paid: Int?
     @State private var board = DeckBoard.main
+    /// What the fields need, so that the sheet is no higher.
+    @State private var height: CGFloat = 420
     @State private var busy = false
     @State private var trouble: String?
     @AppStorage("add.condition") private var condition = grades[0]
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.screen) private var screen
 
     private var kind: PlaceKind { destination.kind }
+    private var kinds: [PlaceKind] { into.map { [$0.kind] } ?? (got.isEmpty ? PlaceKind.allCases : [.collection]) }
     /// The printing; for any of them, the one you came with.
     private var shown: PrintingChoice? { view?.printings[any ? 0 : printing ?? 0] }
     private var any: Bool { kind == .list && (untouched || printing == nil) }
@@ -51,7 +57,7 @@ struct AddSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     head
-                    DestinationFields(destination: $destination, kinds: got.isEmpty ? PlaceKind.allCases : [.collection])
+                    if into == nil { DestinationFields(destination: $destination, kinds: kinds) }
                     if let view {
                         PrintingStrip(printings: view.printings, cheapest: view.cheapest, any: kind == .list, chosen: any ? nil : printing ?? 0) { (printing, untouched) = ($0, false) }
                         if kind == .deck {
@@ -65,12 +71,14 @@ struct AddSheet: View {
                     }
                 }
                 .padding(.top, 26).padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if view != nil { height = $0 } }
             }
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
             BigButton(title: destination.chosen.map { "Add to \($0.name)" } ?? "Add", action: add)
                 .lineLimit(1).disabled(view == nil || destination.chosen == nil || busy).padding(.horizontal, Screen.margin).padding(.vertical, 10)
         }
-        .sheetLook([.height(kind == .list ? 610 : 690), .large])
+        .sheetLook([.height(height + 74 + screen.bottom)])  // with the button
+        .fills($destination, kinds: kinds, first: into)
         .task { do { view = try await shell.rules.addView(idProduct) } catch { trouble = error.localizedDescription } }
         .trouble($trouble)
     }
@@ -242,6 +250,8 @@ struct Pick: Identifiable {
 /// Adds the cards you selected: where, and what is the same for all, is said once. Each can be opened to change only that one.
 struct AddManySheet: View {
     @State var picks: [Pick]
+    /// Where it goes, when that is clear from the page you are on: then nobody is asked.
+    var into: PlaceKey?
     var got: [Int] = []
     var done: () -> Void = {}
     @State private var destination = Destination()
@@ -257,6 +267,7 @@ struct AddManySheet: View {
     @Environment(Navigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
 
+    private var kinds: [PlaceKind] { into.map { [$0.kind] } ?? (got.isEmpty ? PlaceKind.allCases : [.collection]) }
     private var count: Int { picks.reduce(0) { $0 + $1.quantity } }
 
     var body: some View {
@@ -264,7 +275,7 @@ struct AddManySheet: View {
             SheetTitle(title: "Add \(Format.plural(count, "card"))") {}
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    DestinationFields(destination: $destination, kinds: got.isEmpty ? PlaceKind.allCases : [.collection])
+                    if into == nil { DestinationFields(destination: $destination, kinds: kinds) }
                     switch destination.kind {
                     case .collection: ConditionAndPaid(condition: $condition, paid: $paid)
                     case .list: Choice(name: "Printing", value: $any, options: [(true, "Any printing"), (false, "These printings")], wide: true).padding(.horizontal, Screen.margin)
@@ -279,6 +290,7 @@ struct AddManySheet: View {
                 .lineLimit(1).disabled(destination.chosen == nil || busy).padding(.horizontal, Screen.margin).padding(.vertical, 10)
         }
         .sheetLook()
+        .fills($destination, kinds: kinds, first: into)
         .trouble($trouble)
     }
 

@@ -225,6 +225,7 @@ struct SimulatorCheck {
             navigator.added(to: place)
             try await look("13-add-\(place.kind.word)", over: AddSheet(idProduct: found.cards[4 + i].idProduct, foil: false))
         }
+        try await look("13-add-given", over: AddSheet(idProduct: found.cards[5].idProduct, foil: false, into: wants))
         navigator.added(to: binder)
         try await look("14-add-many", over: AddManySheet(picks: some.prefix(5).map { Pick($0) }))
         try await look("15-move", over: CollectionSheet(title: "Move 3 cards to") { _ in })

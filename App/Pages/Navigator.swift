@@ -23,6 +23,7 @@ enum Tab: CaseIterable {
 
 /// The cards you opened a card from: you can swipe to the ones beside it.
 final class CardList: Hashable {
+    /// Says where the cards come from: "Your search", or the name of a collection or set.
     let name: String, tiles: [Tile]
     init(_ name: String, _ tiles: [Tile]) { (self.name, self.tiles) = (name, tiles) }
     static func == (a: CardList, b: CardList) -> Bool { a === b }

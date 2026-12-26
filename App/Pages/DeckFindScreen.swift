@@ -52,7 +52,7 @@ struct DeckFindScreen: View {
             look += 1
         }
         .onAppear { if nothingAsked { typing = true } }
-        .sheet(item: Binding { adding?.tile } set: { if $0 == nil { adding = nil } }) { tile in AddSheet(idProduct: tile.idProduct, foil: false) }
+        .sheet(item: Binding { adding?.tile } set: { if $0 == nil { adding = nil } }) { tile in AddSheet(idProduct: tile.idProduct, foil: false, into: PlaceKey(kind: .deck, id: deck)) }
         .sheet(isPresented: $filtering) { FilterSheet(asked: $asked, table: $table, count: found?.count, sort: asked.sort ?? .name) }
     }
 

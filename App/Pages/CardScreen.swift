@@ -32,7 +32,7 @@ struct CardScreen: View {
 
     var body: some View {
         Page(art: Art(tile?.art ?? view?.art), credit: false) {
-            pictures
+            pictures.zIndex(1)  // while it turns, the near side is larger than the card
             if let view {
                 VStack(alignment: .leading, spacing: 0) {
                     CardText(view: view, onPick: { sheet = .pickPrinting })
@@ -47,8 +47,11 @@ struct CardScreen: View {
         .overlay(alignment: .bottom) {
             EnteredBar(onAdd: { if view?.idProduct == id { sheet = .add } }) {
                 if let list, list.tiles.count > 1, let place = list.tiles.firstIndex(where: { $0.id == middle }) {
-                    Text("\(Format.count(place + 1)) of \(Format.count(list.tiles.count))").font(.geist(14)).monospacedDigit().foregroundStyle(Color.quiet)
-                        .padding(.horizontal, 16).frame(height: 36).background { Capsule().fill(Color.floating).strokeBorder(Color.hairline) }
+                    VStack(spacing: 1) {
+                        Text(list.name).font(.geist(12)).foregroundStyle(Color.quiet)
+                        Text("\(Format.count(place + 1)) of \(Format.count(list.tiles.count))").font(.geist(14, .medium)).monospacedDigit()
+                    }
+                    .lineLimit(1).padding(.horizontal, 20).frame(height: 48).background { Capsule().fill(Color.floating).strokeBorder(Color.hairline) }
                 }
             }
         }
@@ -95,7 +98,6 @@ struct CardScreen: View {
                 }
             } else {
                 Turning(front: view?.image, back: view?.back, turned: turned, name: view?.name ?? "", width: Self.width)
-                    .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
                     .onTapGesture { if view?.back != nil { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } } }
                     .frame(maxWidth: .infinity)
             }
@@ -108,7 +110,6 @@ struct CardScreen: View {
     private func picture(_ tile: Tile) -> some View {
         let here = tile.idProduct == id
         return Turning(front: tile.image, sharp: here && view?.idProduct == id ? view?.image : nil, back: here ? back : nil, turned: here && turned, name: tile.name, width: Self.width)
-            .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
     }
 
     // MARK: the other printings
@@ -197,7 +198,7 @@ private struct Carousel<Card: View>: View {
             .padding(.horizontal, (screen.width - width) / 2)
             .frame(width: whole, alignment: .leading)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.hidden).scrollClipDisabled()
         .scrollTargetBehavior(Steps(step: step, last: tiles.count - 1))
         .scrollPosition($place)
         .onScrollGeometryChange(for: Int.self) { [step] in Int(($0.contentOffset.x / step).rounded()) } action: { if moving { arrive($1) } }

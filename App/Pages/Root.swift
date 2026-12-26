@@ -71,7 +71,7 @@ struct RootView: View {
                         case .cards(let asked): CardsScreen(asked: asked, kind: .search)
                         case .place(let place): CardsScreen(asked: .of(place), kind: .place(place))
                         case .adding(let place?) where place.kind == .deck: DeckFindScreen(deck: place.id)
-                        case .adding: CardsScreen(asked: .all, kind: .adding)
+                        case .adding(let place): CardsScreen(asked: .all, kind: .adding(place))
                         }
                     }
                     .id(route)  // another page in the same place starts afresh

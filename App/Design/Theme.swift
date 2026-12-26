@@ -1,6 +1,12 @@
 import SwiftUI
 
 extension Color {
+    /// Another colour on a sheet, which is lighter than a page: iOS calls what lies over a page elevated.
+    init(hex: UInt32, opacity: Double, onSheet: UInt32) {
+        let page = UIColor(Color(hex: hex, opacity: opacity)), sheet = UIColor(Color(hex: onSheet))
+        self.init(uiColor: UIColor { $0.userInterfaceLevel == .elevated ? sheet : page })
+    }
+
     init(hex: UInt32, opacity: Double = 1) {
         self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity)
     }
@@ -8,8 +14,8 @@ extension Color {
     static let ground = Color(hex: 0x12100E), sheet = Color(hex: 0x211915)
     static let ink = Color(hex: 0xF5EBE0), quiet = Color(hex: 0xBCAB9B)
     /// Buttons, fields and the switch around its choices.
-    static let button = Color(hex: 0x382A22, opacity: 0.94), field = Color(hex: 0x241B16, opacity: 0.92), floating = Color(hex: 0x251D18, opacity: 0.97)
-    static let chosen = Color(hex: 0x623921)
+    static let button = Color(hex: 0x382A22, opacity: 0.94, onSheet: 0x4A382D), field = Color(hex: 0x241B16, opacity: 0.92, onSheet: 0x43332A), floating = Color(hex: 0x251D18, opacity: 0.97)
+    static let chosen = Color(hex: 0x623921, opacity: 1, onSheet: 0x8A5230)
     /// The one thing to do here, and what is written on it.
     static let ember = Color(hex: 0xE08A4A), onEmber = Color(hex: 0x1B0F07)
     static let up = Color(hex: 0x6DBF85), down = Color(hex: 0xE98A73), foil = Color(hex: 0x9DB9E8)

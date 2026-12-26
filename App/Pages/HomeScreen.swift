@@ -187,6 +187,7 @@ struct AddScansSheet: View {
             .scrollBounceBehavior(.basedOnSize)
             BigButton(title: title, action: add).lineLimit(1).disabled(plan == nil || destination.chosen == nil || busy).padding(.horizontal, Screen.margin).padding(.vertical, 10)
         }
+        .fills($destination, kinds: [.collection])
         .sheetLook([.height(330 + (twice > 0 ? 70 : 0) + (owned > 0 ? 70 : 0)), .large])
         .trouble($trouble)
         .task(id: [repeatsToo, ownedToo]) {

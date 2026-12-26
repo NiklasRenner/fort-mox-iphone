@@ -33,9 +33,6 @@ struct DestinationFields: View {
     @Binding var destination: Destination
     var kinds = PlaceKind.allCases
     @State private var making = false
-    @State private var trouble: String?
-    @Environment(Shell.self) private var shell
-    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -60,12 +57,29 @@ struct DestinationFields: View {
                 RoundButton(.plus, "New \(destination.kind.word)") { making = true }.padding(.trailing, Screen.margin)
             }
         }
-        .task(id: shell.revision) {
-            do { destination.fill(try await shell.rules.places(), first: navigator.target, kinds: kinds) } catch { trouble = error.localizedDescription }
-        }
         .newPlace($making, destination.kind) { destination.choose($0) }
-        .trouble($trouble)
     }
+}
+
+private struct FillDestination: ViewModifier {
+    @Binding var destination: Destination
+    let kinds: [PlaceKind], first: PlaceKey?
+    @State private var trouble: String?
+    @Environment(Shell.self) private var shell
+    @Environment(Navigator.self) private var navigator
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: shell.revision) {
+                do { destination.fill(try await shell.rules.places(), first: first ?? navigator.target, kinds: kinds) } catch { trouble = error.localizedDescription }
+            }
+            .trouble($trouble)
+    }
+}
+
+extension View {
+    /// Reads the places there are. Unless you say what comes `first`, that is the one you came from, or used last.
+    func fills(_ destination: Binding<Destination>, kinds: [PlaceKind], first: PlaceKey? = nil) -> some View { modifier(FillDestination(destination: destination, kinds: kinds, first: first)) }
 }
 
 /// The small word above a field.

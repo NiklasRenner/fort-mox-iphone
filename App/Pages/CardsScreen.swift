@@ -8,8 +8,8 @@ struct CardsScreen: View {
         /// On top of another page: a set, or a label of a card.
         case search
         case place(PlaceKey)
-        /// Each card has a + of its own.
-        case adding
+        /// Each card has a + of its own, which adds to this place, if there is one.
+        case adding(PlaceKey?)
     }
     private enum Sheet: Identifiable {
         case filters, add(Tile), addMany([Tile], got: Bool), got(Tile), move([Int]), cover, empty
@@ -51,10 +51,11 @@ struct CardsScreen: View {
     init(asked: CardsAsked, kind: Kind) {
         self.kind = kind
         _asked = State(initialValue: asked)
-        _adding = State(initialValue: kind == .adding)
+        _adding = State(initialValue: if case .adding = kind { true } else { false })
     }
 
     private var place: PlaceKey? { if case .place(let place) = kind { place } else { nil } }
+    private var into: PlaceKey? { if case .adding(let place) = kind { place } else { nil } }
     /// These are cards you own, so that they can be moved and removed.
     private var owned: Bool { asked.mine && asked.list == nil }
 
@@ -78,7 +79,8 @@ struct CardsScreen: View {
             let now = asked, read = try await shell.rules.cards(now)
             if let place { view = try await shell.rules.placeView(place.kind, id: place.id) }
             try Task.checkCancellation()
-            if list.tiles != read.cards { list = CardList(view?.name ?? (now.mine ? now.q.isEmpty ? "Your cards" : "Your search" : now.q.isEmpty ? "All cards" : "Search"), read.cards) }
+            let from = view?.name ?? (!now.q.isEmpty || now.active > 0 ? "Your search" : now.mine ? "Your cards" : "All cards")
+            if list.tiles != read.cards || list.name != from { list = CardList(from, read.cards) }
             withAnimation(.snappy(duration: 0.2)) { found = read }
         }
         .onChange(of: asked) { old, new in
@@ -181,9 +183,9 @@ struct CardsScreen: View {
     @ViewBuilder private func open(_ sheet: Sheet) -> some View {
         switch sheet {
         case .filters: FilterSheet(asked: $asked, table: $table, count: found?.count, sort: found?.sort ?? .value)
-        case .add(let tile): AddSheet(idProduct: tile.idProduct, foil: tile.foil) { selected = nil }
+        case .add(let tile): AddSheet(idProduct: tile.idProduct, foil: tile.foil, into: into) { selected = nil }
         case .got(let tile): AddSheet(idProduct: tile.idProduct, foil: tile.foil, got: tile.nos) { selected = nil }
-        case .addMany(let tiles, let got): AddManySheet(picks: tiles.map { Pick($0, asOnList: got) }, got: got ? tiles.flatMap(\.nos) : []) { selected = nil }
+        case .addMany(let tiles, let got): AddManySheet(picks: tiles.map { Pick($0, asOnList: got) }, into: into, got: got ? tiles.flatMap(\.nos) : []) { selected = nil }
         case .move(let nos):
             CollectionSheet(title: "Move \(Format.plural(nos.count, "card")) to", except: asked.collection) { to in
                 act {
