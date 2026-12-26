@@ -174,6 +174,9 @@ struct SimulatorCheck {
         let list = CardList("Your cards", found.cards)
         try await look("04-card", also: 560, 1250, 2000) { navigator.show(.cards, [.card(found.cards[4].idProduct, foil: found.cards[4].foil, in: list)]) }
         try await look("05-card-of-set") { navigator.show(.cards, [.card(found.cards[40].idProduct, foil: false)]) }
+        let first = found.cards[0], only = CardList("One card", [first])
+        try await look("05-first-card") { navigator.show(.cards, [.card(first.idProduct, foil: first.foil, in: list)]) }
+        try await look("05-only-card") { navigator.show(.cards, [.card(first.idProduct, foil: first.foil, in: only)]) }
         try await look("06-decks") { navigator.show(.decks, []) }
         try await look("07-deck", also: 700) { navigator.push(.deck(1)) }
         try await look("08-market", also: 500) { navigator.show(.market, []) }

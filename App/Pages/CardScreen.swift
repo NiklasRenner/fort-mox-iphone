@@ -224,7 +224,7 @@ private struct Carousel<Card: View>: View {
         .onScrollPhaseChange { _, phase, context in
             // only a finger moves to another card: while the page is laid out, the first one passes by
             if phase == .idle, moving { arrive(Int((context.geometry.contentOffset.x / step).rounded())) }
-            moving = phase == .interacting || phase == .decelerating
+            moving = phase == .interacting || (moving && phase != .idle)
         }
         .onChange(of: middle) {
             guard !moving, let i = tiles.firstIndex(where: { $0.id == middle }) else { return }
