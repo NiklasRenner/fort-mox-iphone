@@ -43,7 +43,7 @@ struct SimulatorCheck {
         try await backup()
     }
 
-    private func check(_ good: Bool, _ what: @autoclosure () -> String) throws { if !good { throw Problem(what()) } }
+    private func check(_ good: Bool, _ what: @autoclosure () throws -> String) throws { if !good { throw Problem(try what()) } }
     private func number(_ sql: String) throws -> Int { try shell.vault.rows("SELECT (\(sql)) AS n").first?["n"] as? Int ?? -1 }
 
     // MARK: cards and prices
