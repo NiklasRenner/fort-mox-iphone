@@ -1,16 +1,12 @@
 #!/bin/bash
-# start:                          boots a simulator in the background
-# <app> [--self-test | --pages]:  starts the built app in it and fails unless its check passes (App/SimulatorCheck.swift)
+# <app> [--self-test | --pages]: starts the built app in a simulator and fails unless its check passes (App/SimulatorCheck.swift).
+# Not while something else runs: GitHub's Mac is too small to start a simulator and build at once.
 set -euo pipefail
+app=$1 check=${2:---self-test}
 phone=$(xcrun simctl list devices available -j | python3 -c "
 import json, sys
 phones = [d for r, ds in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in ds if 'iPhone' in d['name']]
 print(([d for d in phones if d['name'] == 'iPhone 18 Pro'] or phones)[-1]['udid'])")
-if [ "$1" = start ]; then
-  nohup xcrun simctl bootstatus "$phone" -b >/dev/null 2>&1 &
-  exit
-fi
-app=$1 check=${2:---self-test}
 xcrun simctl bootstatus "$phone" -b >/dev/null
 xcrun simctl install "$phone" "$app"
 xcrun simctl launch --console-pty "$phone" dk.renner.fortmox.test "$check" | tee self-test.txt &
