@@ -8,8 +8,7 @@ struct ScanView: View {
     @State private var chosen: Int?
     @State private var finding: ScannedCard?
     @State private var clearing = false
-    @State private var busy = false
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
     @Environment(\.screen) private var screen
@@ -45,9 +44,9 @@ struct ScanView: View {
         }
         .sheet(item: $finding) { card in FindScannedSheet(card: card) }
         .confirmationDialog("Remove every scanned card?", isPresented: $clearing, titleVisibility: .visible) {
-            Button("Remove all", role: .destructive) { act { for session in try await shell.rules.scanSessions() { try await shell.rules.deleteScanSession(session.id) } } }
+            Button("Remove all", role: .destructive) { act { try await shell.rules.removeScans() } }
         }
-        .trouble($trouble)
+        .trouble(of: act)
     }
 
     // MARK: the camera
@@ -96,14 +95,14 @@ struct ScanView: View {
                     if !cards.isEmpty { strip(cards, shown: shown?.id) }
                     if let shown {
                         Hairline().padding(.horizontal, Screen.margin)
-                        ScannedPanel(card: shown, newest: shown.id == cards.first?.id, model: model, onFind: { finding = shown }, trouble: $trouble).id(shown.id)
+                        ScannedPanel(card: shown, newest: shown.id == cards.first?.id, onFind: { finding = shown }, onAgain: model.scanAgain, act: act).id(shown.id)
                     }
                 }
                 .padding(.bottom, 8)
             }
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
             let ready = scanned?.ready ?? 0
-            BigButton(title: ready > 0 ? "Add \(Format.plural(ready, "card"))" : "Add", action: add).disabled(ready == 0 || busy).padding(.horizontal, Screen.margin).padding(.top, 8).padding(.bottom, 4)
+            BigButton(title: ready > 0 ? "Add \(Format.plural(ready, "card"))" : "Add", action: add).disabled(ready == 0 || act.busy).padding(.horizontal, Screen.margin).padding(.top, 8).padding(.bottom, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color(hex: 0x1A1411)).ignoresSafeArea() }
@@ -143,14 +142,6 @@ struct ScanView: View {
     private func add() {
         navigator.show(.home, [])
         navigator.cover = nil
-    }
-
-    private func act(_ work: @escaping () async throws -> Void) {
-        busy = true
-        Task {
-            defer { busy = false }
-            do { try await work() } catch { trouble = error.localizedDescription }
-        }
     }
 }
 
@@ -213,9 +204,8 @@ private struct CameraButtons: View {
 private struct ScannedPanel: View {
     let card: ScannedCard
     let newest: Bool
-    let model: ScanModel
-    let onFind: () -> Void
-    @Binding var trouble: String?
+    let onFind: () -> Void, onAgain: () -> Void
+    let act: Act
     @Environment(Shell.self) private var shell
 
     var body: some View {
@@ -226,7 +216,7 @@ private struct ScannedPanel: View {
                     ScrollView(.horizontal) {
                         HStack(spacing: 10) {
                             ForEach(card.versions) { version in
-                                Button { if let id = UUID(uuidString: card.uuid) { model.pick(version.id, for: id) } } label: {
+                                Button { act { try await shell.rules.chooseCard(card.id, printingId: version.id, finish: nil, versionPicked: true) } } label: {
                                     VStack(spacing: 4) {
                                         CardPicture(address: version.imageNormal, width: 70, name: version.setName)
                                         Text("\(version.setCode.uppercased()) \(version.collectorNumber)").font(.geist(13)).lineLimit(1).minimumScaleFactor(0.7)
@@ -243,7 +233,7 @@ private struct ScannedPanel: View {
                     words(card.reading ? "Reading" : card.name ?? "Not recognised", card.problem ?? [card.printing, card.valueCents.map { Format.money($0) }].compactMap { $0 }.joined(separator: ", "))
                     Spacer(minLength: 0)
                     if card.finishes.count > 1 {
-                        Choice(name: "Finish", value: Binding { card.finish ?? .nonfoil } set: { finish in if let id = UUID(uuidString: card.uuid) { model.setFinish(finish.rawValue, for: id) } }, options: card.finishes.map { ($0, $0 == .nonfoil ? "Normal" : $0.rawValue.capitalized) })
+                        Choice(name: "Finish", value: Binding { card.finish ?? .nonfoil } set: { finish in if let printing = card.printingId { act { try await shell.rules.chooseCard(card.id, printingId: printing, finish: finish) } } }, options: card.finishes.map { ($0, $0.name) })
                     }
                 }
             }
@@ -252,7 +242,7 @@ private struct ScannedPanel: View {
                 if newest {
                     Button {
                         remove()
-                        model.scanAgain()
+                        onAgain()
                     } label: { Pill(title: "Scan again") }
                 }
                 Button(action: remove) { Pill(title: "Remove") }
@@ -261,7 +251,7 @@ private struct ScannedPanel: View {
         .padding(.horizontal, Screen.margin)
     }
 
-    private func remove() { if let id = UUID(uuidString: card.uuid) { model.remove(id) } }
+    private func remove() { act { try await shell.rules.skipScan(card.id) } }
 
     private func words(_ title: String, _ more: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -275,7 +265,7 @@ private struct ScannedPanel: View {
 /// For a card the scanner didn't know, or had wrong.
 private struct FindScannedSheet: View {
     let card: ScannedCard
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(\.dismiss) private var dismiss
 
@@ -284,15 +274,13 @@ private struct FindScannedSheet: View {
             SheetTitle(title: "Find the card") {}
             CardFinder(printings: true, text: card.name ?? "") { found in
                 guard let printing = found.printingId else { return }
-                Task {
-                    do {
-                        try await shell.rules.chooseCard(card.id, printingId: printing, finish: nil, versionPicked: true)
-                        dismiss()
-                    } catch { trouble = error.localizedDescription }
+                act {
+                    try await shell.rules.chooseCard(card.id, printingId: printing, finish: nil, versionPicked: true)
+                    dismiss()
                 }
             }
         }
         .sheetLook()
-        .trouble($trouble)
+        .trouble(of: act)
     }
 }

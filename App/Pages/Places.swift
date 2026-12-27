@@ -64,16 +64,16 @@ struct DestinationFields: View {
 private struct FillDestination: ViewModifier {
     @Binding var destination: Destination
     let kinds: [PlaceKind], first: PlaceKey?
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
 
     func body(content: Content) -> some View {
         content
             .task(id: shell.revision) {
-                do { destination.fill(try await shell.rules.places(), first: first ?? navigator.target, kinds: kinds) } catch { trouble = error.localizedDescription }
+                await act.reading { destination.fill(try await shell.rules.places(), first: first ?? navigator.target, kinds: kinds) }
             }
-            .trouble($trouble)
+            .trouble(of: act)
     }
 }
 
@@ -87,7 +87,7 @@ private struct NewPlace: ViewModifier {
     let kind: PlaceKind
     let made: (PlaceKey) -> Void
     @State private var name = ""
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
 
     func body(content: Content) -> some View {
@@ -95,16 +95,34 @@ private struct NewPlace: ViewModifier {
             .alert("New \(kind.word)", isPresented: $asking) {
                 TextField("Name", text: $name)
                 Button("Cancel", role: .cancel) {}
-                Button("Create") { Task { do { made(PlaceKey(kind: kind, id: try await shell.rules.makePlace(kind, name: name).id)) } catch { trouble = error.localizedDescription } } }
+                Button("Create") { act { made(PlaceKey(kind: kind, id: try await shell.rules.makePlace(kind, name: name).id)) } }
             }
             .onChange(of: asking) { if asking { name = "" } }
-            .trouble($trouble)
+            .trouble(of: act)
     }
 }
 
 extension View {
     /// Asks for the name of a new collection, list or deck.
     func newPlace(_ asking: Binding<Bool>, _ kind: PlaceKind, made: @escaping (PlaceKey) -> Void) -> some View { modifier(NewPlace(asking: asking, kind: kind, made: made)) }
+}
+
+/// A new name being typed for something that has one.
+struct Naming {
+    var asking = false
+    var name = ""
+    init() {}
+    init(from now: String) { (asking, name) = (true, now) }
+}
+
+extension View {
+    func renames(_ title: String, _ naming: Binding<Naming>, save: @escaping (String) -> Void) -> some View {
+        alert(title, isPresented: naming.asking) {
+            TextField("Name", text: naming.name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { save(naming.wrappedValue.name) }
+        }
+    }
 }
 
 /// Picks one collection: to move cards to, or for those of one you delete.
@@ -115,7 +133,7 @@ struct CollectionSheet: View {
     let pick: (Place) -> Void
     @State private var places: [Place]?
     @State private var making = false
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(\.dismiss) private var dismiss
 
@@ -142,16 +160,16 @@ struct CollectionSheet: View {
             }
         }
         .sheetLook([.medium, .large])
-        .task(id: shell.revision) { do { places = try await shell.rules.places() } catch { trouble = error.localizedDescription } }
+        .task(id: shell.revision) { await act.reading { places = try await shell.rules.places() } }
         .newPlace($making, .collection) { _ in }
-        .trouble($trouble)
+        .trouble(of: act)
     }
 }
 
 /// The art behind the page of a collection or list: that of one of its cards.
 struct CoverSheet: View {
     let place: PlaceKey, tiles: [Tile]
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(\.dismiss) private var dismiss
 
@@ -162,11 +180,9 @@ struct CoverSheet: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                     ForEach(tiles.filter { $0.art != nil }) { tile in
                         Button {
-                            Task {
-                                do {
-                                    try await shell.rules.coverPlace(place.kind, id: place.id, idProduct: tile.idProduct)
-                                    dismiss()
-                                } catch { trouble = error.localizedDescription }
+                            act {
+                                try await shell.rules.coverPlace(place.kind, id: place.id, idProduct: tile.idProduct)
+                                dismiss()
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
@@ -181,6 +197,6 @@ struct CoverSheet: View {
             }
         }
         .sheetLook()
-        .trouble($trouble)
+        .trouble(of: act)
     }
 }

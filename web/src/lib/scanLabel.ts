@@ -1,13 +1,4 @@
-import type { ScanCard, ScanFinish, ScanToAdd } from '../api/types'
-
-export const FINISH_LABEL: Record<ScanFinish, string> = { nonfoil: 'Normal', foil: 'Foil', etched: 'Etched' }
-
-/** The finishes a printing comes in, in a fixed order. Unknown: normal and foil. */
-export function finishesOf(card: Pick<ScanCard, 'finishes'> | null | undefined): ScanFinish[] {
-  const known = (card?.finishes ?? '').split(',').map((f) => f.trim())
-  const list = (['nonfoil', 'foil', 'etched'] as const).filter((f) => known.includes(f))
-  return list.length ? list : ['nonfoil', 'foil']
-}
+import type { ScanCard, ScanToAdd } from '../api/types'
 
 /** A scan's card, as CardImage wants it. */
 export function cardOf(e: ScanToAdd) {

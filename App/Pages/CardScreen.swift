@@ -12,7 +12,7 @@ struct CardScreen: View {
     @State private var turned = false
     @State private var showFoil = false
     @State private var sheet: Sheet?
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
     @Environment(\.screen) private var screen
@@ -42,7 +42,7 @@ struct CardScreen: View {
                     CardPrices(view: view, foil: $showFoil)
                     if view.printings.count > 1 { printings(view) }
                     if !view.listings.isEmpty { listings(view) }
-                    CardCopies(view: view, trouble: $trouble)
+                    CardCopies(view: view, act: act)
                 }
                 .opacity(view.idProduct == id ? 1 : 0.35)
             }
@@ -76,7 +76,7 @@ struct CardScreen: View {
                 }
             }
         }
-        .trouble($trouble)
+        .trouble(of: act)
     }
 
     private var tile: Tile? { middle.flatMap { id in list?.tiles.first { $0.id == id } } }
@@ -363,7 +363,7 @@ private struct CardPrices: View {
 /// The copies of this card, of any printing: in your collections, on your lists, in your decks. Only those that have one.
 private struct CardCopies: View {
     let view: CardView
-    @Binding var trouble: String?
+    let act: Act
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
 
@@ -415,11 +415,9 @@ private struct CardCopies: View {
     private var bin: some View { Icon.trash.view(20, line: 1.7).foregroundStyle(Color.quiet).frame(width: 40, height: 44, alignment: .trailing).contentShape(.rect) }
 
     private func remove(_ nos: [Int], _ kind: PlaceKind, _ row: CopyRow) {
-        Task {
-            do {
-                let done = try await shell.rules.removeCards(kind, nos: nos)
-                navigator.notice = Notice(text: "Removed \(done.count > 1 ? "\(done.count) " : "")from \(row.place)", undo: done.undo)
-            } catch { trouble = error.localizedDescription }
+        act {
+            let done = try await shell.rules.removeCards(kind, nos: nos)
+            navigator.notice = Notice(text: "Removed \(done.count > 1 ? "\(done.count) " : "")from \(row.place)", undo: done.undo)
         }
     }
 }
@@ -428,7 +426,7 @@ private struct CardCopies: View {
 private struct PickPrintingSheet: View {
     let view: CardView
     @State private var found: [LinkCandidate]?
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(\.dismiss) private var dismiss
 
@@ -456,17 +454,15 @@ private struct PickPrintingSheet: View {
             }
         }
         .sheetLook()
-        .task { do { found = try await shell.rules.linkCandidates(view.idProduct) } catch { trouble = error.localizedDescription } }
-        .trouble($trouble)
+        .task { await act.reading { found = try await shell.rules.linkCandidates(view.idProduct) } }
+        .trouble(of: act)
     }
 
     private func pick(_ printing: String?) {
-        Task {
-            do {
-                try await shell.rules.pinLink(view.idProduct, scryfallId: printing)
-                shell.updates.start(.links)
-                dismiss()
-            } catch { trouble = error.localizedDescription }
+        act {
+            try await shell.rules.pinLink(view.idProduct, scryfallId: printing)
+            shell.updates.start(.links)
+            dismiss()
         }
     }
 }

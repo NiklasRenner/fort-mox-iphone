@@ -16,7 +16,8 @@ struct CardsScreen: View {
         var id: String {
             switch self {
             case .filters: "filters"
-            case .add(let tile), .got(let tile): tile.id
+            case .add(let tile): "add \(tile.id)"
+            case .got(let tile): "got \(tile.id)"
             case .addMany: "many"
             case .move: "move"
             case .cover: "cover"
@@ -35,10 +36,9 @@ struct CardsScreen: View {
     /// The cards you selected, by the ids of their tiles; nil while you aren't selecting.
     @State private var selected: [String: Tile]?
     @State private var sheet: Sheet?
-    @State private var renaming = false
-    @State private var name = ""
+    @State private var renaming = Naming()
     @State private var deleting = false
-    @State private var trouble: String?
+    @State private var act = Act()
     /// What a look at the top belongs to: another search starts at its top, more cards of the same don't.
     @State private var look = 0
     @AppStorage("cards.table") private var table = false
@@ -81,7 +81,7 @@ struct CardsScreen: View {
             }
         }
         .reading(asked) {
-            if started { try await Task.sleep(for: .milliseconds(120)) }  // while you type
+            if started { try await CardsAsked.pause() }
             started = true
             let now = asked, read = try await shell.rules.cards(now)
             if let place { view = try await shell.rules.placeView(place.kind, id: place.id) }
@@ -91,24 +91,17 @@ struct CardsScreen: View {
             withAnimation(.snappy(duration: 0.2)) { found = read }
         }
         .onChange(of: asked) { old, new in
-            var same = new
-            same.limit = old.limit
-            guard same != old else { return }
+            guard asked.startsOver(after: old) else { return }
             if old.mine != new.mine { selected = nil }
-            asked.limit = CardsAsked.firstCards
             look += 1
         }
         .onChange(of: table, initial: true) { asked.table = table }
         .sheet(item: $sheet, content: open)
-        .alert("Name", isPresented: $renaming) {
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { if let place { act { try await shell.rules.renamePlace(place.kind, id: place.id, name: name) } } }
-        }
+        .renames("Name", $renaming) { name in if let place { act { try await shell.rules.renamePlace(place.kind, id: place.id, name: name) } } }
         .confirmationDialog("Delete \(view?.name ?? "this list")? The cards you own stay where they are.", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete the list", role: .destructive) { delete(cardsTo: nil) }
         }
-        .trouble($trouble)
+        .trouble(of: act)
     }
 
     private var art: Art? {
@@ -117,13 +110,9 @@ struct CardsScreen: View {
     }
 
     private func more() {
-        guard !asked.mine, asked.list == nil, let found, found.cards.count < found.count, found.cards.count >= asked.limit else { return }
-        asked.limit += 240
+        if let found { asked.more(shown: found.cards.count, of: found.count) }
     }
 
-    private func act(_ work: @escaping () async throws -> Void) {
-        Task { do { try await work() } catch { trouble = error.localizedDescription } }
-    }
 
     // MARK: a collection or a list
 
@@ -131,10 +120,7 @@ struct CardsScreen: View {
         TitleRow(title: view?.name ?? " ") {
             Menu {
                 Button("Select") { selected = [:] }.disabled(list.tiles.isEmpty)
-                Button("Rename") {
-                    name = view?.name ?? ""
-                    renaming = true
-                }
+                Button("Rename") { renaming = Naming(from: view?.name ?? "") }
                 Button("Choose a cover") { sheet = .cover }.disabled(list.tiles.isEmpty)
                 Divider()
                 Button("Delete", role: .destructive) { if place?.kind == .list { deleting = true } else { sheet = .empty } }
@@ -265,6 +251,27 @@ private struct Spark: View {
 }
 
 extension CardsAsked {
+    /// How many of all cards come at once: at first, and each time you reach the last one.
+    static let firstCards = 120
+    private static let moreCards = 240
+
+    /// Your own cards come all at once.
+    mutating func more(shown: Int, of count: Int) {
+        if !mine, list == nil, shown < count, shown >= limit { limit += Self.moreCards }
+    }
+
+    /// Another search begins with its first cards again; more cards of the same one is no other search.
+    mutating func startsOver(after old: CardsAsked) -> Bool {
+        var same = self
+        same.limit = old.limit
+        guard same != old else { return false }
+        limit = Self.firstCards
+        return true
+    }
+
+    /// While you type, the last letter is the one that counts.
+    static func pause() async throws { try await Task.sleep(for: .milliseconds(120)) }
+
     /// How many filters narrow it down. The order and the look don't.
     var active: Int {
         [!colors.isEmpty, !types.isEmpty, !rarities.isEmpty, minCents != nil || maxCents != nil, fromYear != nil || toYear != nil,

@@ -1,5 +1,7 @@
-/** Scanned cards that wait to be added to the collection. The scanner writes them (App/ScanModel.swift); the rest is here. */
-import type { ScanCard, ScanDeckTarget, ScanFinish, ScanImportOutcome, ScanSession, ScanToAdd } from '../api/types'
+/** Scanned cards that wait to be added to the collection. The scanner makes them and says what it saw (App/ScanModel.swift);
+ * whatever happens to one after that is here. */
+import type { Finish, ScanCard, ScanDeckTarget, ScanImportOutcome, ScanSession, ScanToAdd } from '../api/types'
+import { isFoil, likelyFinish } from '../lib/finish'
 import { dayTime } from '../lib/format'
 import { addStep, placeStep } from './collection'
 import { Refused, change, first, now, query, type Step } from './db'
@@ -7,13 +9,7 @@ import { addCardStep, createStep, touch } from './decks'
 import { anyNumber, byIds, canBeCommander, listingKey, listings, type Printing } from './printings'
 
 interface Row {
-  id: number; uuid: string; sessionId: number | null; takenAt: string; printingId: string | null; finish: ScanFinish | null; versionOptions: string | null
-}
-
-/** A finish nobody chose: normal when the card comes in it, else its only finish. */
-function defaultFinish(p: Printing): ScanFinish {
-  const known = p.finishes?.split(',') ?? []
-  return known.includes('nonfoil') || !known.length ? 'nonfoil' : known.includes('foil') ? 'foil' : 'etched'
+  id: number; uuid: string; sessionId: number | null; takenAt: string; printingId: string | null; finish: Finish | null; versionOptions: string | null
 }
 
 const cardOf = (p: Printing): ScanCard => ({
@@ -27,7 +23,7 @@ export async function scansToAdd(): Promise<ScanToAdd[]> {
   const cards = await byIds(rows.flatMap((r) => [...(r.printingId ? [r.printingId] : []), ...options(r)]))
   const known = rows.map((r) => {
     const card = r.printingId ? cards.get(r.printingId) : undefined
-    return { r, card, finish: card ? r.finish ?? defaultFinish(card) : null }
+    return { r, card, finish: card ? r.finish ?? likelyFinish(card.finishes) : null }
   })
   const sold = await listings(known.flatMap(({ card, finish }) => (card && finish ? [{ printingId: card.id, finish }] : [])))
   const owned = new Map((await query<{ printing: string; foil: number; copies: number }>(`
@@ -37,7 +33,7 @@ export async function scansToAdd(): Promise<ScanToAdd[]> {
     .map((o) => [`${o.printing} ${o.foil}`, o.copies]))
   return known.map(({ r, card, finish }) => {
     const idProduct = card && finish ? sold.get(listingKey(card.id, finish)) ?? null : null
-    const foil = finish !== null && finish !== 'nonfoil'
+    const foil = isFoil(finish)
     return {
       photo: {
         id: r.id, uuid: r.uuid, takenAt: r.takenAt, printingId: card ? card.id : null, finish: r.finish, sessionId: r.sessionId,
@@ -55,7 +51,7 @@ export async function scansToAdd(): Promise<ScanToAdd[]> {
 }
 
 /** versionPicked: this printing answers "which version?"; another printing does so by itself. */
-export async function updateScan(id: number, to: { printingId: string; finish: ScanFinish | null; versionPicked?: boolean }): Promise<void> {
+export async function updateScan(id: number, to: { printingId: string; finish: Finish | null; versionPicked?: boolean }): Promise<void> {
   const [done] = await change([{
     sql: `UPDATE scan SET version_options = IIF(:picked OR printing_id IS NOT :printing, NULL, version_options), printing_id = :printing, finish = :finish
           WHERE id = :id AND state = 'pending'`,
@@ -65,7 +61,7 @@ export async function updateScan(id: number, to: { printingId: string; finish: S
 }
 
 const leaveList = (ids: number[]): Step =>
-  ({ sql: "UPDATE scan SET state = 'skipped' WHERE state = 'pending' AND id IN (SELECT value FROM json_each(:ids))", params: { ids } })
+  ({ sql: "UPDATE scan SET state = 'skipped' WHERE state IN ('new', 'pending') AND id IN (SELECT value FROM json_each(:ids))", params: { ids } })
 
 export const skipScan = async (id: number): Promise<void> => { await change([leaveList([id])]) }
 
@@ -123,10 +119,10 @@ export async function startScanSession(name?: string): Promise<void> {
   await change([{ sql: 'INSERT INTO scan_session (name, started_at) VALUES (:name, :now)', params: { name: name?.trim() || dayTime(now()), now: now() } }])
 }
 
-/** Its waiting cards leave the list without being added; cards already added stay. null: the scans without a session. */
-export async function deleteScanSession(id: number | null): Promise<void> {
+/** Every scanned card that still waits leaves the list; cards already added stay. The open session ends. */
+export async function removeScans(): Promise<void> {
   await change([
-    { sql: "UPDATE scan SET state = 'skipped' WHERE state IN ('new', 'pending') AND session_id IS :id", params: { id } },
-    { sql: 'UPDATE scan_session SET ended_at = :now WHERE id = :id AND ended_at IS NULL', params: { id, now: now() } },
+    { sql: "UPDATE scan SET state = 'skipped' WHERE state IN ('new', 'pending')" },
+    { sql: 'UPDATE scan_session SET ended_at = :now WHERE ended_at IS NULL', params: { now: now() } },
   ])
 }

@@ -169,8 +169,7 @@ struct AddScansSheet: View {
     /// What it is without a yes to either: how many cards each question is about.
     @State private var twice = 0
     @State private var owned = 0
-    @State private var busy = false
-    @State private var trouble: String?
+    @State private var act = Act()
     @AppStorage("add.condition") private var condition = "NM"
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
@@ -188,16 +187,16 @@ struct AddScansSheet: View {
                 .padding(.horizontal, Screen.margin)
             }
         } actions: {
-            BigButton(title: title, action: add).lineLimit(1).disabled(plan == nil || destination.chosen == nil || busy)
+            BigButton(title: title, action: add).lineLimit(1).disabled(plan == nil || destination.chosen == nil || act.busy)
         }
         .fills($destination, kinds: [.collection])
-        .trouble($trouble)
+        .trouble(of: act)
         .task(id: [repeatsToo, ownedToo]) {
-            do {
+            await act.reading {
                 let read = try await shell.rules.scanPlan(scans, repeatsToo: repeatsToo, ownedToo: ownedToo)
                 if plan == nil { (twice, owned) = (read.remove.count, read.skip.count) }
                 plan = read
-            } catch { trouble = error.localizedDescription }
+            }
         }
     }
 
@@ -208,15 +207,11 @@ struct AddScansSheet: View {
 
     private func add() {
         guard let plan, let place = destination.chosen else { return }
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                let done = try await shell.rules.acceptScans(plan.add, skip: plan.skip, remove: plan.remove, into: ScansInto(collection: place.id, condition: condition, unitPriceCents: paid))
-                navigator.added(to: place.key)
-                navigator.notice = Notice(text: "Added \(Format.plural(done.added, "card")) to \(place.name)")
-                dismiss()
-            } catch { trouble = error.localizedDescription }
+        act {
+            let done = try await shell.rules.acceptScans(plan.add, skip: plan.skip, remove: plan.remove, into: ScansInto(collection: place.id, condition: condition, unitPriceCents: paid))
+            navigator.added(to: place.key)
+            navigator.notice = Notice(text: "Added \(Format.plural(done.added, "card")) to \(place.name)")
+            dismiss()
         }
     }
 

@@ -22,8 +22,7 @@ struct AddSheet: View {
     @State private var amount = 1
     @State private var paid: Int?
     @State private var board = DeckBoard.main
-    @State private var busy = false
-    @State private var trouble: String?
+    @State private var act = Act()
     @AppStorage("add.condition") private var condition = grades[0]
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
@@ -35,7 +34,7 @@ struct AddSheet: View {
     private var shown: PrintingChoice? { view?.printings[any ? 0 : printing ?? 0] }
     private var any: Bool { kind == .list && (untouched || printing == nil) }
     private var finishes: [AnyFinish] {
-        let own = (shown?.finishes ?? []).compactMap { AnyFinish(rawValue: $0.finish.rawValue) }
+        let own = (shown?.finishes ?? []).map { AnyFinish($0.finish) }
         return any ? [.any, .nonfoil, .foil] : kind == .list && own.count > 1 ? [.any] + own : own
     }
     /// The one you chose if there is such a card, or else a likely one.
@@ -46,7 +45,7 @@ struct AddSheet: View {
     }
     private var price: Int? {
         if any { return view?.cheapest }
-        return (shown?.finishes.first { $0.finish.rawValue == chosen?.rawValue } ?? shown?.finishes.first)?.value
+        return (shown?.listing(chosen) ?? shown?.finishes.first)?.value
     }
 
     var body: some View {
@@ -66,11 +65,11 @@ struct AddSheet: View {
                 if kind == .collection { ConditionAndPaid(condition: $condition, paid: $paid) }
             }
         } actions: {
-            BigButton(title: destination.chosen.map { "Add to \($0.name)" } ?? "Add", action: add).lineLimit(1).disabled(view == nil || destination.chosen == nil || busy)
+            BigButton(title: destination.chosen.map { "Add to \($0.name)" } ?? "Add", action: add).lineLimit(1).disabled(view == nil || destination.chosen == nil || act.busy)
         }
         .fills($destination, kinds: kinds, first: into)
-        .task { do { view = try await shell.rules.addView(idProduct) } catch { trouble = error.localizedDescription } }
-        .trouble($trouble)
+        .task { await act.reading { view = try await shell.rules.addView(idProduct) } }
+        .trouble(of: act)
     }
 
     private var head: some View {
@@ -88,18 +87,14 @@ struct AddSheet: View {
 
     private func add() {
         guard let place = destination.chosen, let shown, let chosen else { return }
-        busy = true
-        let sold = shown.finishes.first { $0.finish.rawValue == chosen.rawValue }?.idProduct ?? shown.idProduct
+        let sold = shown.listing(chosen)?.idProduct ?? shown.idProduct
         let card = CardToAdd(idProduct: sold, finish: chosen, quantity: amount, anyPrinting: any, condition: kind == .collection ? condition : nil, unitPriceCents: kind == .collection ? paid : nil, board: kind == .deck ? board : nil)
-        Task {
-            defer { busy = false }
-            do {
-                let added = try await shell.rules.addCards(place.kind, id: place.id, cards: [card], got: got)
-                navigator.added(to: place.key)
-                navigator.notice = Notice(text: "Added \(amount > 1 ? "\(amount) " : "")to \(place.name)", undo: added.undo)
-                dismiss()
-                done()
-            } catch { trouble = error.localizedDescription }
+        act {
+            let added = try await shell.rules.addCards(place.kind, id: place.id, cards: [card], got: got)
+            navigator.added(to: place.key)
+            navigator.notice = Notice(text: "Added \(amount > 1 ? "\(amount) " : "")to \(place.name)", undo: added.undo)
+            dismiss()
+            done()
         }
     }
 }
@@ -170,15 +165,31 @@ extension DeckBoard {
     static func choices(commander: Bool) -> [(DeckBoard, String)] { [(.main, "Main deck")] + (commander ? [(.commander, "Commander")] : []) + [(.maybe, "Maybe")] }
 }
 
-extension AnyFinish {
+extension Finish {
     var name: String {
         switch self {
-        case .any: "Any"
         case .nonfoil: "Normal"
         case .foil: "Foil"
         case .etched: "Etched"
         }
     }
+}
+
+extension AnyFinish {
+    init(_ finish: Finish) {
+        self = switch finish {
+        case .nonfoil: .nonfoil
+        case .foil: .foil
+        case .etched: .etched
+        }
+    }
+
+    var name: String { Finish(rawValue: rawValue)?.name ?? "Any" }
+}
+
+private extension PrintingChoice {
+    /// What is sold of this printing in a finish; nothing when it doesn't matter which.
+    func listing(_ finish: AnyFinish?) -> FinishChoice? { finishes.first { AnyFinish($0.finish) == finish } }
 }
 
 private struct FinishChoiceField: View {
@@ -249,8 +260,7 @@ struct AddManySheet: View {
     @State private var any = true
     @State private var open: String?
     @State private var views: [String: AddView] = [:]
-    @State private var busy = false
-    @State private var trouble: String?
+    @State private var act = Act()
     @AppStorage("add.condition") private var condition = grades[0]
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
@@ -276,11 +286,11 @@ struct AddManySheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             BigButton(title: destination.chosen.map { "Add \(Format.plural(count, "card")) to \($0.name)" } ?? "Add", action: add)
-                .lineLimit(1).disabled(destination.chosen == nil || busy).padding(.horizontal, Screen.margin).padding(.vertical, 10)
+                .lineLimit(1).disabled(destination.chosen == nil || act.busy).padding(.horizontal, Screen.margin).padding(.vertical, 10)
         }
         .sheetLook()
         .fills($destination, kinds: kinds, first: into)
-        .trouble($trouble)
+        .trouble(of: act)
     }
 
     @ViewBuilder private func row(_ pick: Binding<Pick>) -> some View {
@@ -289,7 +299,7 @@ struct AddManySheet: View {
             Button {
                 withAnimation(.snappy(duration: 0.2)) { open = isOpen ? nil : card.id }
                 guard views[card.id] == nil else { return }
-                Task { do { views[card.id] = try await shell.rules.addView(card.idProduct) } catch { trouble = error.localizedDescription } }
+                Task { await act.reading { views[card.id] = try await shell.rules.addView(card.idProduct) } }
             } label: {
                 HStack(spacing: 12) {
                     CardPicture(address: card.image, width: 36, name: "")
@@ -322,7 +332,7 @@ struct AddManySheet: View {
             PrintingStrip(printings: view.printings.map { PrintingStrip.Option($0) }, chosen: at) { i in if let i { choose(pick, view.printings[i], card.finish) } }
         }
         HStack(spacing: 14) {
-            if !(destination.kind == .list && any) { FinishChoiceField(finishes: printing.finishes.compactMap { AnyFinish(rawValue: $0.finish.rawValue) }, chosen: card.finish) { choose(pick, printing, $0) } } else { Spacer() }
+            if !(destination.kind == .list && any) { FinishChoiceField(finishes: printing.finishes.map { AnyFinish($0.finish) }, chosen: card.finish) { choose(pick, printing, $0) } } else { Spacer() }
             Amount(value: pick.quantity)
         }
         .padding(.horizontal, Screen.margin)
@@ -331,30 +341,26 @@ struct AddManySheet: View {
 
     /// In the same finish if this printing comes in it.
     private func choose(_ pick: Binding<Pick>, _ printing: PrintingChoice, _ finish: AnyFinish) {
-        let sold = printing.finishes.first { $0.finish.rawValue == finish.rawValue } ?? printing.finishes.first
+        let sold = printing.listing(finish) ?? printing.finishes.first
         var card = pick.wrappedValue
-        (card.idProduct, card.finish) = (sold?.idProduct ?? printing.idProduct, sold.flatMap { AnyFinish(rawValue: $0.finish.rawValue) } ?? finish)
+        (card.idProduct, card.finish) = (sold?.idProduct ?? printing.idProduct, (sold?.finish).map(AnyFinish.init) ?? finish)
         (card.label, card.image, card.value) = (printing.setName ?? printing.label, printing.image, sold?.value)
         pick.wrappedValue = card
     }
 
     private func add() {
         guard let place = destination.chosen else { return }
-        busy = true
         let kind = place.kind, loose = kind == .list && any
         let cards = picks.map { pick in
             CardToAdd(idProduct: pick.idProduct, finish: loose ? .any : pick.finish, quantity: pick.quantity, anyPrinting: loose, condition: kind == .collection ? pick.condition ?? condition : nil,
                       unitPriceCents: kind == .collection ? pick.paid ?? paid : nil, board: kind == .deck ? board : nil)
         }
-        Task {
-            defer { busy = false }
-            do {
-                let added = try await shell.rules.addCards(kind, id: place.id, cards: cards, got: got)
-                navigator.added(to: place.key)
-                navigator.notice = Notice(text: "Added \(Format.plural(added.count, "card")) to \(place.name)", undo: added.undo)
-                dismiss()
-                done()
-            } catch { trouble = error.localizedDescription }
+        act {
+            let added = try await shell.rules.addCards(kind, id: place.id, cards: cards, got: got)
+            navigator.added(to: place.key)
+            navigator.notice = Notice(text: "Added \(Format.plural(added.count, "card")) to \(place.name)", undo: added.undo)
+            dismiss()
+            done()
         }
     }
 }

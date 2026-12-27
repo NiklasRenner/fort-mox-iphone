@@ -5,7 +5,8 @@ import { money } from '../lib/format'
 import CardImage from './CardImage'
 import Change from './Change'
 import { linkMethodInfo } from '../lib/linkMethod'
-import { finishLabel, tileFoilBadge } from '../lib/listings'
+import { finishName } from '../lib/finish'
+import { tileFoilBadge } from '../lib/listings'
 import { copyValue, copyValuePrev } from '../lib/value'
 import { FlipFaces } from './FlipFaces'
 import FlipButton from './FlipButton'
@@ -47,7 +48,7 @@ export default function CardTile({ card, foil = false, quantity, owned }: Props)
         <div className="tile-head">
           <span className="tile-title">
             <span className="tile-name" title={card.name}>{card.name}</span>
-            {foilBadge && <FoilMark name={etched ? finishLabel.etched : foilBadge} etched={etched} />}
+            {foilBadge && <FoilMark name={etched ? finishName.etched : foilBadge} etched={etched} />}
           </span>
           {quantity !== undefined && quantity > 1 && <span className="tile-qty">×{quantity}</span>}
           {owned !== undefined && owned > 0 && <span className="tile-qty owned" title={`You own ${owned}`}>{owned} owned</span>}

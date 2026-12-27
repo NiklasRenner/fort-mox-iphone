@@ -70,7 +70,7 @@ struct SelectBar: View {
 struct NoticeBar: View {
     let navigator: Navigator
     @Environment(Shell.self) private var shell
-    @State private var trouble: String?
+    @State private var act = Act()
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -81,7 +81,7 @@ struct NoticeBar: View {
                     if let undo = notice.undo {
                         Button {
                             navigator.notice = nil
-                            Task { do { try await shell.rules.undo(undo) } catch { trouble = error.localizedDescription } }
+                            act { try await shell.rules.undo(undo) }
                         } label: { Text("Undo").font(.geist(15, .semibold)).foregroundStyle(Color.ember).frame(height: 44).padding(.horizontal, 6).contentShape(.rect) }
                     }
                 }
@@ -98,6 +98,6 @@ struct NoticeBar: View {
             guard let notice = navigator.notice, (try? await Task.sleep(for: .seconds(notice.undo == nil ? 3 : 6))) != nil else { return }
             navigator.notice = nil
         }
-        .trouble($trouble)
+        .trouble(of: act)
     }
 }

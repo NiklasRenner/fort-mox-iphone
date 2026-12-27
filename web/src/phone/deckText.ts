@@ -7,12 +7,12 @@
  * Set, number and quantity may be missing; *F* is foil, *E* etched; #tags are ignored. Headings (Commander, Deck,
  * Sideboard, Maybeboard) set the board of the lines after them.
  */
-import type { DeckBoard, DeckFinish, DeckLineProblem } from '../api/types'
+import type { DeckBoard, DeckLineProblem, Finish } from '../api/types'
 
 /** `board` is null when no heading came before the line. */
 export interface DeckLine {
   lineNo: number; raw: string; board: DeckBoard | null; quantity: number; name: string; setCode: string | null; collectorNumber: string | null
-  finish: DeckFinish
+  finish: Finish
 }
 export interface DeckList { lines: DeckLine[]; problems: DeckLineProblem[]; hasCommanderHeading: boolean }
 
@@ -59,7 +59,7 @@ export function parseDeckText(text: string): DeckList {
   return out
 }
 
-export interface DeckEntry { board: DeckBoard; quantity: number; name: string; setCode: string | null; collectorNumber: string | null; finish: DeckFinish }
+export interface DeckEntry { board: DeckBoard; quantity: number; name: string; setCode: string | null; collectorNumber: string | null; finish: Finish }
 
 /** Commanders first, then the deck by name, then the maybeboard under "SIDEBOARD:", where Moxfield keeps it. */
 export function formatDeck(cards: DeckEntry[]): string {

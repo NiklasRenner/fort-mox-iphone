@@ -34,7 +34,7 @@ describe('The Swift side', () => {
   })
   it('lets you leave out only what the rule lets you leave out', () => {
     expect(swift).toContain('func pinLink(_ idProduct: Int, scryfallId: String?, note: String? = nil)')
-    expect(swift).toContain('func deleteScanSession(_ id: Int?)')
+    expect(swift).toContain('func deletePlace(_ kind: PlaceKind, id: Int, cardsTo: Int? = nil)')
   })
 })
 
@@ -84,7 +84,8 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     await ask('addCards', 'deck', made.id, [{ idProduct: 1, finish: 'nonfoil', quantity: 1, anyPrinting: false }])
     const { sections: [{ rows: [card] }] } = await ask('deckPage', made.id, 'type', 'name') as { sections: { rows: { id: number }[] }[] }
     await ask('changeDeckCard', made.id, card.id, { quantity: 2 })
-    await ask('updateDeck', made.id, 'Gix again', 'commander', null)
+    await ask('renamePlace', 'deck', made.id, 'Gix again')
+    await ask('setDeckFormat', made.id, 'commander')
     expect(await ask('importIntoDeck', made.id, '1 Gix, Yawgmoth Praetor (BRO) 95', false)).toMatchObject({ cards: 1 })
     await ask('importDeck', 'Other', null, '1 Sol Ring (CMM) 410\n1 No Such Card')
     expect(await ask('deckPage', made.id, 'type', 'name')).toMatchObject({
@@ -93,7 +94,7 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     expect(await ask('deckTiles')).toContainEqual(expect.objectContaining({ name: 'Gix again', cards: '3/100 cards', about: 'Commander' }))
     expect(await ask('exportDeck', made.id)).toContain('Sol Ring')
     await ask('deckPrintings', 'o-ring')
-    await ask('deleteDeck', made.id)
+    await ask('deletePlace', 'deck', made.id)
 
     const { id: binder } = await ask('makePlace', 'collection', 'Binder') as { id: number }
     const { id: wants } = await ask('makePlace', 'list', 'Wants') as { id: number }
@@ -123,13 +124,12 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
       INSERT INTO scan (uuid, taken_at, session_id, state) SELECT 'photo-' || value, '2026-01-01T10:00:00Z', (SELECT MAX(id) FROM scan_session), IIF(value = 3, 'new', 'pending') FROM json_each('[1, 2, 3]')`)
     const [a, b] = p.rows('SELECT id FROM scan ORDER BY id').map((r) => r.id)
     await ask('chooseCard', a, 'ring', 'nonfoil', true)
-    await ask('acceptScans', [], [b])
-    await ask('scanSessions')
+    await ask('skipScan', b)
     expect(await ask('scanned')).toMatchObject({ ready: 1, valueCents: 100, cards: [{ reading: true, uuid: 'photo-3' }, { name: 'Sol Ring', printing: 'CMM 410', finish: 'nonfoil' }] })
     expect(await ask('scanPlan', [a], false, false)).toEqual({ add: [], skip: [a], remove: [] })  // you have it already
     expect(await ask('scanPlan', [a], false, true)).toEqual({ add: [a], skip: [], remove: [] })
     expect(await ask('acceptScans', [a], [], { newName: 'Scanned' })).toMatchObject({ added: 1, deckCards: 1 })
-    await ask('deleteScanSession', null)
+    await ask('removeScans')
     expect(model.rules.map((r) => r.name).filter((name) => !asked.has(name))).toEqual([])
   })
 

@@ -3,10 +3,6 @@ import type { Era, MoversView, PricePoint } from '../api/types'
 import { summaries } from './catalog'
 import { first, query } from './db'
 
-/** A foil copy is worth the foil value; when a finish has no value, the other one's (foil-only printings have no other). */
-export const copyValue = (value: number | null, valueFoil: number | null, foil: boolean) => (foil ? valueFoil ?? value : value ?? valueFoil)
-export const copyValueSql = (foil: string, value: string, valueFoil: string) => `IIF(${foil}, COALESCE(${valueFoil}, ${value}), COALESCE(${value}, ${valueFoil}))`
-
 const daysBefore = (date: string, days: number) => new Date(Date.parse(date) - days * 86_400_000).toISOString().slice(0, 10)
 
 /**

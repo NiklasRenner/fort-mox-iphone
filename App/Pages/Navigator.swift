@@ -218,6 +218,4 @@ extension CardsAsked {
         if place.kind == .list { (asked.mine, asked.list) = (false, place.id) } else { asked.collection = place.id }
         return asked
     }
-    /// How many of all cards come at once.
-    static let firstCards = 120
 }

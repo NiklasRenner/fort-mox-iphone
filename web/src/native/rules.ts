@@ -4,11 +4,11 @@
  * out, a number is a whole number unless it says Fraction, and an answer's type has a name.
  */
 import type {
-  CardTag, DeckBoard, DeckImportReport, DeckPrinting, LinkCandidate, MoversView, PricePoint, ScanDeckTarget, ScanFinish, ScanImportOutcome, ScanSession, SearchResult, Status,
+  CardTag, DeckBoard, DeckFormat, DeckImportReport, DeckPrinting, Finish, LinkCandidate, MoversView, PricePoint, ScanDeckTarget, ScanImportOutcome, SearchResult, Status,
 } from '../api/types'
 import type { GroupBy, SortBy } from '../lib/deck'
 import { SEARCH_SYNTAX, type SyntaxRow } from '../lib/searchSyntax'
-import * as cards from '../phone/catalog'
+import * as catalog from '../phone/catalog'
 import type { Search } from '../phone/catalog'
 import * as decks from '../phone/decks'
 import type { DeckCardChange } from '../phone/decks'
@@ -19,8 +19,14 @@ import type { MoversAsked } from '../phone/prices'
 import * as scans from '../phone/scans'
 import type { ScansInto } from '../phone/scans'
 import { status } from '../phone/shell'
-import * as pages from './pages'
-import type { AddView, CardsAsked, CardSeen, CardsFound, CardView, DeckFinds, DeckPage, DeckTile, HomeView, PlaceView, Scanned, ScanPlan, Tile } from './pages'
+import { addView, type AddView } from './pages/add'
+import { cardView, type CardView } from './pages/card'
+import { cards, setOf, type CardsAsked, type CardsFound } from './pages/cards'
+import { deckFinds, deckPage, deckTiles, type DeckFinds, type DeckPage, type DeckTile } from './pages/decks'
+import { home, type HomeView } from './pages/home'
+import { placeView, type PlaceView } from './pages/lists'
+import { scanned, scanPlan, type Scanned, type ScanPlan } from './pages/scans'
+import { tiles, type CardSeen, type Tile } from './pages/tiles'
 
 /** The number of what was just made. */
 export interface Made { id: number }
@@ -73,15 +79,15 @@ export interface Rules {
   history(idProduct: number, days?: number): Promise<PricePoint[]>
   movers(asked: MoversAsked): Promise<MoversView>
 
-
-  chooseCard(scan: number, printingId: string, finish: ScanFinish | null, versionPicked?: boolean): Promise<void>
+  chooseCard(scan: number, printingId: string, finish: Finish | null, versionPicked?: boolean): Promise<void>
   acceptScans(add: number[], skip: number[], deck?: ScanDeckTarget, remove?: number[], into?: ScansInto): Promise<ScanImportOutcome>
-  scanSessions(): Promise<ScanSession[]>
-  deleteScanSession(id: number | null): Promise<void>
+  /** Off the list, without being added. */
+  skipScan(id: number): Promise<void>
+  /** All that still wait. */
+  removeScans(): Promise<void>
 
-  updateDeck(id: number, name: string, format: string, description: string | null): Promise<void>
-  deleteDeck(id: number): Promise<void>
-  importDeck(name: string, format: string | null, text: string): Promise<DeckImportReport>
+  setDeckFormat(id: number, format: DeckFormat): Promise<void>
+  importDeck(name: string, format: DeckFormat | null, text: string): Promise<DeckImportReport>
   importIntoDeck(id: number, text: string, replace: boolean): Promise<DeckImportReport>
   exportDeck(id: number): Promise<string>
   changeDeckCard(deckId: number, cardId: number, to: DeckCardChange): Promise<void>
@@ -89,16 +95,38 @@ export interface Rules {
 }
 
 export const rules: Rules = {
-  ...cards,
-  ...decks,
-  ...scans,
-  ...places,
-  ...pages,
-  searchSyntax: () => Promise.resolve(SEARCH_SYNTAX),
   status,
+
+  home, cards, setOf, tiles, cardView, deckTiles, deckPage, deckFinds, scanned, scanPlan, placeView, addView,
+  searchSyntax: () => Promise.resolve(SEARCH_SYNTAX),
+
+  places: places.places,
+  makePlace: places.makePlace,
+  renamePlace: places.renamePlace,
+  coverPlace: places.coverPlace,
+  deletePlace: places.deletePlace,
+  addCards: places.addCards,
+  moveCards: places.moveCards,
+  removeCards: places.removeCards,
+  moveInDeck: places.moveInDeck,
+  undo: places.undo,
+
+  search: catalog.search,
+  cardTags: catalog.cardTags,
+  linkCandidates: catalog.linkCandidates,
+  pinLink: catalog.pinLink,
   history: prices.history,
   movers: prices.movers,
+
   chooseCard: (id, printingId, finish, versionPicked) => scans.updateScan(id, { printingId, finish, versionPicked }),
-  updateDeck: (id, name, format, description) => decks.updateDeck(id, { name, format, description }),
+  skipScan: scans.skipScan,
+  removeScans: scans.removeScans,
+  acceptScans: scans.acceptScans,
+
+  setDeckFormat: decks.setDeckFormat,
   importDeck: (name, format, text) => decks.importDeck({ name, format: format ?? undefined, text }),
+  importIntoDeck: decks.importIntoDeck,
+  exportDeck: decks.exportDeck,
+  changeDeckCard: decks.changeDeckCard,
+  deckPrintings: decks.deckPrintings,
 }

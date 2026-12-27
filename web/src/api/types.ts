@@ -3,6 +3,11 @@
 /** A number that needn't be whole; every plain `number` here is (native pages rely on that, see src/native/rules.ts). */
 export type Fraction = number
 
+/** How a card is finished; see lib/finish. */
+export type Finish = 'nonfoil' | 'foil' | 'etched'
+/** On a list any may do. */
+export type AnyFinish = 'any' | 'nonfoil' | 'foil' | 'etched'
+
 export interface CardSummary {
   idProduct: number
   name: string
@@ -348,15 +353,13 @@ export interface Backup {
 
 // ----- scanned cards -----
 
-export type ScanFinish = 'nonfoil' | 'foil' | 'etched'
-
 export interface ScanPhoto {
   id: number
   /** the photo's name; see api.scanImageUrl */
   uuid: string
   takenAt: string
   printingId: string | null
-  finish: ScanFinish | null
+  finish: Finish | null
   /** from the printing, null when the card isn't known */
   name: string | null
   setCode: string | null
@@ -396,7 +399,7 @@ export interface ScanSession {
 export interface ScanToAdd {
   photo: ScanPhoto
   /** the finish it will be added in: the one picked, else normal (or the printing's only finish) */
-  finish: ScanFinish | null
+  finish: Finish | null
   /** the Cardmarket listing it would be added as; null when it can't be added yet */
   idProduct: number | null
   foil: boolean
@@ -434,12 +437,13 @@ export interface ScanDeckTarget {
 // ----- decks -----
 
 export type DeckBoard = 'commander' | 'main' | 'maybe'
-export type DeckFinish = 'nonfoil' | 'foil' | 'etched'
+/** The formats a deck can have, by Scryfall's names, in the order you choose from. */
+export type DeckFormat = 'commander' | 'duel' | 'modern' | 'pioneer' | 'standard' | 'legacy' | 'vintage' | 'pauper'
 
 export interface Deck {
   id: number
   name: string
-  /** a search format key: commander, modern, ... */
+  /** A DeckFormat, or one that only a newer version of the app knows. */
   format: string
   description: string | null
   createdAt: string
@@ -450,7 +454,7 @@ export interface DeckCard {
   id: number
   board: DeckBoard
   quantity: number
-  finish: DeckFinish
+  finish: Finish
   scryfallId: string
   oracleId: string | null
   name: string
@@ -462,7 +466,7 @@ export interface DeckCard {
   cmc: Fraction | null
   /** WUBRG letters */
   colorIdentity: string | null
-  finishes: DeckFinish[]
+  finishes: Finish[]
   imageNormal: string | null
   imageArtCrop: string | null
   imageBack: string | null

@@ -1,8 +1,18 @@
 import SwiftUI
 
-/// The formats a deck can have.
-enum DeckFormats {
-    static let all: [(String, String)] = [("commander", "Commander"), ("duel", "Duel"), ("modern", "Modern"), ("pioneer", "Pioneer"), ("standard", "Standard"), ("legacy", "Legacy"), ("vintage", "Vintage"), ("pauper", "Pauper")]
+extension DeckFormat {
+    var name: String {
+        switch self {
+        case .commander: "Commander"
+        case .duel: "Duel"
+        case .modern: "Modern"
+        case .pioneer: "Pioneer"
+        case .standard: "Standard"
+        case .legacy: "Legacy"
+        case .vintage: "Vintage"
+        case .pauper: "Pauper"
+        }
+    }
 }
 
 struct DecksScreen: View {
@@ -70,12 +80,11 @@ struct DeckImportSheet: View {
     let into: Int?
     var open: (Int) -> Void = { _ in }
     @State private var name = ""
-    @State private var format = "commander"
+    @State private var format = DeckFormat.commander
     @State private var text = ""
     @State private var replace = true
     @State private var report: DeckImportReport?
-    @State private var busy = false
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(\.dismiss) private var dismiss
 
@@ -84,7 +93,7 @@ struct DeckImportSheet: View {
             if let report { done(report) } else { form }
         }
         .sheetLook()
-        .trouble($trouble)
+        .trouble(of: act)
     }
 
     private var lines: Int { text.split(whereSeparator: \.isNewline).count { !$0.allSatisfy(\.isWhitespace) } }
@@ -99,7 +108,7 @@ struct DeckImportSheet: View {
                 HStack(alignment: .top, spacing: 14) {
                     SheetField("Name") { TextField("Name", text: $name, prompt: Text(guessed).foregroundStyle(Color.quiet)).padding(.horizontal, 15).frame(height: 44).background(Color.field, in: .capsule) }
                     SheetField("Format") {
-                        Menu { Picker("Format", selection: $format) { ForEach(DeckFormats.all, id: \.0) { Text($0.1).tag($0.0) } } } label: { Pill(title: DeckFormats.all.first { $0.0 == format }?.1 ?? format, icon: .down) }
+                        Menu { Picker("Format", selection: $format) { ForEach(DeckFormat.allCases, id: \.self) { Text($0.name).tag($0) } } } label: { Pill(title: format.name, icon: .down) }
                     }
                 }
             } else { Toggle("Replace the deck's cards", isOn: $replace) }
@@ -111,18 +120,14 @@ struct DeckImportSheet: View {
             }
         }
         .padding(.horizontal, Screen.margin)
-        BigButton(title: busy ? "Importing" : lines > 0 ? "Import \(Format.plural(lines, "line"))" : "Import") {
-            busy = true
-            Task {
-                defer { busy = false }
-                do {
-                    if let into { report = try await shell.rules.importIntoDeck(into, text: text, replace: replace) } else {
-                        report = try await shell.rules.importDeck(name.trimmingCharacters(in: .whitespaces).isEmpty ? guessed : name, format: format, text: text)
-                    }
-                } catch { trouble = error.localizedDescription }
+        BigButton(title: act.busy ? "Importing" : lines > 0 ? "Import \(Format.plural(lines, "line"))" : "Import") {
+            act {
+                if let into { report = try await shell.rules.importIntoDeck(into, text: text, replace: replace) } else {
+                    report = try await shell.rules.importDeck(name.trimmingCharacters(in: .whitespaces).isEmpty ? guessed : name, format: format, text: text)
+                }
             }
         }
-        .disabled(busy || lines == 0).padding(.horizontal, Screen.margin).padding(.vertical, 10)
+        .disabled(act.busy || lines == 0).padding(.horizontal, Screen.margin).padding(.vertical, 10)
     }
 
     /// A deck needs a name: the first card's, which is the commander in a Moxfield export.

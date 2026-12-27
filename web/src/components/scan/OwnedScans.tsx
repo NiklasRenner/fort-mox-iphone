@@ -1,7 +1,8 @@
 import CardImage from '../CardImage'
 import { Button, Panel, Segmented } from '../ui'
 import type { DuplicateChoice, DuplicateGroup } from '../../lib/scanImport'
-import { FINISH_LABEL, cardOf } from '../../lib/scanLabel'
+import { finishName } from '../../lib/finish'
+import { cardOf } from '../../lib/scanLabel'
 
 /** "You already have some of these": per card, skip, add only the extra copies, or add again. */
 export default function OwnedScans({ groups, choice, onChange, onAll }: {
@@ -26,7 +27,7 @@ export default function OwnedScans({ groups, choice, onChange, onAll }: {
               <div className="grow">
                 <div>{p.name}</div>
                 <div className="muted small">
-                  {p.setCode?.toUpperCase()} #{p.collectorNumber} · {g.entries[0].finish ? FINISH_LABEL[g.entries[0].finish] : ''}
+                  {p.setCode?.toUpperCase()} #{p.collectorNumber} · {g.entries[0].finish ? finishName[g.entries[0].finish] : ''}
                 </div>
                 <div className="small">You have {g.owned} · scanned {g.entries.length}</div>
                 <div className="live-finish">

@@ -3,21 +3,17 @@ import SwiftUI
 
 /// The scanner. A card counts the moment its photo is taken: it is saved, shown, and you can lay down the next one. Which card
 /// it is follows a little later, one photo after the other, also after the scanner has been closed.
+///
+/// A scan is a row in the database: this makes it (`new`) and says once what it saw (`pending`). Everything after that, and also
+/// removing one that is still `new`, goes through the rules (web/src/phone/scans.ts). So look there for how a scan is now.
 @MainActor @Observable
 final class ScanModel {
     enum Stage: Equatable { case closed, preparing, ready, failed(String) }
 
-    /// A card scanned since the scanner was opened.
+    /// A photo taken since the scanner was opened.
     struct Item: Identifiable {
-        enum State {
-            case looking
-            case known(ScanRecord, finishes: [String], finish: String)
-            case notFound
-            case removed
-        }
         let id: UUID
         let photo: CGImage?
-        var state = State.looking
     }
 
     private(set) var stage = Stage.closed
@@ -26,7 +22,7 @@ final class ScanModel {
     /// Goes up when something about the scanned cards was saved.
     private(set) var changes = 0
     private(set) var settings = Camera.Settings()
-    /// Something that couldn't be saved or changed.
+    /// Something that couldn't be saved.
     private(set) var trouble: String?
 
     let camera = Camera()
@@ -35,7 +31,8 @@ final class ScanModel {
     private var spotter: Spotter?
     private var work: [Work] = []
     private var recognizing = false
-    private var records: [ScanRecord] = []
+    /// What the scanner saw, for the report.
+    private(set) var records: [ScanRecord] = []
 
     /// A card whose photo is still to be recognised.
     private struct Work {
@@ -106,10 +103,11 @@ final class ScanModel {
     /// Saves the card before the screen shows it. The id keeps one that is sent twice from counting twice.
     func take(_ photo: CardPhoto) {
         guard !work.contains(where: { $0.id == photo.id }), !items.contains(where: { $0.id == photo.id }) else { return }
+        var lost: String?
         do {
             try Files.make(ScanLog.folder)
             try photo.jpeg.write(to: ScanLog.photo(photo.id))
-        } catch { trouble = "The photo wasn't saved: \(error.localizedDescription)" }
+        } catch { lost = "The photo wasn't saved: \(error.localizedDescription)" }
         let now = Date.now
         save(id: "scan \(photo.id.uuidString)", [
             ("INSERT INTO scan_session (name, started_at) SELECT :name, :now WHERE NOT EXISTS (SELECT 1 FROM scan_session WHERE ended_at IS NULL)",
@@ -117,6 +115,7 @@ final class ScanModel {
             ("INSERT INTO scan (uuid, session_id, taken_at, state) VALUES (:uuid, (SELECT MAX(id) FROM scan_session WHERE ended_at IS NULL), :now, 'new')",
              ["uuid": photo.id.uuidString, "now": now.ISO8601Format()]),
         ])
+        if let lost { trouble = lost }
         items.append(Item(id: photo.id, photo: photo.thumbnail))
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         AudioServicesPlaySystemSound(1057)
@@ -164,14 +163,19 @@ final class ScanModel {
             defer { recognizing = false }
             guard let scanner = try? await scanner() else { return }  // they stay `new`, and are tried again the next time
             while let next = work.first {
+                guard waits(next.id) else {
+                    work.removeFirst()
+                    continue
+                }
                 let found = await recognize(next.id, SendableScanner(value: scanner))
-                // it is gone when you removed it meanwhile
-                guard let i = work.firstIndex(where: { $0.id == next.id }) else { continue }
-                let done = work.remove(at: i)
+                let done = work.removeFirst()  // it may have got more photos meanwhile
                 settle(done.id, found, done.photos.first, after: Date.now.timeIntervalSince(done.since) * 1000)
             }
         }
     }
+
+    /// You haven't removed it.
+    private func waits(_ id: UUID) -> Bool { (try? vault.rows("SELECT 1 FROM scan WHERE uuid = :uuid AND state = 'new'", ["uuid": id.uuidString]))?.isEmpty == false }
 
     /// Looks at the photos of a card until one is clear, else takes the best answer.
     private func recognize(_ id: UUID, _ scanner: SendableScanner) async -> ScanResult? {
@@ -186,83 +190,44 @@ final class ScanModel {
         return best
     }
 
+    /// Nothing happens when you removed the card meanwhile.
     private func settle(_ id: UUID, _ result: ScanResult?, _ photo: CardPhoto?, after milliseconds: Double) {
         let record = ScanRecord(id, result, photo, settings, answered: milliseconds)
-        var options: [String] = []
-        for case let printing? in record.versions.map(\.printing) where record.askVersion && !options.contains(printing) { options.append(printing) }
-        save(id: "known \(id.uuidString)", [
+        let options = record.choices
+        let changed = save(id: "known \(id.uuidString)", [
             ("UPDATE scan SET state = 'pending', printing_id = :printing, version_options = :options WHERE uuid = :uuid AND state = 'new'",
-             ["uuid": id.uuidString, "printing": record.answer?.printing ?? NSNull(), "options": options.count > 1 ? options.joined(separator: ",") : NSNull()]),
+             ["uuid": id.uuidString, "printing": record.versions.first?.printing ?? NSNull(), "options": options.isEmpty ? NSNull() : options.joined(separator: ",")]),
         ])
+        guard changed?.first == 1 else { return }
         records.append(record)
-        saveLog()
-        update(id) { $0 = known(record) }
+        try? ScanLog.save(records)
         if !record.isClear, stage == .ready { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
     }
 
-    private func known(_ record: ScanRecord) -> Item.State {
-        guard let printing = record.answer?.printing else { return .notFound }
-        let row = try? vault.rows("SELECT finishes FROM scryfall_card WHERE id = :id", ["id": printing]).first
-        let comesIn = (row?["finishes"] as? String ?? "").split(separator: ",").map(String.init)
-        let finishes = ["nonfoil", "foil", "etched"].filter(comesIn.contains)
-        return .known(record, finishes: finishes, finish: finishes.first ?? "nonfoil")
-    }
-
-    private func update(_ id: UUID, _ change: (inout Item.State) -> Void) {
-        if let i = items.firstIndex(where: { $0.id == id }) { change(&items[i].state) }
-    }
-
-    // MARK: putting it right
-
-    func pick(_ printing: String, for id: UUID) {
-        guard save([("UPDATE scan SET printing_id = :printing, finish = NULL, version_options = NULL WHERE uuid = :uuid AND state = 'pending'", ["printing": printing, "uuid": id.uuidString])]),
-              let i = records.firstIndex(where: { $0.id == id }) else { return }
-        records[i].picked = records[i].versions.first { $0.printing == printing }
-        saveLog()
-        update(id) { $0 = known(records[i]) }
-    }
-
-    func setFinish(_ finish: String, for id: UUID) {
-        guard save([("UPDATE scan SET finish = :finish WHERE uuid = :uuid AND state = 'pending'", ["finish": finish, "uuid": id.uuidString])]) else { return }
-        update(id) { if case .known(let record, let finishes, _) = $0 { $0 = .known(record, finishes: finishes, finish: finish) } }
-    }
-
-    func remove(_ id: UUID) {
-        guard save([("UPDATE scan SET state = 'skipped' WHERE uuid = :uuid AND state IN ('new', 'pending')", ["uuid": id.uuidString])]) else { return }
-        work.removeAll { $0.id == id }
-        update(id) { $0 = .removed }
-    }
-
+    /// How many rows each step changed; nil when it wasn't saved.
     @discardableResult
-    private func save(id: String = UUID().uuidString, _ steps: [(sql: String, params: [String: Any])]) -> Bool {
+    private func save(id: String, _ steps: [(sql: String, params: [String: Any])]) -> [Int]? {
         do {
-            try vault.change(id: id, steps)
+            let changed = try vault.change(id: id, steps)
             changes += 1
             trouble = nil
-            return true
+            return changed
         } catch {
             trouble = "Not saved: \(error.localizedDescription)"
-            return false
+            return nil
         }
     }
-
-    private func saveLog() { try? ScanLog.save(records) }
 
     // MARK: report
 
     /// How the scans went. A card you changed later, here or while adding, counts as one the scanner had wrong.
     var report: String {
-        var now: [String: (printing: String, name: String)] = [:]
-        for row in (try? vault.rows("SELECT s.uuid, s.printing_id, c.name FROM scan s JOIN scryfall_card c ON c.id = s.printing_id")) ?? [] {
-            if let uuid = row["uuid"] as? String, let printing = row["printing_id"] as? String, let name = row["name"] as? String { now[uuid] = (printing, name) }
+        struct Now { let printing, name: String, asks: Bool }
+        var now: [String: Now] = [:]
+        for row in (try? vault.rows("SELECT s.uuid, s.printing_id, s.version_options, c.name FROM scan s JOIN scryfall_card c ON c.id = s.printing_id")) ?? [] {
+            if let uuid = row["uuid"] as? String, let printing = row["printing_id"] as? String, let name = row["name"] as? String { now[uuid] = Now(printing: printing, name: name, asks: row["version_options"] is String) }
         }
-        let checked = records.map { scan in
-            var scan = scan
-            if scan.mark == .none, let real = now[scan.id.uuidString], let said = scan.answer, let printing = said.printing, printing != real.printing {
-                scan.mark = said.name == real.name ? .wrongVersion : .wrongCard
-            }
-            return scan
-        }
+        let checked = records.map { scan in now[scan.id.uuidString].map { scan.judged(printing: $0.printing, name: $0.name, asks: $0.asks) } ?? scan }
         let states = (try? vault.rows("SELECT state, COUNT(*) AS n FROM scan GROUP BY state ORDER BY state")) ?? []
         return ScanLog.report(checked, about: Self.phone)
             + "\nIn the app: " + states.map { "\($0["state"] ?? "") \($0["n"] ?? 0)" }.joined(separator: ", ")

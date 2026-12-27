@@ -5,10 +5,9 @@ struct DeckScreen: View {
     @State private var page: DeckPage?
     @State private var stats = false
     @State private var sheet: Sheet?
-    @State private var renaming = false
-    @State private var name = ""
+    @State private var renaming = Naming()
     @State private var deleting = false
-    @State private var trouble: String?
+    @State private var act = Act()
     @State private var q = ""
     /// The rows you selected; nil while you aren't selecting.
     @State private var selected: Set<Int>?
@@ -40,7 +39,7 @@ struct DeckScreen: View {
         .pageBar(BarLook(.search(q, filters: nil), adds: true, away: selected != nil), text: $q, onAdd: { navigator.push(.adding(PlaceKey(kind: .deck, id: id))) })
         .overlay(alignment: .bottom) { selecting }
         .reading(Order(group: group, sort: sort, q: q)) {
-            if page != nil, !q.isEmpty { try await Task.sleep(for: .milliseconds(120)) }  // while you type
+            if page != nil, !q.isEmpty { try await CardsAsked.pause() }
             let read = try await shell.rules.deckPage(id, by: group, sort: sort, q: q)
             try Task.checkCancellation()
             page = read
@@ -53,31 +52,24 @@ struct DeckScreen: View {
             case .export: ExportSheet(deckId: id)
             }
         }
-        .alert("Name of the deck", isPresented: $renaming) {
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { save { $0.name = name } }
-        }
+        .renames("Name of the deck", $renaming) { name in act { try await shell.rules.renamePlace(.deck, id: id, name: name) } }
         .confirmationDialog("Delete \(page?.deck.name ?? "this deck")? Your cards stay in your collection.", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete the deck", role: .destructive) {
                 act {
-                    try await shell.rules.deleteDeck(id)
+                    try await shell.rules.deletePlace(.deck, id: id)
                     dismiss()
                 }
             }
         }
-        .trouble($trouble)
+        .trouble(of: act)
     }
 
     @ViewBuilder private var menu: some View {
         if let page {
             Button("Select") { (stats, selected) = (false, []) }.disabled(page.summary.cards + page.summary.maybe == 0)
-            Button("Rename") {
-                name = page.deck.name
-                renaming = true
-            }
-            Picker("Format: \(page.formatName)", selection: Binding { page.deck.format } set: { format in save { $0.format = format } }) {
-                ForEach(DeckFormats.all, id: \.0) { Text($0.1).tag($0.0) }
+            Button("Rename") { renaming = Naming(from: page.deck.name) }
+            Picker("Format: \(page.formatName)", selection: Binding { DeckFormat(rawValue: page.deck.format) } set: { format in if let format { act { try await shell.rules.setDeckFormat(id, format: format) } } }) {
+                ForEach(DeckFormat.allCases, id: \.self) { Text($0.name).tag(DeckFormat?.some($0)) }
             }
             .pickerStyle(.menu)
             Divider()
@@ -86,18 +78,6 @@ struct DeckScreen: View {
             Divider()
             Button("Delete", role: .destructive) { deleting = true }
         }
-    }
-
-    private func save(_ change: (inout Deck) -> Void) {
-        guard var deck = page?.deck else { return }
-        change(&deck)
-        let new = deck
-        guard !new.name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        act { try await shell.rules.updateDeck(id, name: new.name, format: new.format, description: new.description) }
-    }
-
-    private func act(_ work: @escaping () async throws -> Void) {
-        Task { do { try await work() } catch { trouble = error.localizedDescription } }
     }
 
     private func head(_ page: DeckPage) -> some View {

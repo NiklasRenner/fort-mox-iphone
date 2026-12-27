@@ -1,3 +1,5 @@
+import type { DeckFormat } from '../api/types'
+
 /**
  * A card's standing in one format, as the card page shows it. "gameChanger" is Commander's game changer list: legal there.
  * "commanderBan" (banned as commander) and "companionBan" (banned as companion) are fine in the deck.
@@ -6,17 +8,17 @@ export type Legality = 'legal' | 'restricted' | 'banned' | 'notLegal' | 'gameCha
 
 export interface FormatRow { format: string; label: string; legality: Legality }
 
-/** The formats the app knows, by Scryfall's name for them, in the order the card page lists them. App/Pages/DeckScreen.swift has them too. */
-export const FORMATS: readonly [string, string][] = [
+/** The formats the app knows, by Scryfall's name for them, in the order the card page lists them. */
+export const FORMATS: readonly [DeckFormat, string][] = [
   ['standard', 'Standard'], ['pioneer', 'Pioneer'], ['modern', 'Modern'], ['legacy', 'Legacy'],
   ['vintage', 'Vintage'], ['commander', 'Commander'], ['duel', 'Duel'],
   ['pauper', 'Pauper'],
 ]
-export const isFormat = (format: string) => FORMATS.some(([key]) => key === format)
+export const isFormat = (format: string): format is DeckFormat => FORMATS.some(([key]) => key === format)
 export const formatLabel = (format: string) => FORMATS.find(([key]) => key === format)?.[1] ?? format
 
 /** Scryfall's key for Duel Commander. Its "restricted" cards are banned as commander but fine in the deck. */
-export const DUEL_COMMANDER = 'duel'
+export const DUEL_COMMANDER: DeckFormat = 'duel'
 /** Formats with a commander and 100 cards, one of each. */
 export const hasCommander = (format: string | undefined) => format === 'commander' || format === DUEL_COMMANDER
 

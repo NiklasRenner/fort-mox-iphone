@@ -22,14 +22,28 @@ struct ScanRecord: Codable, Identifiable {
     let zoom: Double
     let lens, heat: String
     let megabytes: Int
-    var mark = Mark.none
-    /// The version picked when the scanner asked.
-    var picked: Version?
+    /// For the report: what became of it.
+    private(set) var mark = Mark.none
+    /// For the report: the version you picked when the scanner asked.
+    private(set) var picked: Version?
 
-    var answer: Version? { picked ?? versions.first }
     /// Nothing about it needs you.
-    var isClear: Bool { verdict == .sure && !nameDisagrees && (!askVersion || picked != nil) }
-    var total: Double { milliseconds["total"] ?? 0 }
+    var isClear: Bool { verdict == .sure && !nameDisagrees && !askVersion }
+    /// The printings you are asked to choose from, when it can't tell; empty when there is nothing to ask.
+    var choices: [String] {
+        var different: [String] = []
+        for case let printing? in versions.map(\.printing) where askVersion && !different.contains(printing) { different.append(printing) }
+        return different.count > 1 ? different : []
+    }
+
+    /// Compared with the card it is now. `asks`: you haven't said yet which version it is.
+    func judged(printing: String, name: String, asks: Bool) -> ScanRecord {
+        var judged = self
+        if !choices.isEmpty, !asks { judged.picked = versions.first { $0.printing == printing } }
+        guard judged.mark == .none, let said = judged.picked ?? versions.first, let saw = said.printing, saw != printing else { return judged }
+        judged.mark = said.name == name ? .wrongVersion : .wrongCard
+        return judged
+    }
 }
 
 /// How the last weeks' scans went, for a report when something is wrong. The scans themselves are in the database.

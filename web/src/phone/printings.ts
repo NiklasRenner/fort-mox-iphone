@@ -1,5 +1,4 @@
 /** Scryfall's printings as decks and the scanner need them: by id, by set and number, by name, and the listing that sells one. */
-import type { DeckFinish } from '../api/types'
 import { first, query } from './db'
 
 export interface Printing {
@@ -14,12 +13,6 @@ const SELECT = `
          finishes, image_normal, image_art_crop, image_back, artist, legalities, COALESCE(game_changer, 0) AS game_changer
   FROM scryfall_card sc`
 const PLAYABLE = "COALESCE(sc.layout, '') NOT IN ('art_series', 'token', 'double_faced_token', 'emblem')"
-
-export const finishList = (p: Pick<Printing, 'finishes'>) => (p.finishes?.split(',') ?? []) as DeckFinish[]
-
-/** The finish that a listing sold in one finish comes in; to us, a special foil (surge, ripple ...) is a foil. */
-export const listingFinish = (finish: string | null): DeckFinish | undefined =>
-  finish === null ? undefined : finish === 'nonfoil' || finish === 'etched' ? finish : 'foil'
 
 /** Legendary creatures, and cards whose text says so. */
 export const canBeCommander = (p: Printing) => {

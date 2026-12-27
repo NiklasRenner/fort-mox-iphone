@@ -1,8 +1,9 @@
 /** Your cards. Every physical copy is a row of its own; the screens show equal copies as one item with a quantity. */
 import type { CardSummary, CollectionEntry, CollectionItem, CollectionSummary, PendingView, ValuePoint } from '../api/types'
+import { copyValue, copyValuePrev, copyValueSql } from '../lib/value'
 import { summaries } from './catalog'
 import { change, now, query, today, type Step, type StepRow } from './db'
-import { copyValue, copyValueSql, dates, fillGaps } from './prices'
+import { dates, fillGaps } from './prices'
 
 /** Every copy has a condition; this is the one a copy gets when nobody said. */
 const DEFAULT_CONDITION = 'EX'
@@ -56,14 +57,14 @@ function rows(all: CollectionItem[], cards: Map<number, CardSummary>): Collectio
     const foil = list[0].foil
     const quantity = list.reduce((n, i) => n + i.quantity, 0)
     const priced = list.filter((i) => i.unitPriceCents !== null)
-    const unit = copyValue(card.value, card.valueFoil, foil)
+    const unit = copyValue(card, foil)
     out.push({
       card, foil, quantity,
       unitValueCents: unit,
       valueCents: unit === null ? null : unit * quantity,
       paidCents: priced.reduce((sum, i) => sum + i.unitPriceCents! * i.quantity, 0),
       pricedQuantity: priced.reduce((n, i) => n + i.quantity, 0),
-      unitValuePrevCents: copyValue(card.valuePrev, card.valueFoilPrev, foil),
+      unitValuePrevCents: copyValuePrev(card, foil),
       itemIds: list.map((i) => i.id),
       copies: list.map(({ id, quantity, unitPriceCents, acquiredOn, addedAt, nos }) => ({ id, quantity, unitPriceCents, acquiredOn, addedAt, nos })),
     })

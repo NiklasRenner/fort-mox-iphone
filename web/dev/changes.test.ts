@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { importOrders, orders, setOrderStatus } from '../src/phone/orders'
 import { acceptPending, declinePending, entries, itemsForProduct, pending } from '../src/phone/collection'
 import { change, connectDatabase, query } from '../src/phone/db'
-import { changeDeckCard, createDeck, deck, exportDeck, importDeck, importIntoDeck } from '../src/phone/decks'
+import { changeDeckCard, deck, exportDeck, importDeck, importIntoDeck } from '../src/phone/decks'
 import { addCards, deletePlace, listRows, makePlace, moveCards, moveInDeck, places, removeCards, undo } from '../src/phone/places'
-import { cards, home } from '../src/native/pages'
-import { acceptScans, deleteScanSession, scanSessions, scansToAdd, startScanSession, updateScan } from '../src/phone/scans'
+import { cards, type CardsAsked } from '../src/native/pages/cards'
+import { home } from '../src/native/pages/home'
+import { acceptScans, removeScans, scanSessions, scansToAdd, startScanSession, updateScan } from '../src/phone/scans'
 import { makePhone, own, program } from './phone'
 
 const phone = () => makePhone([
@@ -63,7 +64,7 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
 
   describe('collections and lists', () => {
     const where = async () => (await places()).map((p) => `${p.kind} ${p.name} ${p.cards}`)
-    const asked = { mine: true, q: '', reversed: false, colors: '', types: [], rarities: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60 } as const
+    const asked: CardsAsked = { mine: true, q: '', reversed: false, colors: '', types: [], rarities: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60 }
 
     it('has every card in one collection, the first unless told otherwise', async () => {
       await own(1, 3)
@@ -130,7 +131,7 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
     })
 
     it('moves cards between the parts of a deck, and back', async () => {
-      const { id } = await createDeck({ name: 'Gix' })
+      const { id } = await makePlace('deck', 'Gix')
       await addCards('deck', id, [card(1, { quantity: 2 }), card(3, { board: 'commander' }), card(1, { board: 'maybe' })])
       const lines = async () => (await deck(id)).cards.map((c) => `${c.board} ${c.quantity} ${c.scryfallId}`)
       const before = await lines()
@@ -186,7 +187,7 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
 
   describe('decks', () => {
     it('adds, moves, merges and removes cards', async () => {
-      const { id } = await createDeck({ name: ' Gix ', format: 'commander' })
+      const { id } = await makePlace('deck', ' Gix ')
       await addCards('deck', id, [card(1)])
       await addCards('deck', id, [card(1, { quantity: 2 }), card(2)])
       const foil = (await deck(id)).cards.find((c) => c.scryfallId === 'ring-foil')!
@@ -197,6 +198,16 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       const [row] = (await deck(id)).cards
       await changeDeckCard(id, row.id, { quantity: 0 })
       expect(await lines()).toEqual([])
+    })
+
+    it('has one commander: another one sends the first back into the deck', async () => {
+      const { id } = await makePlace('deck', 'Gix')
+      await addCards('deck', id, [card(1), card(3, { board: 'commander' })])
+      const ring = (await deck(id)).cards.find((c) => c.scryfallId === 'ring')!
+      await changeDeckCard(id, ring.id, { board: 'commander' })
+      expect((await deck(id)).cards.map((c) => `${c.board} ${c.scryfallId}`)).toEqual(['commander ring', 'main gix'])
+      await changeDeckCard(id, (await deck(id)).cards[0].id, { quantity: 2 }) // stays the commander
+      expect((await deck(id)).cards.map((c) => `${c.board} ${c.quantity} ${c.scryfallId}`)).toEqual(['commander 2 ring', 'main 1 gix'])
     })
 
     it('reads a list with a commander, says what it did not find, and gives the same list back', async () => {
@@ -252,7 +263,7 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       expect((await scansToAdd())[0]).toMatchObject({ foil: false, versions: [] })
     })
 
-    it('keeps one session open at a time, and deletes only what still waits', async () => {
+    it('keeps one session open at a time, and ends it when you remove everything', async () => {
       await startScanSession('One')
       scan('a', 'ring')
       await startScanSession()
@@ -262,9 +273,10 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       expect(sessions).toMatchObject([{ waiting: 1, reading: 1, endedAt: null }, { name: 'One', waiting: 1, reading: 0 }])
       expect(sessions[0].name).toMatch(/^\d/)
       expect(sessions[1].endedAt).not.toBeNull()
-      await deleteScanSession(sessions[1].id)
-      expect((await scansToAdd()).map((e) => e.photo.uuid)).toEqual(['b'])
-      expect(await scanSessions()).toHaveLength(1)
+      expect((await scansToAdd()).map((e) => e.photo.uuid)).toEqual(['a', 'b'])
+      await removeScans()
+      expect(p.rows('SELECT DISTINCT state FROM scan')).toEqual([{ state: 'skipped' }])
+      expect(await scanSessions()).toEqual([])
     })
 
     it('ends a session once its last card is added, and starts the next one empty', async () => {

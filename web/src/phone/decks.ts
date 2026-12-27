@@ -1,14 +1,15 @@
 /** Decks: each card with its Scryfall data, today's value, how many you own and whether the format allows it. */
-import type { Deck, DeckBoard, DeckCard, DeckFinish, DeckImportReport, DeckLineProblem, DeckPrinting, DeckSummary, DeckView } from '../api/types'
+import type { Deck, DeckBoard, DeckCard, DeckFormat, DeckImportReport, DeckLineProblem, DeckPrinting, DeckSummary, DeckView, Finish } from '../api/types'
+import { finishList, isFoil, likelyFinish, listingFinish } from '../lib/finish'
 import { DUEL_COMMANDER, hasCommander, isFormat } from '../lib/formats'
+import { copyValue } from '../lib/value'
 import { WUBRG, formatKey } from './cardQuery'
 import { summaries } from './catalog'
 import { Refused, change, first, now, query, type Step, type StepRow } from './db'
 import { formatDeck, parseDeckText, type DeckLine } from './deckText'
-import { copyValue } from './prices'
-import { anyNumber, byIds, byName, bySetAndNumber, canBeCommander, finishList, listingFinish, listingKey, listings, ownedCopies, printingsOf, type Printing } from './printings'
+import { anyNumber, byIds, byName, bySetAndNumber, canBeCommander, listingKey, listings, ownedCopies, printingsOf, type Printing } from './printings'
 
-interface Row { id: number; deckId: number; board: DeckBoard; scryfallId: string; finish: DeckFinish; quantity: number }
+interface Row { id: number; deckId: number; board: DeckBoard; scryfallId: string; finish: Finish; quantity: number }
 
 const BOARDS: DeckBoard[] = ['commander', 'main', 'maybe']
 const COMMANDER_DECK_SIZE = 100
@@ -56,10 +57,10 @@ async function view(all: Deck[], rows: Row[]): Promise<DeckView[]> {
         oracleId: p?.oracleId ?? null,
         name: p?.name ?? price?.name ?? 'Unknown card',
         setCode: p?.setCode ?? null, setName: p?.setName ?? null, collectorNumber: p?.collectorNumber ?? null, manaCost: p?.manaCost ?? null,
-        typeLine: p?.typeLine ?? null, cmc: p?.cmc ?? null, colorIdentity: p?.colorIdentity ?? null, finishes: p ? finishList(p) : [],
+        typeLine: p?.typeLine ?? null, cmc: p?.cmc ?? null, colorIdentity: p?.colorIdentity ?? null, finishes: finishList(p?.finishes),
         imageNormal: p?.imageNormal ?? null, imageArtCrop: p?.imageArtCrop ?? null, imageBack: p?.imageBack ?? null, artist: p?.artist ?? null,
         gameChanger: !!p?.gameChanger, canBeCommander: !!p && canBeCommander(p),
-        idProduct, unitValueCents: price ? copyValue(price.value, price.valueFoil, r.finish !== 'nonfoil') : null,
+        idProduct, unitValueCents: price ? copyValue(price, isFoil(r.finish)) : null,
         owned: owned.byCard.get(p?.oracleId ?? '') ?? 0, ownedPrinting: owned.byPrinting.get(r.scryfallId) ?? 0,
         legal: standing ? standing === 'legal' || standing === 'restricted' : null,
         bannedAsCommander: d.format === DUEL_COMMANDER && standing === 'restricted' && r.board === 'commander',
@@ -118,7 +119,7 @@ export const createStep = (name?: string | null, format?: string | null): Step =
 })
 export const touch = (id: number): Step => ({ sql: 'UPDATE deck SET updated_at = :now WHERE id = :id', params: { id, now: now() } })
 /** A printing and finish that is already on that board just gets more copies. */
-export const addCardStep = (deckId: number | StepRow, board: DeckBoard, scryfallId: string, finish: DeckFinish, quantity: number): Step => ({
+export const addCardStep = (deckId: number | StepRow, board: DeckBoard, scryfallId: string, finish: Finish, quantity: number): Step => ({
   sql: `INSERT INTO deck_card (deck_id, board, scryfall_id, finish, quantity, added_at) VALUES (:deck, :board, :card, :finish, :quantity, :now)
         ON CONFLICT (deck_id, board, scryfall_id, finish) DO UPDATE SET quantity = quantity + excluded.quantity`,
   params: { deck: deckId, board, card: scryfallId, finish, quantity, now: now() },
@@ -133,39 +134,36 @@ async function requireDeck(id: number): Promise<Deck> {
   return found
 }
 
-export async function createDeck(d: { name: string; format?: string }): Promise<{ id: number }> {
-  return { id: (await change([createStep(d.name, d.format)]))[0].row }
+export async function setDeckFormat(id: number, format: DeckFormat): Promise<void> {
+  await change([{ sql: 'UPDATE deck SET format = :format, updated_at = :now WHERE id = :id', params: { id, format, now: now() } }])
 }
-
-export async function updateDeck(id: number, d: { name: string; format: string; description: string | null }): Promise<void> {
-  await change([{
-    sql: 'UPDATE deck SET name = :name, format = :format, description = :description, updated_at = :now WHERE id = :id',
-    params: { id, name: cleanName(d.name), format: cleanFormat(d.format), description: d.description, now: now() },
-  }])
-}
-
-export const deleteDeck = async (id: number): Promise<void> => { await change([{ sql: 'DELETE FROM deck WHERE id = :id', params: { id } }]) }
 
 /** The printing and finish that a listing puts in a deck. Without a finish: the listing's own when Cardmarket sells it by finish, else the printing's first. */
-export async function deckPrinting(idProduct: number, finish?: DeckFinish): Promise<{ id: string; finish: DeckFinish }> {
+export async function deckPrinting(idProduct: number, finish?: Finish): Promise<{ id: string; finish: Finish }> {
   const listing = await first<{ printingId: string | null; finish: string | null }>(
     'SELECT COALESCE(printing_id, scryfall_id) AS printing_id, finish FROM product WHERE id_product = :idProduct', { idProduct })
   if (!listing?.printingId) throw new Refused("That card isn't tied to a Scryfall printing, so it can't go in a deck")
   const p = (await byIds([listing.printingId])).get(listing.printingId)
   if (!p) throw new Refused('Unknown printing')
-  return { id: p.id, finish: finish ?? listingFinish(listing.finish) ?? finishList(p)[0] ?? 'nonfoil' }
+  return { id: p.id, finish: finish ?? listingFinish(listing.finish) ?? likelyFinish(p.finishes) }
 }
 
-export interface DeckCardChange { quantity?: number; board?: DeckBoard; scryfallId?: string; finish?: DeckFinish }
+export interface DeckCardChange { quantity?: number; board?: DeckBoard; scryfallId?: string; finish?: Finish }
 
-/** Quantity 0 removes the row. Moving onto a row with the same printing and finish merges the two. */
+/**
+ * Quantity 0 removes the row. Moving onto a row with the same printing and finish merges the two. A card that becomes the
+ * commander takes the place of the one before, which goes back into the deck.
+ */
 export async function changeDeckCard(deckId: number, cardId: number, c: DeckCardChange): Promise<void> {
   const row = await first<Row>('SELECT * FROM deck_card WHERE deck_id = :deckId AND id = :cardId', { deckId, cardId })
   if (!row) throw new Refused('No such card in this deck')
   const to = { quantity: c.quantity ?? row.quantity, board: c.board ?? row.board, scryfallId: c.scryfallId ?? row.scryfallId, finish: c.finish ?? row.finish }
   if (to.scryfallId !== row.scryfallId && !(await byIds([to.scryfallId])).size) throw new Refused(`Unknown printing ${to.scryfallId}`)
   const stays = to.board === row.board && to.scryfallId === row.scryfallId && to.finish === row.finish
+  const before = to.board === 'commander' && row.board !== 'commander'
+    ? await query<Row>("SELECT * FROM deck_card WHERE deck_id = :deckId AND board = 'commander'", { deckId }) : []
   await change([
+    ...before.flatMap((b) => [removeStep(deckId, b.id), addCardStep(deckId, 'main', b.scryfallId, b.finish, b.quantity)]),
     ...(to.quantity <= 0 ? [removeStep(deckId, cardId)]
       : stays ? [{ sql: 'UPDATE deck_card SET quantity = :quantity WHERE id = :cardId', params: { quantity: to.quantity, cardId } }]
       : [removeStep(deckId, cardId), addCardStep(deckId, to.board, to.scryfallId, to.finish, to.quantity)]),

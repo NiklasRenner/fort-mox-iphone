@@ -7,7 +7,7 @@ struct DeckCardSheet: View {
     let cardId: Int
     @State private var printings: [DeckPrinting] = []
     @State private var loaded = false
-    @State private var trouble: String?
+    @State private var act = Act()
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
@@ -29,7 +29,7 @@ struct DeckCardSheet: View {
                 RoundButton(.trash, "Remove from the deck") { change(DeckCardChange(quantity: 0)) }
             }
         }
-        .trouble($trouble)
+        .trouble(of: act)
         .task {
             if let oracle = row?.card.oracleId { printings = (try? await shell.rules.deckPrintings(oracle)) ?? [] }
             loaded = true
@@ -57,45 +57,26 @@ struct DeckCardSheet: View {
             if let i { choose(printings[i], card) }
         }
         SheetField("Goes in") {
-            Choice(name: "Goes in", value: Binding { card.board } set: { move(card, to: $0) }, options: DeckBoard.choices(commander: card.canBeCommander || card.board == .commander), wide: true)
+            Choice(name: "Goes in", value: Binding { card.board } set: { change(DeckCardChange(board: $0)) }, options: DeckBoard.choices(commander: card.canBeCommander || card.board == .commander), wide: true)
         }
         .padding(.horizontal, Screen.margin)
         HStack(alignment: .top, spacing: 14) {
             SheetField("Finish") {
-                Choice(name: "Finish", value: Binding { card.finish } set: { change(DeckCardChange(scryfallId: card.scryfallId, finish: $0)) }, options: card.finishes.map { ($0, Self.name($0)) }, wide: true)
+                Choice(name: "Finish", value: Binding { card.finish } set: { change(DeckCardChange(scryfallId: card.scryfallId, finish: $0)) }, options: card.finishes.map { ($0, $0.name) }, wide: true)
             }
             SheetField("Amount") { Amount(value: Binding { card.quantity } set: { change(DeckCardChange(quantity: $0)) }) }.fixedSize()
         }
         .padding(.horizontal, Screen.margin)
     }
 
-    private static func name(_ finish: DeckFinish) -> String {
-        switch finish {
-        case .nonfoil: "Normal"
-        case .foil: "Foil"
-        case .etched: "Etched"
-        }
-    }
-
     /// The finish stays if this printing comes in it.
     private func choose(_ printing: DeckPrinting, _ card: DeckCard) {
-        let comesIn = (printing.finishes ?? "nonfoil").split(separator: ",").compactMap { DeckFinish(rawValue: String($0)) }
+        let comesIn = (printing.finishes ?? "nonfoil").split(separator: ",").compactMap { Finish(rawValue: String($0)) }
         change(DeckCardChange(scryfallId: printing.id, finish: comesIn.contains(card.finish) ? card.finish : comesIn.first ?? .nonfoil))
     }
 
     private func change(_ change: DeckCardChange) {
-        Task { do { try await shell.rules.changeDeckCard(deckId, cardId: cardId, to: change) } catch { trouble = error.localizedDescription } }
-    }
-
-    /// A deck has one commander: the one it had goes back into the deck.
-    private func move(_ card: DeckCard, to board: DeckBoard) {
-        let out = board != .commander ? [] : (page?.sections ?? []).flatMap(\.rows).filter { $0.card.board == .commander && $0.id != cardId }
-        Task {
-            do {
-                for other in out { try await shell.rules.changeDeckCard(deckId, cardId: other.id, to: DeckCardChange(board: .main)) }
-                try await shell.rules.changeDeckCard(deckId, cardId: cardId, to: DeckCardChange(board: board))
-            } catch { trouble = error.localizedDescription }
-        }
+        act { try await shell.rules.changeDeckCard(deckId, cardId: cardId, to: change) }
     }
 }
 

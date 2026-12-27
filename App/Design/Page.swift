@@ -230,9 +230,31 @@ extension View {
     /// Reads when the page opens, when `id` changes, and again after every change to your cards or prices.
     func reading(_ id: some Equatable, _ read: @escaping () async throws -> Void) -> some View { modifier(Reading(id: id, read: read)) }
 
-    /// What a button does when it may go wrong.
-    func trouble(_ text: Binding<String?>) -> some View {
-        alert("That didn't work", isPresented: Binding { text.wrappedValue != nil } set: { if !$0 { text.wrappedValue = nil } }) {} message: { Text(text.wrappedValue ?? "") }
+    /// Says what went wrong with something that was asked for.
+    func trouble(of act: Act) -> some View {
+        alert("That didn't work", isPresented: Binding { act.trouble != nil } set: { if !$0 { act.trouble = nil } }) {} message: { Text(act.trouble ?? "") }
+    }
+}
+
+/// Does what a button asks: `act { try await ... }`. What goes wrong is kept for `.trouble(of:)`.
+@MainActor @Observable
+final class Act {
+    var trouble: String?
+    private var running = 0
+    /// Something is still being done, so that a button can wait for it.
+    var busy: Bool { running > 0 }
+
+    func callAsFunction(_ work: @escaping () async throws -> Void) {
+        running += 1
+        Task {
+            await reading(work)
+            running -= 1
+        }
+    }
+
+    /// For what a sheet reads when it opens: nothing waits for that, and closing the sheet is no trouble.
+    func reading(_ work: () async throws -> Void) async {
+        do { try await work() } catch is CancellationError {} catch { trouble = error.localizedDescription }
     }
 }
 

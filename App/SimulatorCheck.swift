@@ -161,7 +161,7 @@ struct SimulatorCheck {
         let before = shell.revision
         let made = try await rules.makePlace(.deck, name: "Made natively")
         try await wait("pages hear of a change") { shell.revision > before }
-        try await rules.deleteDeck(made.id)
+        try await rules.deletePlace(.deck, id: made.id)
         // many at once must neither mix up nor block each other
         let names = try await withThrowingTaskGroup(of: (Int, Int).self) { group in
             for entry in owned.prefix(50) { group.addTask { (entry.idProduct, try await rules.cardView(entry.idProduct).idProduct) } }
@@ -399,9 +399,9 @@ struct SimulatorCheck {
         try photograph("20-scanner")
         try await wait("every card is known", seconds: 90) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
         for (item, card) in zip(model.items, Self.cards) {
-            guard case .known(let r, let finishes, _) = item.state else { throw Problem("\(card) ended as \(item.state)") }
+            guard let r = model.records.first(where: { $0.id == item.id }) else { throw Problem("nothing was seen of \(card)") }
             let found = r.versions.map { "\($0.set) \($0.number)" }, wanted = "\(card.0) \(card.1)"
-            print("\(wanted): \(r.verdict), found \(found), asks \(r.askVersion), \(finishes), \(r.milliseconds.mapValues(Int.init).sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")) ms")
+            print("\(wanted): \(r.verdict), found \(found), asks \(r.askVersion), \(r.milliseconds.mapValues(Int.init).sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")) ms")
             try check(r.verdict == .sure && found.contains(wanted) && (r.askVersion || found.first == wanted), "wrong answer for \(wanted)")
         }
         try await Task.sleep(for: .seconds(2))  // for the card pictures
@@ -409,9 +409,13 @@ struct SimulatorCheck {
         let scanned = try await shell.rules.scanned()
         try check(scanned.cards.count == Self.cards.count && scanned.ready == Self.cards.count && scanned.valueCents > 0, "the scanner's sheet has \(scanned)")
         let bear = model.items[2].id  // mh3 226 comes in foil too
-        model.setFinish("foil", for: bear)
+        func row(_ id: UUID) throws -> ScannedCard {
+            guard let card = scanned.cards.first(where: { $0.uuid == id.uuidString }) else { throw Problem("a scan isn't on the sheet") }
+            return card
+        }
+        try await shell.rules.chooseCard(row(bear).id, printingId: row(bear).printingId!, finish: .foil)
         try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(bear.uuidString)' AND finish = 'foil'") == 1, "the finish wasn't saved")
-        model.remove(model.items[5].id)
+        try await shell.rules.skipScan(row(model.items[5].id).id)
         try check(try number(Self.waiting) == 5, "a removed card still counts")
         let twice = CardPhoto(id: UUID(), jpeg: try Data(contentsOf: ScanLog.photo(bear)), outline: nil)
         model.take(twice)

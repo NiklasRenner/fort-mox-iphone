@@ -42,9 +42,11 @@ extension Vault {
         return rows.map { Dictionary(uniqueKeysWithValues: zip(columns, $0)) }
     }
 
-    /// All steps or none; done once, however often it is sent with this id.
-    func change(id: String = UUID().uuidString, _ steps: [(sql: String, params: [String: Any])]) throws {
+    /// All steps or none; done once, however often it is sent with this id. Says how many rows each step changed.
+    @discardableResult
+    func change(id: String = UUID().uuidString, _ steps: [(sql: String, params: [String: Any])]) throws -> [Int] {
+        struct Done: Decodable { let count: Int }
         let request = try JSONSerialization.data(withJSONObject: ["id": id, "steps": steps.map { ["sql": $0.sql, "params": $0.params] }])
-        _ = try change(String(decoding: request, as: UTF8.self))
+        return try JSONDecoder().decode([Done].self, from: Data(change(String(decoding: request, as: UTF8.self)).utf8)).map(\.count)
     }
 }

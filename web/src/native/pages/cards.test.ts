@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parseQuery, terms } from '../phone/cardQuery'
-import { searchText, type CardsAsked } from './pages'
+import { parseQuery, terms } from '../../phone/cardQuery'
+import { searchText, type CardsAsked } from './cards'
 
 const nothing: CardsAsked = {
   mine: true, q: '', reversed: false, colors: '', types: [], rarities: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60,

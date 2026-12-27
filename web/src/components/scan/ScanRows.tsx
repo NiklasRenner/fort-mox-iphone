@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { api } from '../../api/client'
-import type { ScanCard, ScanFinish, ScanToAdd } from '../../api/types'
+import type { Finish, ScanCard, ScanToAdd } from '../../api/types'
 import CardImage from '../CardImage'
 import ScanPicker from '../ScanPicker'
 import { Badge, Button, Segmented } from '../ui'
 import Photo from './Photo'
 import type { RepeatChoice, RepeatGroup } from '../../lib/scanImport'
-import { FINISH_LABEL, cardOf, finishesOf, stampOf } from '../../lib/scanLabel'
+import { finishesToPick, finishName } from '../../lib/finish'
+import { cardOf, stampOf } from '../../lib/scanLabel'
 import { useTask } from '../../lib/useTask'
 
 /** A scan that wasn't recognised (or can't be added as it is): the photo, big enough to see, and the card search. */
@@ -87,7 +88,7 @@ export function FinishRow({ entry, onChanged }: { entry: ScanToAdd; onChanged: (
   const [picking, setPicking] = useState(false)
   const card = cardOfScan(entry)
   if (!card) return null
-  const finishes = finishesOf(card)
+  const finishes = finishesToPick(card?.finishes)
   return (
     <li className="live-row finish-row">
       <CardImage card={card} className="live-card" />
@@ -102,9 +103,9 @@ export function FinishRow({ entry, onChanged }: { entry: ScanToAdd; onChanged: (
         <div className="live-finish">
           {finishes.length > 1
             ? <Segmented label={`${card.name}: finish`} value={entry.finish ?? finishes[0]}
-                         options={finishes.map((f) => [f, FINISH_LABEL[f]] as const)}
+                         options={finishes.map((f) => [f, finishName[f]] as const)}
                          onChange={(f) => { if (!busy && f !== entry.finish) void save(card.id, f) }} />
-            : <span className="small muted">{FINISH_LABEL[finishes[0]]} only</span>}
+            : <span className="small muted">{finishName[finishes[0]]} only</span>}
         </div>
         {error && <div className="down small">{error}</div>}
         {picking && (
@@ -128,7 +129,7 @@ function useSaveScan(entry: ScanToAdd, onChanged: () => void) {
     await f()
     onChanged()
   })
-  const save = (printingId: string, finish: ScanFinish | null) =>
+  const save = (printingId: string, finish: Finish | null) =>
     change(() => api.updateScan(entry.photo.id, { printingId, finish }))
   /** the finish is kept when it's the suggested version, else the version's default (it may not come in that finish) */
   const pickVersion = (printingId: string) => {

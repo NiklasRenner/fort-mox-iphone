@@ -1,9 +1,9 @@
 /** Where cards can be: collections (each card you own is in one), lists of cards you want, and decks. */
-import type { DeckBoard, DeckFinish } from '../api/types'
+import type { AnyFinish, DeckBoard, Finish } from '../api/types'
+import { finishList, isFoil, listingFinish } from '../lib/finish'
 import { addStep, placeStep } from './collection'
 import { Refused, change, first, now, query, type Step } from './db'
 import { addCardStep, createStep, deckPrinting, touch } from './decks'
-import { finishList, listingFinish } from './printings'
 
 export type PlaceKind = 'collection' | 'list' | 'deck'
 export interface Place { kind: PlaceKind; id: number; name: string; cards: number }
@@ -32,7 +32,7 @@ export async function makePlace(kind: PlaceKind, name: string): Promise<{ id: nu
 }
 
 export async function renamePlace(kind: PlaceKind, id: number, name: string): Promise<void> {
-  if (name.trim()) await change([{ sql: `UPDATE ${TABLE[kind]} SET name = :name WHERE id = :id`, params: { id, name: name.trim() } }])
+  if (name.trim()) await change([{ sql: `UPDATE ${TABLE[kind]} SET name = :name WHERE id = :id`, params: { id, name: name.trim() } }, ...(kind === 'deck' ? [touch(id)] : [])])
 }
 
 /** The card whose art lies behind the page of a collection or list. */
@@ -112,7 +112,7 @@ export async function removeCards(kind: PlaceKind, nos: number[]): Promise<Chang
 /** Cards of one deck go to another part of it. */
 export async function moveInDeck(deck: number, nos: number[], board: DeckBoard): Promise<Changed> {
   const back = await asItIs('deck', deck)
-  const rows = await query<{ scryfallId: string; finish: DeckFinish; quantity: number }>(
+  const rows = await query<{ scryfallId: string; finish: Finish; quantity: number }>(
     `SELECT scryfall_id, finish, quantity FROM deck_card WHERE deck_id = :deck AND board <> :board AND id IN ${among}`, { deck, nos, board })
   await change([
     { sql: `DELETE FROM deck_card WHERE deck_id = :deck AND board <> :board AND id IN ${among}`, params: { deck, nos, board } },
@@ -120,8 +120,6 @@ export async function moveInDeck(deck: number, nos: number[], board: DeckBoard):
   ])
   return changed(rows.reduce((n, r) => n + r.quantity, 0), back)
 }
-
-export type AnyFinish = 'any' | 'nonfoil' | 'foil' | 'etched'
 
 export interface CardToAdd {
   idProduct: number
@@ -145,7 +143,7 @@ export async function addCards(kind: PlaceKind, id: number, cards: CardToAdd[], 
   const back = kind === 'collection' ? [] : await asItIs(kind, id)
   for (const c of cards) {
     if (kind === 'collection') {
-      const step = steps.push(addStep({ ...c, foil: c.finish === 'foil' || c.finish === 'etched' })) - 1
+      const step = steps.push(addStep({ ...c, foil: isFoil(c.finish) })) - 1
       added.push(step)
       steps.push(placeStep({ step }, c.quantity, id))
     } else if (kind === 'list') steps.push(await listStep(id, c))
@@ -174,7 +172,7 @@ async function fitting(cards: CardToAdd[]): Promise<CardToAdd[]> {
   return cards.map((c) => {
     const p = known.get(c.idProduct)
     if (!p) throw new Refused('Unknown card')
-    const only = listingFinish(p.finish), comesIn: AnyFinish[] = only ? [only] : finishList(p)
+    const only = listingFinish(p.finish), comesIn: AnyFinish[] = only ? [only] : finishList(p.finishes)
     if (c.anyPrinting || c.finish === 'any' || !comesIn.length || comesIn.includes(c.finish)) return c
     return { ...c, finish: (c.finish === 'nonfoil' ? undefined : comesIn.find((f) => f !== 'nonfoil')) ?? comesIn[0] }
   })

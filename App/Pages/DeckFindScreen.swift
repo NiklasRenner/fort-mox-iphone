@@ -9,7 +9,6 @@ struct DeckFindScreen: View {
     @State private var adding: DeckFind?
     @State private var filtering = false
     @State private var look = 0
-    @State private var table = false
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
 
@@ -25,7 +24,7 @@ struct DeckFindScreen: View {
                         navigator.typing = false
                         adding = find
                     } label: { row(find) }
-                    .onAppear { if let found, find.tile.id == found.cards.last?.tile.id, found.cards.count < found.count, found.cards.count >= asked.limit { asked.limit += 240 } }
+                    .onAppear { if let found, find.tile.id == found.cards.last?.tile.id { asked.more(shown: found.cards.count, of: found.count) } }
                 }
             }
             .padding(.horizontal, Screen.margin).padding(.top, 34)
@@ -35,21 +34,15 @@ struct DeckFindScreen: View {
         .reading(asked) {
             if name.isEmpty { name = try await shell.rules.places().first { $0.kind == .deck && $0.id == deck }?.name ?? "the deck" }
             guard !nothingAsked else { return found = nil }
-            if found != nil { try await Task.sleep(for: .milliseconds(120)) }  // while you type
+            if found != nil { try await CardsAsked.pause() }
             let read = try await shell.rules.deckFinds(deck, asked: asked)
             try Task.checkCancellation()
             found = read
         }
-        .onChange(of: asked) { old, new in
-            var same = new
-            same.limit = old.limit
-            guard same != old else { return }
-            asked.limit = CardsAsked.firstCards
-            look += 1
-        }
+        .onChange(of: asked) { old, _ in if asked.startsOver(after: old) { look += 1 } }
         .onAppear { if nothingAsked { navigator.typing = true } }
         .sheet(item: Binding { adding?.tile } set: { if $0 == nil { adding = nil } }) { tile in AddSheet(idProduct: tile.idProduct, foil: false, into: PlaceKey(kind: .deck, id: deck)) }
-        .sheet(isPresented: $filtering) { FilterSheet(asked: $asked, table: $table, count: found?.count, sort: asked.sort ?? .name) }
+        .sheet(isPresented: $filtering) { FilterSheet(asked: $asked, count: found?.count, sort: asked.sort ?? .name) }
     }
 
     private func row(_ find: DeckFind) -> some View {

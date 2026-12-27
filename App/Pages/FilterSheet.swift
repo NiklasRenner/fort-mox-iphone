@@ -2,7 +2,8 @@ import SwiftUI
 
 struct FilterSheet: View {
     @Binding var asked: CardsAsked
-    @Binding var table: Bool
+    /// Pictures or a table, where the page can be either.
+    var table: Binding<Bool>?
     let count: Int?
     /// The order the cards are in now.
     let sort: CardsSort
@@ -53,7 +54,7 @@ struct FilterSheet: View {
                     part("Show") {
                         VStack(spacing: 8) {
                             Choice(name: "Printings", value: $asked.everyPrinting, options: [(false, "One per card"), (true, "Every printing")], wide: true)
-                            Choice(name: "Look", value: $table, options: [(false, "Pictures"), (true, "Table")], wide: true)
+                            if let table { Choice(name: "Look", value: table, options: [(false, "Pictures"), (true, "Table")], wide: true) }
                         }
                         .padding(.horizontal, Screen.margin)
                     }
