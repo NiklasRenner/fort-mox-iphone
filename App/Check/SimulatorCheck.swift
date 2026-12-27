@@ -205,10 +205,8 @@ struct SimulatorCheck {
         try await Task.sleep(for: .seconds(1))
         try photograph("01-notice")
         navigator.notice = nil
-        let binderCards = CardList("Binder", some), marked = TileActions(selected: Set(some.prefix(3).map(\.id)), onToggle: { _ in }, onHold: { _ in })
-        try await look("02-selecting", over: ScrollView { TileGrid(list: binderCards, actions: marked) }.overlay(alignment: .bottom) {
-            SelectBar(count: 3, onAll: {}, onClose: {}, actions: [.init(name: "Move", icon: .move) {}, .init(name: "Add to", icon: .plus) {}, .init(name: "Remove", icon: .trash) {}])
-        }.sheetLook())
+        let marked = TileActions(selected: Set(some.prefix(3).map(\.id)), onToggle: { _ in }, onHold: { _ in })
+        try await look("02-selecting", over: ScrollView { TileGrid(list: CardList("Binder", some), actions: marked) }.sheetLook())
         try await look("02-cards", also: 900) { navigator.show(.cards, []) }
         var asked = CardsAsked.usual
         (asked.mine, asked.q) = (false, "t:werewolf")

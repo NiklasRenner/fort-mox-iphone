@@ -19,6 +19,7 @@ struct ScanView: View {
             // the camera's picture fills the width; the place for the card lies just under the clock
             Color.black
                 .overlay(alignment: .top) { CameraView(session: model.camera.session).frame(width: screen.width, height: pictureHeight).offset(y: -lift) }
+                .clipped()  // what sticks out at the top would stay in sight for a moment when the scanner has slid away
                 .ignoresSafeArea()
             if model.stage == .ready { Guide(taken: model.items.count, size: guide).padding(.top, Self.above) } else { waiting.frame(height: guide.height).padding(.top, Self.above) }
             topRow

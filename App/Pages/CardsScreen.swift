@@ -71,12 +71,9 @@ struct CardsScreen: View {
             .padding(.top, place == nil ? 42 : 22)
         }
         .scrollDismissesKeyboard(.immediately)
-        .pageBar(BarLook(.search(asked.q, filters: asked.active), adds: kind != .tab && !adding, away: selected != nil), text: $asked.q, onFilter: { sheet = .filters }, onAdd: add)
-        .overlay(alignment: .bottom) {
-            if let selected {
-                SelectBar(count: selected.count, onAll: { self.selected = Dictionary(list.tiles.map { ($0.id, $0) }) { a, _ in a } }, onClose: { withAnimation(.snappy(duration: 0.2)) { self.selected = nil } }, actions: selectActions)
-            }
-        }
+        .pageBar(BarLook(.search(asked.q, filters: asked.active), adds: kind != .tab && !adding), text: $asked.q, onFilter: { sheet = .filters }, onAdd: add, selecting: selected.map { cards in
+            Selecting(count: cards.count, actions: selectActions, onAll: { selected = Dictionary(list.tiles.map { ($0.id, $0) }) { a, _ in a } }, onClose: { withAnimation(.snappy(duration: 0.2)) { selected = nil } })
+        })
         .reading(asked) {
             if started { try await CardsAsked.pause() }
             started = true
@@ -137,7 +134,6 @@ struct CardsScreen: View {
     private var actions: TileActions {
         TileActions(selected: selected.map { Set($0.keys) }, onToggle: toggle, onHold: { tile in
             guard selected == nil else { return toggle(tile) }
-            navigator.bar.typing = false
             withAnimation(.snappy(duration: 0.2)) { selected = [tile.id: tile] }
         }, onAdd: adding ? { sheet = .add($0) } : nil)
     }
@@ -153,13 +149,15 @@ struct CardsScreen: View {
         return here + selected.values.filter { !known.contains($0.id) }.sorted { $0.name < $1.name }
     }
 
-    private var selectActions: [SelectBar.Action] {
-        let nos = picked.flatMap(\.nos), kind = asked.list == nil ? PlaceKind.collection : .list
-        let add = SelectBar.Action(name: "Add to", icon: .plus) { sheet = picked.count == 1 ? .add(picked[0]) : .addMany(picked, got: false) }
+    /// Each asks for `picked` when you tap it.
+    private var selectActions: [Selecting.Action] {
+        let kind = asked.list == nil ? PlaceKind.collection : .list
+        let add = Selecting.Action(name: "Add to", icon: .plus) { sheet = picked.count == 1 ? .add(picked[0]) : .addMany(picked, got: false) }
         guard owned || kind == .list else { return [add] }
-        let first = kind == .list ? SelectBar.Action(name: "Got it", icon: .check) { sheet = picked.count == 1 ? .got(picked[0]) : .addMany(picked, got: true) }
-            : SelectBar.Action(name: "Move", icon: .move) { sheet = .move(nos) }
-        return [first, add, SelectBar.Action(name: "Remove", icon: .trash) {
+        let first = kind == .list ? Selecting.Action(name: "Got it", icon: .check) { sheet = picked.count == 1 ? .got(picked[0]) : .addMany(picked, got: true) }
+            : Selecting.Action(name: "Move", icon: .move) { sheet = .move(picked.flatMap(\.nos)) }
+        return [first, add, Selecting.Action(name: "Remove", icon: .trash) {
+            let nos = picked.flatMap(\.nos)
             act {
                 let done = try await shell.rules.removeCards(kind, nos: nos)
                 selected = nil

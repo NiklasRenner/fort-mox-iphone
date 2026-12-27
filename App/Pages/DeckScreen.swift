@@ -36,8 +36,7 @@ struct DeckScreen: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
-        .pageBar(BarLook(.search(q, filters: nil), adds: true, away: selected != nil), text: $q, onAdd: { navigator.push(.adding(PlaceKey(kind: .deck, id: id))) })
-        .overlay(alignment: .bottom) { selecting }
+        .pageBar(BarLook(.search(q, filters: nil), adds: true), text: $q, onAdd: { navigator.push(.adding(PlaceKey(kind: .deck, id: id))) }, selecting: selecting)
         .reading(Order(group: group, sort: sort, q: q)) {
             if page != nil, !q.isEmpty { try await CardsAsked.pause() }
             let read = try await shell.rules.deckPage(id, by: group, sort: sort, q: q)
@@ -59,6 +58,11 @@ struct DeckScreen: View {
                     try await shell.rules.deletePlace(.deck, id: id)
                     dismiss()
                 }
+            }
+        }
+        .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) {
+            ForEach(DeckBoard.choices(commander: true), id: \.0) { board, name in
+                Button(name) { change("Moved") { try await shell.rules.moveInDeck(id, nos: Array(selected ?? []), board: board) } }
             }
         }
         .trouble(of: act)
@@ -137,22 +141,18 @@ struct DeckScreen: View {
 
     // MARK: selecting
 
-    @ViewBuilder private var selecting: some View {
-        if let selected {
-            let rows = (page?.sections ?? []).flatMap(\.rows).filter { selected.contains($0.id) }
-            SelectBar(count: rows.map(\.card.quantity).reduce(0, +), onAll: { self.selected = Set((page?.sections ?? []).flatMap(\.rows).map(\.id)) }, onClose: { withAnimation(.snappy(duration: 0.2)) { self.selected = nil } }, actions: [
-                .init(name: "Section", icon: .section) { moving = true },
-                .init(name: "Add to", icon: .plus) {
-                    sheet = .add(rows.compactMap { row in row.card.idProduct.map { Pick(id: "\(row.id)", idProduct: $0, foil: row.card.finish != .nonfoil, name: row.name, label: row.card.setName ?? "", image: row.card.imageNormal, value: row.card.unitValueCents) } })
-                },
-                .init(name: "Remove", icon: .trash) { change("Removed") { try await shell.rules.removeCards(.deck, nos: Array(selected)) } },
-            ])
-            .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) {
-                ForEach(DeckBoard.choices(commander: true), id: \.0) { board, name in
-                    Button(name) { change("Moved") { try await shell.rules.moveInDeck(id, nos: Array(selected), board: board) } }
-                }
-            }
-        }
+    private var rows: [DeckRow] { (page?.sections ?? []).flatMap(\.rows) }
+    private var picked: [DeckRow] { rows.filter { selected?.contains($0.id) == true } }
+
+    private var selecting: Selecting? {
+        guard selected != nil else { return nil }
+        return Selecting(count: picked.map(\.card.quantity).reduce(0, +), actions: [
+            .init(name: "Section", icon: .section) { moving = true },
+            .init(name: "Add to", icon: .plus) {
+                sheet = .add(picked.compactMap { row in row.card.idProduct.map { Pick(id: "\(row.id)", idProduct: $0, foil: row.card.finish != .nonfoil, name: row.name, label: row.card.setName ?? "", image: row.card.imageNormal, value: row.card.unitValueCents) } })
+            },
+            .init(name: "Remove", icon: .trash) { change("Removed") { try await shell.rules.removeCards(.deck, nos: Array(selected ?? [])) } },
+        ], onAll: { selected = Set(rows.map(\.id)) }, onClose: { withAnimation(.snappy(duration: 0.2)) { selected = nil } })
     }
 
     private func toggle(_ row: Int) {
