@@ -22,7 +22,14 @@ struct ScanView: View {
     var body: some View {
         ZStack(alignment: .top) {
             camera
-            if model.stage == .ready { Guide(taken: model.items.count).frame(width: guide.width, height: guide.height).padding(.top, guide.minY) } else { waiting }
+            Group {
+                switch model.stage {
+                case .failed(let why): Text(why).multilineTextAlignment(.center)
+                case .closed, .preparing: Guide(taken: 0).overlay { ProgressView() }
+                case .ready: Guide(taken: model.items.count)
+                }
+            }
+            .frame(width: guide.width, height: guide.height).padding(.top, guide.minY)
             if let advice { words(advice) }
             CameraButtons(model: model).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, Screen.margin).padding(.top, screen.top + 3)
             ForEach(flying) { item in FlyingCard(item: item, from: guide, to: inBar) { flying.removeAll { $0.id == item.id } } }
@@ -88,13 +95,6 @@ struct ScanView: View {
     private var lift: CGFloat { CardScanner.guide.minY * screen.height - guide.minY }
     /// Where the bar shows the last card.
     private var inBar: CGRect { CGRect(x: Screen.margin + BarShape.row + BarShape.gap + 14, y: screen.height - screen.underBar - 52, width: 32, height: 45) }
-
-    private var waiting: some View {
-        Group {
-            if case .failed(let why) = model.stage { Text(why).multilineTextAlignment(.center).padding(.horizontal, 60) } else { ProgressView() }
-        }
-        .frame(height: guide.height).padding(.top, guide.minY)
-    }
 
     /// The bar says what to do as long as it has no card to show.
     private var advice: String? { model.trouble ?? (model.stage == .ready && model.seen == .outsideGuide && !cards.isEmpty ? model.hint : nil) }
@@ -175,7 +175,7 @@ private struct CameraButtons: View {
         .padding(.horizontal, 4)
         .background { Capsule().fill(Color.floating).strokeBorder(Color.hairline).floatingShadow() }
         .animation(.snappy(duration: 0.2), value: model.settings)
-        .opacity(model.stage == .ready ? 1 : 0)
+        .disabled(model.stage != .ready)
     }
 }
 
@@ -331,7 +331,7 @@ private struct ScannedList: View {
         let cards = scanned?.cards ?? []
         VStack(spacing: 0) {
             Capsule().fill(Color.quiet.opacity(0.4)).frame(width: 38, height: 5).padding(.top, 8).accessibilityHidden(true)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(spacing: 10) {
                 Text(Format.plural(cards.count, "card")).font(.grenze(26)).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
                 if let value = scanned?.valueCents, value > 0 { Text(Format.money(value)).foregroundStyle(Color.quiet).contentTransition(.numericText()) }
                 Spacer()
@@ -374,9 +374,8 @@ private struct ScannedList: View {
                     let about = [card.printing, card.finish.flatMap { $0 == .nonfoil ? nil : $0.name }].compactMap { $0 }.joined(separator: ", ")
                     if !about.isEmpty { Text(about).font(.geist(13)).foregroundStyle(Color.quiet) }
                 }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-                if let state = card.state { Text(state).font(.geist(15)).foregroundStyle(card.asks ? Color.ember : .ink).multilineTextAlignment(.trailing).lineLimit(2).frame(maxWidth: 150, alignment: .trailing) }
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if let state = card.state { Text(state).font(.geist(15)).foregroundStyle(card.asks ? Color.ember : .ink).multilineTextAlignment(.trailing).lineLimit(2).frame(width: card.asks ? 130 : nil, alignment: .trailing).fixedSize(horizontal: !card.asks, vertical: false) }
             }
             .monospacedDigit().padding(.horizontal, Screen.margin).frame(height: 76).contentShape(.rect)
         }

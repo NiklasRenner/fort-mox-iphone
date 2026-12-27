@@ -55,11 +55,14 @@ struct RootView: View {
 
     /// It slides up from under the screen. The whole way: a move as far as its own height would leave what lies beside the clock in sight.
     private func scanner(_ navigator: Navigator) -> some View {
-        ZStack {
-            if navigator.scanning {
-                ScanView(model: shell.scanner).frame(width: screen.width, height: screen.height)
-                    .environment(\.barKey, .scanner).dynamicTypeSize(...DynamicTypeSize.xLarge)
-                    .transition(still ? AnyTransition.opacity : .offset(y: screen.height))
+        // laid over nothing, because a view as high as the screen would push the bar out of it
+        Color.clear.allowsHitTesting(false).overlay {
+            ZStack {
+                if navigator.scanning {
+                    ScanView(model: shell.scanner).frame(width: screen.width, height: screen.height)
+                        .environment(\.barKey, .scanner).dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .transition(still ? AnyTransition.opacity : .offset(y: screen.height))
+                }
             }
         }
         .ignoresSafeArea()

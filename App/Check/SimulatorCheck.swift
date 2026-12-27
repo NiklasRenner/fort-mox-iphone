@@ -487,12 +487,23 @@ struct SimulatorCheck {
         try check(model.trouble == nil, model.trouble ?? "")
         try await look("22-home-scans") { shell.navigator.show(.home, []) }
         let waiting = try await shell.rules.scanned().cards.filter { $0.problem == nil }.map(\.id)
+        // what the scanner asks: about a card it doesn't know, and about one that could be two
+        try await look("24-scanner-unknown") { shell.navigator.scanning = true }
+        try shell.vault.change([("UPDATE scan SET printing_id = :first, version_options = :both WHERE uuid = :id", ["id": lost.uuidString, "first": try printing("jou", "65"), "both": try printing("jou", "65") + "," + printing("plst", "JOU-65")])])
+        try await look("24-scanner-which") {}
+        try shell.vault.change([("UPDATE scan SET printing_id = NULL, version_options = NULL WHERE uuid = :id", ["id": lost.uuidString])])
+        shell.navigator.scanning = false
         try await look("23-add-scans", over: AddScansSheet(scans: waiting))
         let into = try await shell.rules.places().last { $0.kind == .collection }!, plan = try await shell.rules.scanPlan(waiting, repeatsToo: true, ownedToo: true)
         let done = try await shell.rules.acceptScans(plan.add, skip: [], into: ScansInto(collection: into.id, condition: "GD"))
         let now = try await shell.rules.places().first { $0.key == into.key }?.cards
         try check(done.added == waiting.count && now == into.cards + done.added, "\(done.added) scans went into a collection that has \(now ?? 0)")
         print(model.report)
+    }
+
+    private func printing(_ set: String, _ number: String) throws -> String {
+        guard let id = try shell.vault.rows("SELECT id FROM scryfall_card WHERE set_code = :set AND collector_number = :number", ["set": set, "number": number]).first?["id"] as? String else { throw Problem("no \(set) \(number)") }
+        return id
     }
 
     /// The same picture again and again, as a camera above a card that lies still.

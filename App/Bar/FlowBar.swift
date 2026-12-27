@@ -310,8 +310,7 @@ private struct ScanningRow: View {
                         Text(card.title).font(.geist(15, .medium))
                         if let state = card.state { Text(state).font(.geist(13)).monospacedDigit().foregroundStyle(Color.quiet) }
                     }
-                    .lineLimit(1)
-                    Spacer(minLength: 0)
+                    .lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 14).frame(maxHeight: .infinity).contentShape(.capsule)
             }
