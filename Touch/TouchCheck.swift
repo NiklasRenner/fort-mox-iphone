@@ -1,6 +1,6 @@
 import XCTest
 
-/// Uses the app the way a finger does, for what App/SimulatorCheck.swift can't: taps, swipes and how things move.
+/// Uses the app the way a finger does, for what App/Check/SimulatorCheck.swift can't: taps, swipes and how things move.
 /// scripts/touch-in-simulator.sh films it; the times printed here say where to look.
 final class TouchCheck: XCTestCase {
     private let app = XCUIApplication()

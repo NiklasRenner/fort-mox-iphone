@@ -7,6 +7,8 @@ import json, sys
 phones = [d for r, ds in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in ds if 'iPhone' in d['name']]
 print(([d for d in phones if d['name'] == 'iPhone 18 Pro'] or phones)[-1]['udid'])")
 xcrun simctl bootstatus "$phone" -b >/dev/null
+# a first start, also after run-in-simulator.sh
+xcrun simctl uninstall "$phone" dk.renner.fortmox.test || true
 touch() {
   xcodebuild test-without-building -project FortMoxTest.xcodeproj -scheme Touch -configuration Release -destination "id=$phone" -derivedDataPath build/simulator \
     -only-testing "FortMoxTouch/TouchCheck/$1" 2>&1 | grep -E "^TOUCH|error:|Test Case|TEST"

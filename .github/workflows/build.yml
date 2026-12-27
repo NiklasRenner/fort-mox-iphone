@@ -40,8 +40,10 @@ jobs:
     timeout-minutes: 40
     env:
       SIGNING: ${{ secrets.ASC_KEY_P8 != '' }}
-      # In the simulator: everything, only the pages, only what a finger does, or (a usual release) nothing
-      CHECK: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full]')) && '--self-test' || github.ref != 'refs/heads/main' && (contains(github.event.head_commit.message, '[touch]') && '--touch' || '--pages') || '' }}
+      # In the simulator: everything, only the pages, or (a usual release) nothing
+      CHECK: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full]')) && '--self-test' || github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[pages]') && '--pages' || '' }}
+      # Also what a finger does
+      TOUCH: ${{ github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[touch]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -66,18 +68,20 @@ jobs:
         working-directory: web
       - run: xcodegen
       - name: Build for the simulator
-        if: env.CHECK != ''
+        id: simulator
+        if: env.CHECK != '' || env.TOUCH == 'true'
         run: >
-          xcodebuild ${{ env.CHECK == '--touch' && 'build-for-testing' || 'build' }} -quiet -project FortMoxTest.xcodeproj
-          -scheme ${{ env.CHECK == '--touch' && 'Touch' || 'FortMoxTest' }} -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
+          xcodebuild ${{ env.TOUCH == 'true' && 'build-for-testing' || 'build' }} -quiet -project FortMoxTest.xcodeproj
+          -scheme ${{ env.TOUCH == 'true' && 'Touch' || 'FortMoxTest' }} -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath build/simulator CODE_SIGNING_ALLOWED=NO
       - name: Run in the simulator
-        if: env.CHECK != '' && env.CHECK != '--touch'
+        if: env.CHECK != ''
         run: scripts/run-in-simulator.sh build/simulator/Build/Products/Release-iphonesimulator/FortMoxTest.app $CHECK
       - name: Use it with a finger
-        if: env.CHECK == '--touch'
+        # also when the pages have a fault: one run should say all there is to say
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && env.TOUCH == 'true' }}
         run: scripts/touch-in-simulator.sh
       - name: Build for iPhone
-        if: env.CHECK != '--pages' && env.CHECK != '--touch'
+        if: env.CHECK != '--pages' && env.TOUCH != 'true'
         run: >
           xcodebuild archive -quiet -project FortMoxTest.xcodeproj -scheme FortMoxTest -configuration Release
           -destination generic/platform=iOS -archivePath build/FortMoxTest.xcarchive

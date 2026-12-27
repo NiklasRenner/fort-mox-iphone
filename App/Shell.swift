@@ -9,7 +9,7 @@ final class Shell {
     @ObservationIgnored let updates: Updates
     @ObservationIgnored let scanner: ScanModel
     @ObservationIgnored let web: WebPages
-    @ObservationIgnored private let backups: Backups
+    @ObservationIgnored let backups: Backups
     /// Goes up when your cards, decks or prices have changed: pages then read again what they show (.reading).
     private(set) var revision = 0
     /// For SimulatorCheck: a page has read what it shows, or what went wrong with that.
