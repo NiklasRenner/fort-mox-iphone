@@ -21,7 +21,7 @@ struct CheckScreen: View {
     private var searching: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        Group {
+        ZStack {  // not a Group, which would read the page again when it changes to the search
             if searching, let scan { search(scan) } else {
                 Page(art: art, top: at) {
                     title

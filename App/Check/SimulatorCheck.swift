@@ -498,19 +498,25 @@ struct SimulatorCheck {
     private func sessions(unknown: UUID) async throws {
         let rules = shell.rules, navigator = shell.navigator
         guard let first = try await rules.scanned().session, let lost = try await rules.scanned().cards.first(where: { $0.uuid == unknown.uuidString }) else { throw Problem("the session is gone") }
+        // a page that opens again at once would keep what it showed
+        func close() async throws {
+            navigator.show(.home, [])
+            try await Task.sleep(for: .seconds(0.8))
+        }
         let two = first.id, both = try printing("jou", "65") + "," + printing("plst", "JOU-65")
         try shell.vault.change([("INSERT OR REPLACE INTO scan_guess (scan_id, printings, name) VALUES (:id, :both, NULL)", ["id": lost.id, "both": both])])
+        for file in [ScanLog.photo, ScanLog.card] { try FileManager.default.copyItem(at: file(model.items[4].id.uuidString), to: file(unknown.uuidString)) }
         try await look("22-session") { navigator.show(.home, [.session(two, ready: first.ready)]) }
         try await look("24-check-card") { navigator.push(.checking(session: two)) }
         try shell.vault.change([("DELETE FROM scan_guess WHERE scan_id = :id", ["id": lost.id])])
-        navigator.show(.home, [])
+        try await close()
         try await look("24-check-nothing") { navigator.push(.checking(session: two)) }
         let known = try await rules.scanned().cards.first { $0.name != nil }!
         try shell.vault.change([("INSERT INTO scan_guess (scan_id, printings, name) VALUES (:id, '', :name)", ["id": lost.id, "name": known.name!])])
-        navigator.show(.home, [])
+        try await close()
         try await look("24-check-search") { navigator.push(.checking(session: two)) }
         try shell.vault.change([("UPDATE scan SET printing_id = :first, version_options = :both WHERE id = :id", ["id": lost.id, "first": try printing("jou", "65"), "both": both])])
-        navigator.show(.home, [])
+        try await close()
         try await look("24-check-printing") { navigator.push(.checking(session: two)) }
 
         // a second session, from the third card on
@@ -528,6 +534,7 @@ struct SimulatorCheck {
         let scans = page.cards.map(\.id), card = page.cards.first { $0.state == .ready }!
         try await look("23-scan-sheet", over: ScanSheet(card: card, session: two, after: 3))
         try await look("23-add-scans", over: AddScansSheet(page: page, scans: scans))
+        try await look("23-add-scans-deck", over: AddScansSheet(page: page, scans: scans, decks: true))
         let into = try await rules.places().last { $0.kind == .collection }!, how = ScansHow(repeatsToo: true, owned: .again)
         let plan = try await rules.scanPlan(scans, how: how)
         let done = try await rules.acceptScans(scans, how: how, into: ScansInto(collection: into.id, condition: "GD"), deck: ScansDeck(name: "Scanned", format: DeckFormat.modern.rawValue, commanders: []))
