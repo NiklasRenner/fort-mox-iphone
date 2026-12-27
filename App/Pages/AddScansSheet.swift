@@ -5,6 +5,8 @@ struct AddScansSheet: View {
     let page: SessionPage
     /// The ones that aren't ready stay behind.
     let scans: [Int]
+    /// They become a deck too, or go into one.
+    @State var decks = false
     var done: () -> Void = {}
 
     private enum Deck { case new, known }
@@ -12,7 +14,6 @@ struct AddScansSheet: View {
     @State private var paid: Int?
     @State private var how = ScansHow(repeatsToo: false, owned: .leave)
     @State private var plan: ScanPlan?
-    @State private var decks = false
     @State private var deck = Deck.new
     @State private var known = Destination()
     @State private var name = ""
@@ -41,7 +42,7 @@ struct AddScansSheet: View {
                 .padding(.horizontal, Screen.margin)
             }
             VStack(spacing: 0) {
-                if let plan, plan.twice > 0 { toggle("Scanned twice in a row", "\(Format.plural(plan.twice, "card")). Are they extra copies?", $how.repeatsToo) }
+                if let plan, plan.twice > 0 { toggle("Scanned twice in a row", plan.twice == 1 ? "1 card. Is it an extra copy?" : "\(plan.twice) cards. Are they extra copies?", $how.repeatsToo) }
                 toggle("Make a deck with them too", nil, $decks)
             }
             .padding(.horizontal, Screen.margin)
