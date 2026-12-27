@@ -85,7 +85,6 @@ enum Icon: String {
     case check = "M5 12.5l4.5 4.5L19 7.5"
     case out = "M7 17 17 7M9 7h8v8"
     case turn = "M4 12a8 8 0 0 1 13.7-5.6L20 8.7M20 4v4.7h-4.7M20 12a8 8 0 0 1-13.7 5.6L4 15.3M4 20v-4.7h4.7"
-    case bolt = "M13 3 5 13.5h6L10 21l9-11h-6z"
     case warning = "M12 4 21 19.5H3zM12 10v4.5M12 17h.01"
     case brush = "M4 20c3 0 5-1 5-3.5a2.5 2.5 0 0 0-5 0C4 18 3.5 19 3 19.5zM8.5 13.5 18 4a1.8 1.8 0 0 1 2.5 2.5L11 16"
     case trash = "M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5"

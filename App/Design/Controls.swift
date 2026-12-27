@@ -3,21 +3,19 @@ import SwiftUI
 /// A round button of 44 points with an icon.
 struct RoundButton: View {
     let icon: Icon, name: String
-    var strong = false
     let action: () -> Void
 
-    init(_ icon: Icon, _ name: String, strong: Bool = false, action: @escaping () -> Void) { (self.icon, self.name, self.strong, self.action) = (icon, name, strong, action) }
+    init(_ icon: Icon, _ name: String, action: @escaping () -> Void) { (self.icon, self.name, self.action) = (icon, name, action) }
 
     var body: some View {
-        Button(action: action) { RoundIcon(icon: icon, strong: strong) }.accessibilityLabel(name)
+        Button(action: action) { RoundIcon(icon: icon) }.accessibilityLabel(name)
     }
 }
 
 struct RoundIcon: View {
     let icon: Icon
-    var strong = false
     var body: some View {
-        icon.view(21, line: 1.9).foregroundStyle(strong ? Color.onEmber : .ink).frame(width: 44, height: 44).background(strong ? Color.ember : .button, in: .circle).contentShape(.circle)
+        icon.view(21, line: 1.9).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.button, in: .circle).contentShape(.circle)
     }
 }
 
@@ -25,17 +23,17 @@ struct RoundIcon: View {
 struct Pill: View {
     let title: String
     var icon: Icon?
-    var on = false, strong = false
+    var on = false
 
     var body: some View {
         HStack(spacing: 6) {
             Text(title).lineLimit(1)
             if let icon { icon.view(15, line: 2) }
         }
-        .font(.geist(14, strong ? .semibold : .medium))
-        .foregroundStyle(strong ? Color.onEmber : .ink)
+        .font(.geist(14, .medium))
+        .foregroundStyle(Color.ink)
         .padding(.horizontal, 16).frame(height: 44)
-        .background(strong ? Color.ember : on ? .chosen : .button, in: .capsule)
+        .background(on ? Color.chosen : .button, in: .capsule)
         .contentShape(.capsule)
         .fixedSize()
     }

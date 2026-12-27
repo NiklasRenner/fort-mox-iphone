@@ -40,7 +40,7 @@ struct MarketScreen: View {
 
     private static func tile(_ m: Mover) -> Tile {
         Tile(id: "\(m.card.idProduct)\(m.foil ? " foil" : "")", idProduct: m.card.idProduct, foil: m.foil, name: m.card.name.components(separatedBy: " // ")[0], setName: m.card.setName,
-             image: m.card.imageNormal, art: m.card.imageArtCrop, artist: m.card.artist, etched: false, copies: 0, nos: [], from: false, value: m.toCents, changePct: m.changePct, line: "", total: m.toCents)
+             image: m.card.imageNormal, art: m.card.imageArtCrop, artist: m.card.artist, copies: 0, nos: [], from: false, value: m.toCents, changePct: m.changePct, line: "", total: m.toCents)
     }
 
     private func row(_ mover: Mover, _ tile: Tile) -> some View {

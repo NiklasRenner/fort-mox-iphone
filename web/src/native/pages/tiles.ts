@@ -25,7 +25,6 @@ export interface Tile {
   artist: string | null
   /** The foil to mark it with, e.g. "Surge foil". */
   foilName: string | null
-  etched: boolean
   /** Why the picture may not be this very card, e.g. "Variant". */
   doubt: string | null
   /** Copies this tile stands for; 0 for a card you don't have. */
@@ -52,7 +51,7 @@ export function tile(card: CardSummary, foil: boolean, copies: number, extra: Pa
   return {
     id: `${card.idProduct}${foil ? ' foil' : ''}`, idProduct: card.idProduct, foil, name: frontName(card.name), setName: card.setName,
     image: card.imageNormal, imageBack: card.imageBack, art: card.imageArtCrop, artist: card.artist,
-    foilName: card.finish === 'etched' ? finishName.etched : tileFoilBadge(card, foil), etched: card.finish === 'etched',
+    foilName: card.finish === 'etched' ? finishName.etched : tileFoilBadge(card, foil),
     doubt: linkMethodInfo[card.linkMethod]?.badge ?? null, copies, nos: [], from: false, value, changePct: pctChange(copyValuePrev(card, foil), value),
     line: [setLabel(card), card.rarity, card.releasedAt?.slice(0, 4)].filter(Boolean).join(' · '), total: value, paid: null, gain: null, ...extra,
   }

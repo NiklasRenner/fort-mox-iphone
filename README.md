@@ -7,7 +7,7 @@ cards and pictures from Scryfall and prices from Cardmarket's public files, and 
 | --- | --- |
 | `web/` | The rules (`src/phone/`), and the pages that are still web pages (React). The rules are: search, values, deck checks, order files. |
 | `web/src/native/` | The same rules for native pages: `App/Rules.swift` runs them without a web page, and their Swift types are made from the TypeScript ones. |
-| `App/` | The app around them (Swift): camera, downloads, backups, and `Shell.swift`, which answers what the screens ask. |
+| `App/` | The app (Swift): its pages, camera, downloads and backups. |
 | `Core/catalog/` | The two databases (C++ and SQL): `catalog.db`, all cards and prices, can be rebuilt (older prices only from price guides you kept); `mine.db` is yours. |
 | `Core/recognition/` | The card scanner (C++). |
 | `tools/` | The database code on a computer, and `starter.py`, which turns the desktop app's database into a backup for the phone. |
@@ -22,20 +22,31 @@ FORT_MOX_DB="../build/tools/bridge <catalog.db> <mine.db> ../Core/catalog/sql" n
 
 `build/tools/build_catalog` makes `catalog.db` from Scryfall's and Cardmarket's files.
 
-## From web pages to native ones
+## How the app is put together
 
-Home, Cards, card, Decks, deck, Market and the scanner are native (`App/Pages`, `App/Scanner`; how they look: `App/Design`).
-Settings, and adding scans to a deck, are still web pages.
+A page asks a rule, draws the answer, and asks another rule when you tap something. In between is nothing that remembers a card,
+a deck or a price: the database does that.
 
-- `Navigator` says which page is open: four tabs with a stack each, and one `Cover` over everything (the scanner or a web page).
-- A tab has the bar with the tabs; a page you enter has its own (it says what that holds with `.pageBar`; `App/Bar` draws one bar over all pages, which flows from one shape into the next). Collections, lists and adding cards use the Cards page
-  (`CardsScreen`), and `Navigator.target` is where + adds to. A change that can be taken back gives its reverse steps, for `rules.undo`.
-- What a page shows is worked out in TypeScript (`web/src/native/pages.ts`), so that Swift only draws it. The Swift types and functions are made
-  from `web/src/native/rules.ts` at every build.
-- `.reading(id) { ... }` reads what a page shows, and again after every change (`Shell.revision`); a page out of sight waits until you see it.
-- A web page is in the one web view, over the native pages. Its links to native pages ask the app to open them (`isNative` in `web/src/phone/shell.ts`).
-- Still web pages: Settings (`/settings/...`) and adding scans to a deck (`/scan/add`). When they are native too, `Shell`'s web view, `WebFiles` and all of
-  `web/` but `src/phone`, `src/native`, `native`, `dev` and what these use of `src/lib` go.
+| Where | What it decides | What it doesn't |
+| --- | --- | --- |
+| `App/Pages`, `App/Design` | How it looks, and which page or sheet is open | What a card is worth, what may be in a deck, what happens to a scan |
+| `web/src/native/pages/` | What a page shows, one file a page | How it looks |
+| `web/src/phone/` | What may change, and how: all steps of a change, or none | Who asked for it |
+| `Core/catalog/sql/mine.sql` | What must always be true, as triggers: they also hold for older phones | |
+
+- `web/src/native/rules.ts` lists every rule. Its Swift functions and types are made from it at every build (`web/native/swift.ts`),
+  so a rule that changes stops the app from building, not from working.
+- `Shell` is what all pages share. `.reading(id) { ... }` reads what a page shows, and again after every change (`Shell.revision`);
+  a page out of sight waits until you see it. `Act` does what a button asks, and says what went wrong.
+- `Navigator` says which page is open: four tabs with a stack each, and one `Cover` over everything. `Navigator.target` is where + adds to.
+- `App/Bar` is the one bar over all pages: what it holds (`BarState`, told by each page with `.pageBar`), how it moves (`BarMotion`, only
+  numbers), how it is drawn (`FlowBar`), and the finger that swipes back (`BackSwipe`).
+- A scan is a row that goes from `new` to `pending` to `added` or `skipped`, and never back. `App/Scanner` makes it and says once what it saw;
+  after that only `web/src/phone/scans.ts` changes it.
+- `App/Check` is only in the app that runs in the simulator.
+
+Still web pages: Settings (`/settings/...`) and adding scans to a deck (`/scan/add`). They lie over the native pages in one web view (`App/Web`).
+When they are native too, `App/Web` can go, and all of `web/` but `src/phone`, `src/native`, `native`, `dev` and what these use of `src/lib`.
 
 ## Builds
 

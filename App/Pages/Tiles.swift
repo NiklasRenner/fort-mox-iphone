@@ -67,7 +67,7 @@ private struct TileView: View {
                 .overlay(alignment: .bottomTrailing) { if counts || tile.copies > 1, tile.copies > 0 { Badge(text: counts ? "Have \(tile.copies)" : "×\(tile.copies)").padding(6) } }
             HStack(spacing: 5) {
                 Text(tile.name).font(.geist(15, .medium)).lineLimit(1)
-                FoilMark(name: tile.foil ? tile.foilName ?? "Foil" : tile.foilName, etched: tile.etched)
+                FoilMark(name: tile.foil ? tile.foilName ?? "Foil" : tile.foilName)
             }
             .padding(.top, 9).padding(.trailing, adds ? 50 : 0)
             Text(tile.setName ?? " ").font(.geist(13)).foregroundStyle(Color.quiet).lineLimit(1).padding(.top, 1).padding(.trailing, adds ? 50 : 0)
@@ -94,7 +94,6 @@ struct Badge: View {
 /// A star beside the name of a foil.
 struct FoilMark: View {
     let name: String?
-    var etched = false
     var body: some View {
         if let name { Text(verbatim: "✦").font(.system(size: 12)).foregroundStyle(Color.foil).accessibilityLabel(name) }
     }
