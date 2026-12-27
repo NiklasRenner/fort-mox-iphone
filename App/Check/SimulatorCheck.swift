@@ -193,6 +193,11 @@ struct SimulatorCheck {
         _ = try await rules.addCards(.list, id: wants.id, cards: all.dropFirst(100).prefix(5).enumerated().map { i, tile in CardToAdd(idProduct: tile.idProduct, finish: i < 3 ? .any : .nonfoil, quantity: 1, anyPrinting: i < 3) })
         let home = try await rules.home()
         try check(home.collections.map(\.cards).reduce(0, +) == 2500 && home.collections[1].cards >= 14 && home.lists[0].cards == 5, "Home counts \(home.collections.map(\.cards)) and \(home.lists.map(\.cards))")
+        let whole = PlaceKey(kind: .collection, id: home.collections[0].id), shelf = CardList(home.collections[0], of: whole)
+        let start = Date.now, newest = try await rules.cards(.newest(of: whole)).cards
+        print("All \(newest.count) cards behind a shelf: \(Self.seconds(start))")
+        try check(shelf.newestOf == whole && shelf.count == newest.count && Array(newest.prefix(shelf.tiles.count)) == shelf.tiles, "a shelf isn't the start of its collection")
+        try await look("01-last-of-shelf") { navigator.show(.home, [.card(shelf.tiles.last!.idProduct, foil: shelf.tiles.last!.foil, in: shelf)]) }
         try await look("01-home", also: 500) { navigator.show(.home, []) }
         UserDefaults.standard.set("lists", forKey: "home.shows")
         try await look("01-home-lists") { navigator.show(.home, []) }

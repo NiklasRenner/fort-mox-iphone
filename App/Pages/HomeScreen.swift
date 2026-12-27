@@ -37,7 +37,8 @@ struct HomeScreen: View {
         }
         .reading(navigator.seen) {
             let read = try await shell.rules.home(), waiting = try await shell.rules.scanned().cards, looked = try await shell.rules.tiles(navigator.seen)
-            shelves = Dictionary(uniqueKeysWithValues: read.collections.map { (PlaceKey(kind: .collection, id: $0.id), CardList($0.name, $0.tiles)) } + read.lists.map { (PlaceKey(kind: .list, id: $0.id), CardList($0.name, $0.tiles)) })
+            let places = read.collections.map { ($0, PlaceKey(kind: .collection, id: $0.id)) } + read.lists.map { ($0, PlaceKey(kind: .list, id: $0.id)) }
+            shelves = Dictionary(uniqueKeysWithValues: places.map { ($1, CardList($0, of: $1)) })
             if seen.tiles != looked { seen = CardList(seen.name, looked) }
             (home, scanned) = (read, waiting)
         }

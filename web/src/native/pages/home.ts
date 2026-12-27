@@ -16,6 +16,8 @@ export interface Shelf {
   /** null for a list, and while there is nothing to compare with. */
   changeCents: number | null
   tiles: Tile[]
+  /** How many tiles there would be with all its cards. */
+  allTiles: number
 }
 
 export interface HomeView {
@@ -39,11 +41,11 @@ export async function home(): Promise<HomeView> {
     ...worthOf(s), since: sinceWhen(s), history,
     collections: await Promise.all(known.filter((p) => p.kind === 'collection').map(async ({ id, name }) => {
       const its = of.get(id) ?? [], sum = await collection.summary(its)
-      return { id, name, ...worthOf(sum), tiles: newest(its).map(ownedTile) }
+      return { id, name, ...worthOf(sum), tiles: newest(its).map(ownedTile), allTiles: its.length }
     })),
     lists: known.filter((p) => p.kind === 'list').map(({ id, name, cards }) => {
       const its = onLists.filter((l) => l.row.listId === id)
-      return { id, name, cards, valueCents: total(its), changeCents: null, tiles: newest(its.map((l) => l.entry)).map((e) => listTile(its.find((l) => l.entry === e)!)) }
+      return { id, name, cards, valueCents: total(its), changeCents: null, tiles: newest(its.map((l) => l.entry)).map((e) => listTile(its.find((l) => l.entry === e)!)), allTiles: its.length }
     }),
   }
 }

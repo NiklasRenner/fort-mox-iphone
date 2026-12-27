@@ -109,7 +109,7 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     await ask('addCards', 'list', wants, [{ ...some, anyPrinting: true }])
     expect(await ask('places')).toMatchObject([{ name: 'My collection' }, { name: 'Binder', cards: 2 }, { name: 'Wishlist', cards: 2 }, { kind: 'deck' }])
     expect(await ask('placeView', 'collection', binder)).toMatchObject({ cards: 2, valueCents: 600 })
-    expect(await ask('home')).toMatchObject({ collections: [{}, { name: 'Binder', changeCents: 200, tiles: [{ copies: 2 }] }], lists: [{ name: 'Wishlist', tiles: [{ from: true }] }] })
+    expect(await ask('home')).toMatchObject({ collections: [{}, { name: 'Binder', changeCents: 200, tiles: [{ copies: 2 }], allTiles: 1 }], lists: [{ name: 'Wishlist', tiles: [{ from: true }] }] })
     expect(await ask('cardView', 3)).toMatchObject({ inCollections: [{ place: 'Binder' }], onLists: [{ line: 'Any printing · Foil' }] })
     const { cards: [there] } = await ask('cards', { ...anyCard, collection: binder }) as { cards: { nos: number[] }[] }
     await ask('undo', (await ask('moveCards', there.nos, 1) as { undo: string }).undo)

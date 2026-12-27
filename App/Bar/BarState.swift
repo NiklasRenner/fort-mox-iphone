@@ -67,8 +67,8 @@ struct BarLook: Equatable {
 
         /// Nothing when there are no other cards to go to.
         static func among(_ list: CardList?, at index: Int?) -> Self {
-            guard let list, list.tiles.count > 1, let index else { return .nothing }
-            return .place(list.name, "\(Format.count(index + 1)) of \(Format.count(list.tiles.count))")
+            guard let list, list.count > 1, let index else { return .nothing }
+            return .place(list.name, "\(Format.count(index + 1)) of \(Format.count(list.count))")
         }
     }
     var middle = Middle.nothing

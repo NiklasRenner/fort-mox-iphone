@@ -60,6 +60,12 @@ struct CardScreen: View {
             navigator.saw(CardSeen(idProduct: id, foil: foil))
         }
         .task {
+            if let list, let place = list.newestOf {
+                return await act.reading {
+                    let all = try await shell.rules.cards(.newest(of: place)).cards
+                    if all.contains(where: { $0.id == middle }) { self.list = CardList(list.name, all) }
+                }
+            }
             guard list == nil, let tiles = try? await shell.rules.setOf(id) else { return }
             list = CardList(view?.setName ?? tiles.first?.setName ?? "", tiles)
             middle = tiles.first { $0.idProduct == id }?.id

@@ -25,7 +25,12 @@ enum Tab: CaseIterable {
 final class CardList: Hashable {
     /// Says where the cards come from: "Your search", or the name of a collection or set.
     let name: String, tiles: [Tile]
-    init(_ name: String, _ tiles: [Tile]) { (self.name, self.tiles) = (name, tiles) }
+    /// These are only the newest cards of this collection or list; the card's page reads all of them.
+    let newestOf: PlaceKey?
+    /// With those that aren't in `tiles` yet.
+    let count: Int
+    init(_ name: String, _ tiles: [Tile]) { (self.name, self.tiles, newestOf, count) = (name, tiles, nil, tiles.count) }
+    init(_ shelf: Shelf, of place: PlaceKey) { (name, tiles, newestOf, count) = (shelf.name, shelf.tiles, shelf.tiles.count < shelf.allTiles ? place : nil, shelf.allTiles) }
     func place(of id: Int, foil: Bool) -> Int? { tiles.firstIndex { $0.idProduct == id && $0.foil == foil } }
     static func == (a: CardList, b: CardList) -> Bool { a === b }
     func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
@@ -202,6 +207,12 @@ extension CardsAsked {
     static var all: CardsAsked {
         var asked = usual
         asked.mine = false
+        return asked
+    }
+    /// In the order of a shelf on Home, which begins with the same cards.
+    static func newest(of place: PlaceKey) -> CardsAsked {
+        var asked = of(place)
+        (asked.sort, asked.everyPrinting) = (.added, true)
         return asked
     }
     /// The cards of a collection or list.
