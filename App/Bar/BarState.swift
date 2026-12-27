@@ -17,7 +17,7 @@ final class BarState {
     /// The last thing that changed the page in front was another tab.
     private(set) var switchedTab = false
 
-    func look(_ key: BarKey) -> BarLook { said[key]?.look ?? BarLook(key.route) }
+    func look(_ key: BarKey) -> BarLook { said[key]?.look ?? BarLook(key) }
 
     func say(_ bar: PageBar, for key: BarKey) {
         said[key] = bar
@@ -34,13 +34,14 @@ final class BarState {
         said[key]?.onFilter()
     }
     func add(_ key: BarKey) { said[key]?.onAdd() }
+    func tapped(_ key: BarKey) { said[key]?.onTap() }
     /// What the page does with the selected cards now, not what it did when their number was last said.
     func selecting(_ key: BarKey) -> Selecting? { said[key]?.selecting }
 
     /// Another tab came in front, or the same once more.
     func tabShown(another: Bool) { switchedTab = another }
 
-    /// A page was opened or left. Those that aren't `open` any more are forgotten.
+    /// A page or the scanner was opened or left. Those that aren't `open` any more are forgotten.
     func pagesChanged(open: (BarKey) -> Bool) {
         (typing, swipe, switchedTab) = (false, nil, false)
         said = said.filter { key, _ in open(key) }
@@ -57,6 +58,8 @@ struct BarLook: Equatable {
         case place(String, String)
         /// You are selecting: how many cards, and what you can do with them, by name.
         case selected(Int, [Action])
+        /// `ready`: how many of the scanned cards can be added.
+        case scanner(Scanning, ready: Int)
 
         struct Action: Equatable {
             let name: String, icon: Icon
@@ -72,10 +75,17 @@ struct BarLook: Equatable {
     /// There is a + at the right.
     var adds = false
 
+    init(_ key: BarKey) {
+        switch key {
+        case .first: self.init()
+        case .page(_, let route): self.init(route)
+        case .scanner: self.init(.scanner(.hint(""), ready: 0))
+        }
+    }
     /// Until the page has said it itself, which is when it is built: the bar already moves then. Where this guesses wrong, it jumps.
-    init(_ route: Route?) {
+    private init(_ route: Route) {
         switch route {
-        case nil, .cloud: break
+        case .cloud: break
         case .card(let id, let foil, let list): (middle, adds) = (.among(list, at: list?.place(of: id, foil: foil)), true)
         case .deck: (middle, adds) = (.search("", filters: nil), true)
         case .cards(let asked): (middle, adds) = (.search(asked.q, filters: asked.active), true)
@@ -87,6 +97,18 @@ struct BarLook: Equatable {
 
     /// How many cards you selected; nil while you aren't selecting.
     var selected: Int? { if case .selected(let count, _) = middle { count } else { nil } }
+    /// How many scanned cards the button at the right adds; nil where it does something else.
+    var ready: Int? { if case .scanner(_, let ready) = middle { ready } else { nil } }
+}
+
+/// What the scanner says in the bar.
+enum Scanning: Equatable {
+    /// Nothing is scanned yet: what to do.
+    case hint(String)
+    /// The last card, with its photo until it is known.
+    case latest(ScannedCard, photo: CGImage?)
+    /// Every scanned card is listed above the bar.
+    case list
 }
 
 /// The cards you selected on a page, and what you can do with them.
@@ -107,30 +129,40 @@ struct PageBar {
     var onType: (String) -> Void = { _ in }
     var onFilter: () -> Void = {}
     var onAdd: () -> Void = {}
+    /// The middle, where that is a button by itself.
+    var onTap: () -> Void = {}
     var selecting: Selecting?
 }
 
-/// Whose bar it is: the first page of a tab, or one on top of that.
-struct BarKey: Hashable {
-    let tab: Tab, route: Route?
+/// Whose bar it is.
+enum BarKey: Hashable {
+    /// The first page of a tab.
+    case first(Tab)
+    /// One on top of that.
+    case page(Tab, Route)
+    /// The scanner, which lies over all pages.
+    case scanner
+
+    init(_ tab: Tab, _ route: Route?) { self = route.map { .page(tab, $0) } ?? .first(tab) }
 }
 
-/// What the bar shows at its ends, which decides how it moves from one to the next: the tabs, the way back, or the way out of selecting.
+/// What the bar shows at its ends, which decides how it moves from one to the next: the tabs, the way back, or a × to end selecting or scanning.
 struct BarEnds: Hashable {
     let key: BarKey, selecting: Bool
-    var tabs: Bool { key.route == nil && !selecting }
     /// The place of the tab, when the tabs show.
-    var tab: Int? { tabs ? Tab.allCases.firstIndex(of: key.tab) : nil }
+    var tab: Int? { if case .first(let tab) = key, !selecting { Tab.allCases.firstIndex(of: tab) } else { nil } }
+    var tabs: Bool { tab != nil }
+    var closes: Bool { selecting || key == .scanner }
 }
 
 extension EnvironmentValues {
-    @Entry var barKey = BarKey(tab: .home, route: nil)
+    @Entry var barKey = BarKey.first(.home)
 }
 
 extension View {
     /// What the bar holds while this page is in front. While you are selecting it holds that instead.
-    func pageBar(_ look: BarLook, text: Binding<String>? = nil, onFilter: @escaping () -> Void = {}, onAdd: @escaping () -> Void = {}, selecting: Selecting? = nil) -> some View {
-        modifier(Says(bar: PageBar(look: selecting?.look ?? look, onType: { text?.wrappedValue = $0 }, onFilter: onFilter, onAdd: onAdd, selecting: selecting)))
+    func pageBar(_ look: BarLook, text: Binding<String>? = nil, onFilter: @escaping () -> Void = {}, onAdd: @escaping () -> Void = {}, onTap: @escaping () -> Void = {}, selecting: Selecting? = nil) -> some View {
+        modifier(Says(bar: PageBar(look: selecting?.look ?? look, onType: { text?.wrappedValue = $0 }, onFilter: onFilter, onAdd: onAdd, onTap: onTap, selecting: selecting)))
     }
 }
 

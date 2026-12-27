@@ -45,7 +45,7 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: Fort Mox
-        CFBundleShortVersionString: "0.9"
+        CFBundleShortVersionString: "0.10"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {UIColorName: Background}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

@@ -13,6 +13,7 @@ private extension BarLook {
         case .search: .search
         case .place: .place
         case .selected: .actions(onTab: onTab)
+        case .scanner(_, let ready): .scanner(adds: ready > 0)
         }
         return BarShape(middle, tabs: onTab && selected == nil, adds: adds, typing: typing, total: total, place: place)
     }
@@ -48,7 +49,7 @@ struct FlowBar: View {
         let bar = navigator.bar, under = navigator.barBehind, front = bar.swipe == .leaving ? under : navigator.barInFront
         let part = bar.swipe?.part, look = bar.look(front), typing = bar.typing
         let total = Double(screen.width - 2 * Screen.margin)
-        let shape = { (key: BarKey) in bar.look(key).shape(onTab: key.route == nil, typing: typing, total: total, place: place) }
+        let shape = { (key: BarKey) in bar.look(key).shape(onTab: BarEnds(key: key, selecting: false).tabs, typing: typing, total: total, place: place) }
         let now = part.map { shape(front).toward(shape(under), still ? $0.rounded() : $0) } ?? shape(front)
         let ends = BarEnds(key: front, selecting: look.selected != nil)
         let pieces = part.map { [Piece(key: front, look: look, shown: clamp(1 - 2.2 * $0)), Piece(key: under, look: bar.look(under), shown: clamp(2.2 * $0 - 1.2))] } ?? [Piece(key: front, look: look, shown: 1)]
@@ -83,8 +84,10 @@ private struct Blobs: View, Animatable {
     let onScan: () -> Void
     @State private var way = BarWay.straight
     @Binding var place: Double
-    /// The round button at the left ends selecting; otherwise it is the way back.
+    /// The round button at the left is a ×; otherwise it is the way back.
     @State private var closes = false
+    /// The last number on the button that adds what you scanned: it stays there while that goes.
+    @State private var ready = 0
     /// The first drawing of the necks takes the phone a good while, so that is done when the app starts, where you can't see it.
     @State private var warm = false
     @Environment(\.screen) private var screen
@@ -101,21 +104,23 @@ private struct Blobs: View, Animatable {
     private var hidden: Bool { typing && tabs }
     /// VoiceOver still finds what is only transparent. One of these at each part, as an outer "not hidden" wins over an inner "hidden".
     private var noTabs: Bool { !tabs || hidden }
-    private var noButton: Bool { hidden || !(tabs || look.adds) }
+    private var noButton: Bool { hidden || !(tabs || adds) }
+    private var adds: Bool { look.ready.map { $0 > 0 } ?? look.adds }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             BarFade(height: shape.fade).opacity(typing ? 0 : 1)
-            row.padding(.horizontal, Screen.margin).padding(.bottom, typing ? 10 : -min(screen.bottom - 10, 8))
+            row.padding(.horizontal, Screen.margin).padding(.bottom, typing ? 10 : screen.underBar - screen.bottom)
         }
         .frame(maxHeight: .infinity, alignment: .bottom)
         .task { if (try? await Task.sleep(for: .seconds(1))) != nil { warm = true } }
         .onChange(of: ends, initial: true) { old, new in
             // over the tabs there is nothing to see of it, so there it keeps what it was
-            if !new.tabs { withAnimation(old.tabs ? nil : .snappy(duration: 0.3)) { closes = new.selecting } }
+            if !new.tabs { withAnimation(old.tabs ? nil : .snappy(duration: 0.3)) { closes = new.closes } }
             guard shape.resting else { return }  // half-way it goes on, or back, the way it came
             way = BarWay(from: old.tab, to: new.tab, field: shape.up > 0)
         }
+        .onChange(of: look.ready, initial: true) { if let now = look.ready, now > 0 { withAnimation(.snappy(duration: 0.2)) { ready = now } } }
         .onChange(of: swiping) { if swiping, shape.resting { way = .straight } }
     }
 
@@ -170,6 +175,7 @@ private struct Blobs: View, Animatable {
                         .lineLimit(1).padding(.horizontal, 20).fixedSize()
                         .onGeometryChange(for: Double.self) { $0.size.width.rounded(.up) } action: { place = $0 }
                     case .selected(let count, let actions): actionRow(actions).opacity(count == 0 ? 0.5 : 1).disabled(count == 0)
+                    case .scanner(let now, _): ScanningRow(now: now) { navigator.bar.tapped(front) }
                     }
                 }
                 .frame(width: middle.width, height: middle.height).clipShape(.capsule)
@@ -242,7 +248,7 @@ private struct Blobs: View, Animatable {
 
     private func back(_ width: Double) -> some View {
         let shown = clamp(1 - 2.4 * shape.tabs)
-        return Button { if let selecting = navigator.bar.selecting(front) { selecting.onClose() } else { navigator.back() } } label: {
+        return Button { if front == .scanner { navigator.scanning = false } else if let selecting = navigator.bar.selecting(front) { selecting.onClose() } else { navigator.back() } } label: {
             ZStack {
                 Icon.back.view(23, line: 2).rotationEffect(.degrees(closes ? -90 : 0)).opacity(closes ? 0 : 1)
                 Icon.close.view(23, line: 2).rotationEffect(.degrees(closes ? 0 : 90)).opacity(closes ? 1 : 0)
@@ -250,22 +256,25 @@ private struct Blobs: View, Animatable {
             .scaleEffect(0.6 + 0.4 * shown).frame(width: 60, height: 60).contentShape(.circle)
         }
         .frame(width: width, height: 60)
-        .opacity(shown).allowsHitTesting(!tabs).accessibilityLabel(ends.selecting ? "Stop selecting" : "Back").accessibilityHidden(tabs)
+        .opacity(shown).allowsHitTesting(!tabs).accessibilityLabel(ends.selecting ? "Stop selecting" : ends.closes ? "Close" : "Back").accessibilityHidden(tabs)
     }
 
     private var button: some View {
-        let turn = clamp(shape.plus), size = max(0.001, shape.button)
+        let turn = clamp(shape.plus), words = shape.words, size = max(0.001, shape.button), width = 60 + (BarShape.addWidth - 60) * words
+        let name: String = if tabs { "Scan cards" } else if let ready = look.ready { "Add \(Format.plural(ready, "card"))" } else { "Add cards" }
         return Button { if tabs { onScan() } else { navigator.bar.add(front) } } label: {
             ZStack {
-                Icon.scan.view(27, line: 2).scaleEffect(1 - 0.5 * turn).rotationEffect(.degrees(90 * turn)).opacity(clamp(1.5 - 2.4 * turn))
+                Icon.scan.view(27, line: 2).scaleEffect(1 - 0.5 * turn).rotationEffect(.degrees(90 * turn)).opacity(clamp(1.5 - 2.4 * turn) * clamp(1 - 2.4 * words))
                 Icon.plus.view(23, line: 2).scaleEffect(0.5 + 0.5 * turn).rotationEffect(.degrees(90 * turn - 90)).opacity(clamp(2.4 * turn - 0.9))
+                Text("Add \(ready)").font(.geist(17, .semibold)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 12).opacity(ready > 0 ? clamp(2.4 * words - 1.4) : 0)
             }
-            .foregroundStyle(Color.onEmber).frame(width: 60, height: 60)
-            .background { Circle().fill(Color.ember).floatingShadow() }
-            .contentShape(.circle)
+            .foregroundStyle(Color.onEmber).frame(width: width, height: 60)
+            .background { Capsule().fill(Color.ember).floatingShadow() }
+            .contentShape(.capsule)
         }
-        .scaleEffect(size).opacity(clamp(3 * shape.button)).offset(x: total - 60)
-        .allowsHitTesting(tabs || look.adds).accessibilityLabel(tabs ? "Scan cards" : "Add cards").accessibilityHidden(noButton)
+        .scaleEffect(size).opacity(clamp(3 * shape.button)).offset(x: total - width)
+        .allowsHitTesting(tabs || adds).accessibilityLabel(name).accessibilityHidden(noButton)
     }
 }
 
@@ -283,6 +292,34 @@ private struct Blob: InsettableShape {
 private struct Gone: ViewModifier {
     let hidden: Bool
     func body(content: Content) -> some View { content.opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).animation(.easeOut(duration: hidden ? 0.08 : 0.25), value: hidden) }
+}
+
+/// What the scanner says: what to do, or the last card, which opens the list of all.
+private struct ScanningRow: View {
+    let now: Scanning
+    let onTap: () -> Void
+
+    var body: some View {
+        switch now {
+        case .hint(let text): Text(text).font(.geist(15, .medium)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 14).frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .latest(let card, let photo):
+            Button(action: onTap) {
+                HStack(spacing: 11) {
+                    ScannedPicture(card: card, photo: photo, width: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(card.title).font(.geist(15, .medium))
+                        if let state = card.state { Text(state).font(.geist(13)).monospacedDigit().foregroundStyle(Color.quiet) }
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14).frame(maxHeight: .infinity).contentShape(.capsule)
+            }
+            .id(card.id).transition(.opacity.animation(.easeOut(duration: 0.2)))
+            .accessibilityHint("Shows every scanned card")
+        case .list: Button(action: onTap) { Text("Keep scanning").font(.geist(15, .medium)).lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.capsule) }
+        }
+    }
 }
 
 /// The search field of the page in front, with the filters at its end.

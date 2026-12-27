@@ -68,12 +68,10 @@ struct Notice: Identifiable, Equatable {
     var undo: String?
 }
 
-/// What lies over everything.
-enum Cover: Identifiable, Hashable {
-    case scanner
-    /// One of the pages that are still made as a web page, by its path, e.g. "/settings/data".
-    case web(String)
-    var id: Self { self }
+/// One of the pages that are still made as a web page, by its path, e.g. "/settings/data".
+struct WebPage: Identifiable {
+    let path: String
+    var id: String { path }
 }
 
 /// Something small that this phone remembers. What matters is in the database, which has a backup.
@@ -100,14 +98,25 @@ final class Navigator {
     private(set) var visited: Set<Tab> = [.home]
     /// Goes up when the page should scroll to its top.
     private(set) var toTop = 0
-    var cover: Cover?
+    /// The web page that lies over everything.
+    var cover: WebPage?
+    /// The scanner lies over the pages, but under the bar, which goes along with it.
+    var scanning = false {
+        didSet { if scanning != oldValue { bar.pagesChanged(open: isOpen) } }
+    }
     var notice: Notice?
 
     /// The bar over the pages.
     let bar = BarState()
-    var barInFront: BarKey { BarKey(tab: tab, route: paths[tab]?.last) }
-    var barBehind: BarKey { BarKey(tab: tab, route: paths[tab]?.dropLast().last) }
-    private func isOpen(_ page: BarKey) -> Bool { page.route.map { paths[page.tab]?.contains($0) == true } ?? true }
+    var barInFront: BarKey { scanning ? .scanner : BarKey(tab, paths[tab]?.last) }
+    var barBehind: BarKey { BarKey(tab, paths[tab]?.dropLast().last) }
+    private func isOpen(_ page: BarKey) -> Bool {
+        switch page {
+        case .first: true
+        case .page(let tab, let route): paths[tab]?.contains(route) == true
+        case .scanner: scanning
+        }
+    }
     /// A page that is on its way out has nothing to say any more.
     func say(_ look: PageBar, for page: BarKey) { if isOpen(page) { bar.say(look, for: page) } }
 
@@ -178,9 +187,7 @@ final class Navigator {
         case "decks": show(.decks, parts.dropFirst().first.flatMap(Int.init).map { [.deck($0)] } ?? [])
         case "cloud": show(.home, [.cloud])
         case "market": show(.market, [])
-        case "scan" where parts.count == 1:
-            cover = .scanner
-            return true
+        case "scan" where parts.count == 1: scanning = true
         default: return false
         }
         cover = nil

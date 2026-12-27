@@ -11,7 +11,7 @@ struct BarShape: Equatable {
     var tabs: Double { n[0] }
     /// 1: there is a round button at the right.
     var button: Double { n[1] }
-    /// What that button shows: 0 the scanner, 1 a +.
+    /// What that button shows: 0 the scanner, 1 a +, -1 "Add 7", for which it is wider.
     var plus: Double { n[2] }
     /// The part in the middle. When there is none it hides exactly under the left part.
     var x: Double { n[3] }
@@ -26,9 +26,13 @@ struct BarShape: Equatable {
         case nothing, search, place
         /// What you can do with the cards you selected, on a tab's first page or on one on top of that.
         case actions(onTab: Bool)
+        /// The scanner, over all pages. `adds`: there are cards to add.
+        case scanner(adds: Bool)
     }
 
     static let row = 60.0, gap = 10.0
+    /// How wide the button is that adds what you scanned.
+    static let addWidth = 104.0
 
     /// `tabs`: they show. `place`: how wide the words of `.place` are.
     init(_ middle: Middle, tabs: Bool, adds: Bool, typing: Bool, total: Double, place: Double) {
@@ -45,6 +49,7 @@ struct BarShape: Equatable {
         case .place: (n[3], n[4], n[5]) = ((total - place) / 2, place, 48)
         // the button at the right goes as what it was, and the actions take its room
         case .actions(let onTab): (n[2], n[3], n[4], n[7]) = (onTab ? 0 : 1, end, total - end, 230)
+        case .scanner(let adds): (n[1], n[2], n[3], n[4], n[7]) = (adds ? 1 : 0, -1, end, total - end - (adds ? Self.addWidth + Self.gap : 0), 230)
         }
     }
 
@@ -52,6 +57,8 @@ struct BarShape: Equatable {
     static let zero = BarShape(.zero)
     static func + (a: Self, b: Self) -> Self { Self(a.n + b.n) }
     static func - (a: Self, b: Self) -> Self { Self(a.n - b.n) }
+    /// 0 while the button at the right is round, 1 when there is room for "Add 7" on it. The bounce of the other two doesn't count.
+    var words: Double { max(0, (-plus - 0.1) / 0.9) }
     mutating func scale(by factor: Double) { n *= factor }
     var magnitudeSquared: Double { (n * n).sum() }
     func toward(_ other: Self, _ part: Double) -> Self { Self(n + (other.n - n) * part) }

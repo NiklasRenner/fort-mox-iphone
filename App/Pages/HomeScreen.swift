@@ -23,7 +23,7 @@ struct HomeScreen: View {
                 Logo(size: 27).offset(y: -1.5)  // level with the capitals beside it
                 Text("Fort Mox").besideButtons(34).accessibilityAddTraits(.isHeader)
                 Spacer()
-                RoundButton(.gear, "Settings") { navigator.cover = .web("/settings/data") }
+                RoundButton(.gear, "Settings") { navigator.cover = WebPage(path: "/settings/data") }
             }
             .frame(height: 52).padding(.horizontal, Screen.margin)
             if let home {
@@ -104,10 +104,10 @@ struct HomeScreen: View {
             Text("Your fort is empty").font(.grenze(26))
             Text("Scan your cards, import your Cardmarket orders, or open a Fort Mox file.").foregroundStyle(Color.quiet)
             UpdateLine()
-            BigButton(title: "Scan cards") { navigator.cover = .scanner }.padding(.top, 8)
+            BigButton(title: "Scan cards") { navigator.scanning = true }.padding(.top, 8)
             HStack(spacing: 10) {
-                Button { navigator.cover = .web("/settings/orders") } label: { Pill(title: "Import orders") }
-                Button { navigator.cover = .web("/settings/backup") } label: { Pill(title: "Open a file") }
+                Button { navigator.cover = WebPage(path: "/settings/orders") } label: { Pill(title: "Import orders") }
+                Button { navigator.cover = WebPage(path: "/settings/backup") } label: { Pill(title: "Open a file") }
             }
         }
         .padding(.horizontal, Screen.margin).padding(.top, 60)
@@ -148,7 +148,7 @@ private struct WaitingScans: View {
             VStack(spacing: 6) {
                 if !ready.isEmpty { BigButton(title: "Put \(Format.plural(chosen.count, "card")) in a collection") { adding = true }.disabled(chosen.isEmpty) }
                 if unsure > 0 {
-                    Button { navigator.cover = .scanner } label: { Text("\(Format.plural(unsure, "card")) can't be added yet, look in the scanner").font(.geist(14)).foregroundStyle(Color.ember).frame(height: 44).contentShape(.rect) }
+                    Button { navigator.scanning = true } label: { Text("\(Format.plural(unsure, "card")) can't be added yet, look in the scanner").font(.geist(14)).foregroundStyle(Color.ember).frame(height: 44).contentShape(.rect) }
                 }
             }
             .padding(.horizontal, Screen.margin)

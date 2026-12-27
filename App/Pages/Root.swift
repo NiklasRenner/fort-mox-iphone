@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The tabs with their pages, the bar over them, and what lies over everything: the scanner and the last web pages.
+/// The tabs with their pages, the scanner over them, the bar over both, and the last web pages over everything.
 struct RootView: View {
     let shell: Shell
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var still
     /// No card has ever been downloaded.
     @State private var empty: Bool?
     @State private var screen = Screen()
@@ -16,8 +17,9 @@ struct RootView: View {
             case nil: EmptyView()
             case true?: WelcomeScreen()
             case false?:
-                pages(navigator)
-                FlowBar(navigator: navigator, onScan: { navigator.cover = .scanner })
+                pages(navigator).accessibilityHidden(navigator.scanning)
+                scanner(navigator)
+                FlowBar(navigator: navigator, onScan: { navigator.scanning = true })
                 NoticeBar(navigator: navigator)
             }
         }
@@ -38,13 +40,8 @@ struct RootView: View {
         .preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .fullScreenCover(item: $navigator.cover) { cover in
-            Group {
-                switch cover {
-                case .scanner: ScanView(model: shell.scanner)
-                case .web(let path): WebCover(web: shell.web, path: path) { navigator.cover = nil }
-                }
-            }
-            .environment(shell).environment(navigator).environment(\.screen, screen).dynamicTypeSize(...DynamicTypeSize.xLarge)
+            WebCover(web: shell.web, path: cover.path) { navigator.cover = nil }
+                .environment(shell).environment(navigator).environment(\.screen, screen).dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
         .task(id: shell.revision) { empty = (try? await shell.rules.status()).map { $0.products == 0 } ?? empty ?? false }
         .onChange(of: phase, initial: true) {
@@ -54,6 +51,19 @@ struct RootView: View {
             default: break  // on its way to one of these
             }
         }
+    }
+
+    /// It slides up from under the screen. The whole way: a move as far as its own height would leave what lies beside the clock in sight.
+    private func scanner(_ navigator: Navigator) -> some View {
+        ZStack {
+            if navigator.scanning {
+                ScanView(model: shell.scanner).frame(width: screen.width, height: screen.height)
+                    .environment(\.barKey, .scanner).dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .transition(still ? AnyTransition.opacity : .offset(y: screen.height))
+            }
+        }
+        .ignoresSafeArea()
+        .animation(.smooth(duration: 0.45), value: navigator.scanning)
     }
 
     private func pages(_ navigator: Navigator) -> some View {
@@ -72,11 +82,11 @@ struct RootView: View {
                         case .adding(let place): CardsScreen(asked: .all, kind: .adding(place))
                         }
                     }
-                    .environment(\.barKey, BarKey(tab: tab, route: route))
+                    .environment(\.barKey, BarKey.page(tab, route))
                     .id(route)  // another page in the same place starts afresh
                 }
             }
-            .environment(\.inFront, shown).environment(\.barKey, BarKey(tab: tab, route: nil))
+            .environment(\.inFront, shown).environment(\.barKey, BarKey.first(tab))
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)

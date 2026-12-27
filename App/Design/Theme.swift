@@ -59,6 +59,8 @@ struct Screen: Equatable {
     static let fieldGap: CGFloat = 16
     /// What a page leaves free at its end for the floating bar.
     static let barRoom: CGFloat = 104
+    /// From the bottom of the screen to the bar.
+    var underBar: CGFloat { bottom - min(bottom - 10, 8) }
 }
 
 extension EnvironmentValues {

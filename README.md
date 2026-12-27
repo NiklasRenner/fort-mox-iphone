@@ -41,7 +41,7 @@ a deck or a price: the database does that.
 - `Shell` is what all pages share. `.reading(id) { ... }` reads what a page shows, and again after every change (`Shell.revision`);
   a page out of sight waits until you see it. `Act` does what a button asks, and says what went wrong.
 - `Navigator` says which page is open: four tabs with a stack each, and one `Cover` over everything. `Navigator.target` is where + adds to.
-- `App/Bar` is the one bar over all pages: what it holds (`BarState`, told by each page with `.pageBar`), how it moves (`BarMotion`, only
+- `App/Bar` is the one bar over all pages and the scanner: what it holds (`BarState`, told by each page with `.pageBar`), how it moves (`BarMotion`, only
   numbers), how it is drawn (`FlowBar`), and the finger that swipes back (`BackSwipe`).
 - A scan is a row that goes from `new` to `pending` to `added` or `skipped`, and never back. `App/Scanner` makes it and says once what it saw;
   after that only `web/src/phone/scans.ts` changes it.

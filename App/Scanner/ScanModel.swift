@@ -17,7 +17,7 @@ final class ScanModel {
     }
 
     private(set) var stage = Stage.closed
-    private(set) var hint = ""
+    private(set) var seen = Seen.nothing
     private(set) var items: [Item] = []
     /// Goes up when something about the scanned cards was saved.
     private(set) var changes = 0
@@ -67,12 +67,12 @@ final class ScanModel {
     }
 
     func open() async {
-        (stage, hint, items, trouble) = (.preparing, "", [], nil)
+        (stage, seen, items, trouble) = (.preparing, .nothing, [], nil)
         records = ScanLog.tidy(records, waiting: Set(((try? vault.rows("SELECT uuid FROM scan WHERE state IN ('new', 'pending')")) ?? []).compactMap { $0["uuid"] as? String }))
         do {
             let scanner = try await scanner()
             let spotter = Spotter(scanner: scanner)
-            spotter.onSeen = { [weak self] seen in Task { @MainActor in self?.show(seen) } }
+            spotter.onSeen = { [weak self] seen in Task { @MainActor in self?.saw(seen) } }
             spotter.onCard = { [weak self] photo in Task { @MainActor in self?.take(photo) } }
             spotter.onMore = { [weak self] photo in Task { @MainActor in self?.takeMore(photo) } }
             camera.onPicture = { [camera] in spotter.use($0, lens: camera.lens) }
@@ -130,8 +130,11 @@ final class ScanModel {
 
     func scanAgain() { spotter?.scanAgain() }
 
-    private func show(_ seen: Seen) {
-        hint = switch seen {
+    /// Asked many times a second, so the screen only hears of it when it is something else.
+    private func saw(_ now: Seen) { if now != seen { seen = now } }
+
+    var hint: String {
+        switch seen {
         case .nothing: "Put a card in the frame"
         case .outsideGuide: "Fill the frame with the card"
         case .moving: "Hold still"

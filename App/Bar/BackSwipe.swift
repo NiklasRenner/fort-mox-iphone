@@ -10,7 +10,7 @@ final class BackSwipe: NSObject {
     @objc func swiped(_ finger: UIGestureRecognizer) {
         guard let navigator, let finger = finger as? UIPanGestureRecognizer, let view = finger.view, let pages = view.next as? UINavigationController else { return }
         // without one, no page is moving; the bar then simply changes once the page has gone
-        guard navigator.barInFront.route != nil, let moving = pages.transitionCoordinator else {
+        guard case .page = navigator.barInFront, let moving = pages.transitionCoordinator else {
             if finger.state != .began, finger.state != .changed, navigator.bar.swipe != .leaving { navigator.bar.swipe = nil }
             return
         }

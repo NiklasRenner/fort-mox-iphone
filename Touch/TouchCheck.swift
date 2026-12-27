@@ -63,7 +63,13 @@ final class TouchCheck: XCTestCase {
         XCTAssert(tab("Add to").isHittable, "nothing to do with the selected cards")
         step("stop selecting on cards") { tab("Stop selecting").tap() }
         XCTAssert(tab("Decks").isHittable, "the tabs aren't back after selecting")
+        step("scan from cards") { tab("Scan cards").tap() }
+        XCTAssert(tab("Close").isHittable && !tab("Decks").isHittable, "the bar isn't the scanner's")
+        step("out of the scanner to cards") { tab("Close").tap() }
+        XCTAssert(tab("Decks").isHittable, "the tabs aren't back after the scanner")
         step("to market") { tab("Market").tap() }
+        step("scan from market") { tab("Scan cards").tap() }
+        step("out of the scanner to market") { tab("Close").tap() }
     }
 
     private func at(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }

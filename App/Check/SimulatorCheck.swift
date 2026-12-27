@@ -318,7 +318,7 @@ struct SimulatorCheck {
 
     /// Opens a page, waits for a text on it, and takes a picture.
     private func waitFor(_ text: String, at path: String, _ picture: String) async throws {
-        shell.navigator.cover = .web(path)
+        shell.navigator.cover = WebPage(path: path)
         let start = Date.now
         var page = ""
         while !page.contains(text) {
@@ -418,7 +418,7 @@ struct SimulatorCheck {
     /// Lays drawn cards under the camera one after the other, and closes the scanner while the last ones are still unknown.
     private func scan() async throws {
         let scanner = try await model.scanner()
-        shell.navigator.cover = .scanner
+        shell.navigator.scanning = true
         try await wait("the scanner opens") { model.stage == .ready }
         model.set(zoom: 3)
         model.set(light: true)
@@ -448,6 +448,9 @@ struct SimulatorCheck {
         }
         try await Task.sleep(for: .seconds(2))  // for the card pictures
         try photograph("21-scanner-known")
+        shell.navigator.bar.tapped(.scanner)
+        try await Task.sleep(for: .seconds(1))
+        try photograph("21-scanner-list")
         let scanned = try await shell.rules.scanned()
         try check(scanned.cards.count == Self.cards.count && scanned.ready == Self.cards.count && scanned.valueCents > 0, "the scanner's sheet has \(scanned)")
         let bear = model.items[2].id  // mh3 226 comes in foil too
@@ -463,7 +466,10 @@ struct SimulatorCheck {
         model.take(twice)
         model.take(twice)
         try check(try number("SELECT COUNT(*) FROM scan") == 7, "a photo sent twice was saved twice")
-        shell.navigator.cover = nil
+        try await Task.sleep(for: .seconds(1))
+        shell.navigator.show(.cards)
+        shell.navigator.bar.add(.scanner)
+        try check(shell.navigator.tab == .home && !shell.navigator.scanning, "adding doesn't lead to Home")
         try await wait("the scanner closes") { model.stage == .closed }
         try await wait("a card is recognised after the scanner closed", seconds: 30) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
 
