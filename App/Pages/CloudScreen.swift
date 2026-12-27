@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The cloud backup: connecting to a repository, what to do with a backup that is there already, and how it stands.
 struct CloudScreen: View {
+    /// Room for the brush of the page's art, which is as high as the first lines.
+    static let besideCredit: CGFloat = 32
     let cloud: Cloud
     @State private var key: String?
     @State private var act = Act()
@@ -32,7 +34,7 @@ private struct CloudConnect: View {
     @State private var place: CloudView?
 
     var body: some View {
-        Text("Keeps your cards, lists and decks the same on all your phones, in a git repository of your own. Your orders stay on this phone.").foregroundStyle(Color.quiet)
+        Text("Keeps your cards, lists and decks the same on all your phones, in a git repository of your own. Your orders stay on this phone.").foregroundStyle(Color.quiet).padding(.trailing, CloudScreen.besideCredit)
         SheetField("1. A new, empty repository") {
             TextField("Address", text: $address, prompt: Text(verbatim: "github.com/you/cards").foregroundStyle(Color.quiet))
                 .keyboardType(.URL).textContentType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.done)
@@ -83,7 +85,7 @@ private struct CloudChoosing: View {
     @State private var sure: CloudChoice?
 
     var body: some View {
-        Text("There is a backup in \(name) already\(found.map { ", with \(contents($0))" } ?? ""). This phone has cards too.").foregroundStyle(Color.quiet)
+        Text("There is a backup in \(name) already\(found.map { ", with \(contents($0))" } ?? ""). This phone has cards too.").foregroundStyle(Color.quiet).padding(.trailing, CloudScreen.besideCredit)
         VStack(spacing: 10) {
             option(.both, "Put them together", "Cards of the same order count once. Others are added up.")
             option(.cloud, "Use the backup", "It takes the place of what is on this phone.")
@@ -124,6 +126,7 @@ private struct CloudOn: View {
             Text(view.name ?? "").font(.geist(17, .medium)).lineLimit(2)
             CloudStatus(cloud: cloud)
         }
+        .padding(.trailing, CloudScreen.besideCredit)
         Text("Changes go there by themselves. If two phones change the same card, the last one counts.").foregroundStyle(Color.quiet)
         BigButton(title: cloud.busy ? "Backing up…" : "Back up now") { Task { await cloud.sync() } }.disabled(cloud.busy)
         SheetField("This phone's key") { CloudKey(key: key, page: view.keyPage) }

@@ -25,7 +25,7 @@ guard=$!
 wait $launch || true
 pkill -P $guard || true
 kill $sshd 2>/dev/null || true
-echo "In the repository: $(git -C "$server/cards.git" log --format=%s | tr '\n' ';')"
+echo "In the repository: $(git -C "$server/cards.git" log --all --format=%s | tr '\n' ';')"
 grep -q "SELF-TEST END" self-test.txt && ! grep -q "^Failed" self-test.txt || tail -20 "$server/log"
 # the screens as text in the log, one line each: "PICTURE <name> <base64 of a JPEG>"
 if [ "${GITHUB_REF:-}" != refs/heads/main ]; then
