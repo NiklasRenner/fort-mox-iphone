@@ -49,7 +49,8 @@ struct BarShape: Equatable {
         case .place: (n[3], n[4], n[5]) = ((total - place) / 2, place, 48)
         // the button at the right goes as what it was, and the actions take its room
         case .actions(let onTab): (n[2], n[3], n[4], n[7]) = (onTab ? 0 : 1, end, total - end, 230)
-        case .scanner(let adds): (n[1], n[2], n[3], n[4], n[7]) = (adds ? 1 : 0, -1, end, total - end - (adds ? Self.addWidth + Self.gap : 0), 230)
+        // the fade lies over what the scanner asks right above the bar, so it stays low
+        case .scanner(let adds): (n[1], n[2], n[3], n[4], n[7]) = (adds ? 1 : 0, -1, end, total - end - (adds ? Self.addWidth + Self.gap : 0), 96)
         }
     }
 

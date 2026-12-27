@@ -85,7 +85,7 @@ struct ScanView: View {
     private var camera: some View {
         Color.black
             .overlay(alignment: .top) { CameraView(session: model.camera.session).frame(width: screen.height * 9 / 16, height: screen.height).offset(y: -lift) }
-            .overlay(alignment: .bottom) { LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom).frame(height: 160).padding(.bottom, lift) }
+            .overlay(alignment: .bottom) { LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom).frame(height: 220).padding(.bottom, lift) }
             .clipped()  // what sticks out at the top would stay in sight for a moment when the scanner has slid away
     }
     private var guide: CGRect {
@@ -324,6 +324,7 @@ private struct ScannedList: View {
     let onFind: (ScannedCard) -> Void
     @State private var chosen: Int?
     @State private var clearing = false
+    private static let ground = Color(hex: 0x1A1411)
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
 
@@ -356,9 +357,10 @@ private struct ScannedList: View {
                 .padding(.bottom, 130)
             }
             .scrollIndicators(.hidden)
+            .overlay(alignment: .bottom) { LinearGradient(colors: [Self.ground.opacity(0), Self.ground], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.7)).frame(height: 130).allowsHitTesting(false) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30).fill(Color(hex: 0x1A1411)) }
+        .background { UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30).fill(Self.ground) }
         .confirmationDialog("Remove every scanned card?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Remove all", role: .destructive) { act { try await shell.rules.removeScans() } }
         }
