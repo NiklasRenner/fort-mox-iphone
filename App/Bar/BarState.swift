@@ -116,7 +116,7 @@ struct BarKey: Hashable {
 }
 
 /// What the bar shows at its ends, which decides how it moves from one to the next: the tabs, the way back, or the way out of selecting.
-struct BarEnds: Equatable {
+struct BarEnds: Hashable {
     let key: BarKey, selecting: Bool
     var tabs: Bool { key.route == nil && !selecting }
     /// The place of the tab, when the tabs show.
