@@ -22,11 +22,15 @@ struct BarShape: Equatable {
     /// How high the page fades out under the bar.
     var fade: Double { n[7] }
 
-    enum Middle { case nothing, search, place }
+    enum Middle: Equatable {
+        case nothing, search, place
+        /// What you can do with the cards you selected, on a tab's first page or on one on top of that.
+        case actions(onTab: Bool)
+    }
 
     static let row = 60.0, gap = 10.0
 
-    /// `place` is how wide the words of `.place` are.
+    /// `tabs`: they show. `place`: how wide the words of `.place` are.
     init(_ middle: Middle, tabs: Bool, adds: Bool, typing: Bool, total: Double, place: Double) {
         let end = Self.row + Self.gap  // a round button and the gap beside it
         n = .zero
@@ -39,6 +43,8 @@ struct BarShape: Equatable {
         case .search where tabs: (n[4], n[6], n[7]) = (total, typing ? 0 : 70, 200)
         case .search: (n[3], n[4]) = (end, total - end - (adds ? end : 0))
         case .place: (n[3], n[4], n[5]) = ((total - place) / 2, place, 48)
+        // the button at the right goes as what it was, and the actions take its room
+        case .actions(let onTab): (n[2], n[3], n[4], n[7]) = (onTab ? 0 : 1, end, total - end, 230)
         }
     }
 
@@ -60,10 +66,10 @@ enum BarWay: Equatable {
     case rise(from: Int)
     /// To a tab without it: the field draws together, and then sinks into that tab as a drop.
     case sink(into: Int)
-    /// From the field above the tabs to a page: it draws together first and then comes down, clear of the left part.
+    /// From the field above the tabs to a bar without tabs: it draws together first and then comes down, clear of the left part.
     case arc
 
-    /// `tab`: which tab a first page belongs to; nil for a page on top of one. `field`: the bar has its field above the tabs now.
+    /// `old` and `new`: the tab whose first page it is; nil where the bar has no tabs. `field`: the bar has its field above the tabs now.
     init(from old: Int?, to new: Int?, field: Bool) {
         self = switch (old, new) {
         case (nil, _): .straight
@@ -84,7 +90,7 @@ enum BarWay: Equatable {
 /// Where the parts of the bar are, for one shape on its way.
 struct BarParts {
     let shape: BarShape, way: BarWay
-    /// The bar goes to, or is at, a tab's first page.
+    /// The bar goes to, or is at, one with tabs.
     let tabs: Bool
     let total: Double, tabCount: Int
 
@@ -138,9 +144,9 @@ struct BarParts {
         let heights: Double = abs(middle.minY) + abs(60 - middle.height)
         return clamp((sides + heights) / 8)
     }
-    /// How much shows of what is in the middle: only once that has come out from under the left part. `page`: it is that of a page on a tab.
-    func room(page: Bool, typing: Bool) -> Double {
-        page ? clamp(1.8 - 2.6 * shape.tabs) : typing ? 1 : way.drop != nil ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
+    /// How much shows of what is in the middle: only once that has come out from under the left part. `tabs`: it belongs to a bar with tabs.
+    func room(tabs: Bool, typing: Bool) -> Double {
+        !tabs ? clamp(1.8 - 2.6 * shape.tabs) : typing ? 1 : way.drop != nil ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
     }
 }
 

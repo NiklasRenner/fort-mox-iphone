@@ -19,7 +19,10 @@ final class BarState {
 
     func look(_ key: BarKey) -> BarLook { said[key]?.look ?? BarLook(key.route) }
 
-    func say(_ bar: PageBar, for key: BarKey) { said[key] = bar }
+    func say(_ bar: PageBar, for key: BarKey) {
+        said[key] = bar
+        if bar.selecting != nil { typing = false }
+    }
 
     /// The field shows it at once; the page follows.
     func typed(_ text: String, for key: BarKey) {
@@ -31,6 +34,8 @@ final class BarState {
         said[key]?.onFilter()
     }
     func add(_ key: BarKey) { said[key]?.onAdd() }
+    /// What the page does with the selected cards now, not what it did when their number was last said.
+    func selecting(_ key: BarKey) -> Selecting? { said[key]?.selecting }
 
     /// Another tab came in front, or the same once more.
     func tabShown(another: Bool) { switchedTab = another }
@@ -50,6 +55,12 @@ struct BarLook: Equatable {
         case search(String, filters: Int?)
         /// Where you are in a row of cards: "Your search", "28 of 120".
         case place(String, String)
+        /// You are selecting: how many cards, and what you can do with them, by name.
+        case selected(Int, [Action])
+
+        struct Action: Equatable {
+            let name: String, icon: Icon
+        }
 
         /// Nothing when there are no other cards to go to.
         static func among(_ list: CardList?, at index: Int?) -> Self {
@@ -60,8 +71,6 @@ struct BarLook: Equatable {
     var middle = Middle.nothing
     /// There is a + at the right.
     var adds = false
-    /// The page shows a bar of its own instead: you are selecting.
-    var away = false
 
     /// Until the page has said it itself, which is when it is built: the bar already moves then. Where this guesses wrong, it jumps.
     init(_ route: Route?) {
@@ -74,9 +83,22 @@ struct BarLook: Equatable {
         case .adding: middle = .search("", filters: 0)
         }
     }
-    init(_ middle: Middle = .nothing, adds: Bool = false, away: Bool = false) { (self.middle, self.adds, self.away) = (middle, adds, away) }
+    init(_ middle: Middle = .nothing, adds: Bool = false) { (self.middle, self.adds) = (middle, adds) }
 
-    var search: (text: String, filters: Int?)? { if case .search(let text, let filters) = middle { (text, filters) } else { nil } }
+    /// How many cards you selected; nil while you aren't selecting.
+    var selected: Int? { if case .selected(let count, _) = middle { count } else { nil } }
+}
+
+/// The cards you selected on a page, and what you can do with them.
+struct Selecting {
+    struct Action {
+        let name: String, icon: Icon, run: () -> Void
+    }
+    let count: Int
+    let actions: [Action]
+    let onAll: () -> Void, onClose: () -> Void
+
+    var look: BarLook { BarLook(.selected(count, actions.map { .init(name: $0.name, icon: $0.icon) })) }
 }
 
 /// The bar of a page, with what its parts do.
@@ -85,13 +107,20 @@ struct PageBar {
     var onType: (String) -> Void = { _ in }
     var onFilter: () -> Void = {}
     var onAdd: () -> Void = {}
+    var selecting: Selecting?
 }
 
 /// Whose bar it is: the first page of a tab, or one on top of that.
 struct BarKey: Hashable {
     let tab: Tab, route: Route?
-    /// The place of its tab, when it is that tab's first page.
-    var firstOfTab: Int? { route == nil ? Tab.allCases.firstIndex(of: tab) : nil }
+}
+
+/// What the bar shows at its ends, which decides how it moves from one to the next: the tabs, the way back, or the way out of selecting.
+struct BarEnds: Hashable {
+    let key: BarKey, selecting: Bool
+    var tabs: Bool { key.route == nil && !selecting }
+    /// The place of the tab, when the tabs show.
+    var tab: Int? { tabs ? Tab.allCases.firstIndex(of: key.tab) : nil }
 }
 
 extension EnvironmentValues {
@@ -99,9 +128,9 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// What the bar holds while this page is in front.
-    func pageBar(_ look: BarLook, text: Binding<String>? = nil, onFilter: @escaping () -> Void = {}, onAdd: @escaping () -> Void = {}) -> some View {
-        modifier(Says(bar: PageBar(look: look, onType: { text?.wrappedValue = $0 }, onFilter: onFilter, onAdd: onAdd)))
+    /// What the bar holds while this page is in front. While you are selecting it holds that instead.
+    func pageBar(_ look: BarLook, text: Binding<String>? = nil, onFilter: @escaping () -> Void = {}, onAdd: @escaping () -> Void = {}, selecting: Selecting? = nil) -> some View {
+        modifier(Says(bar: PageBar(look: selecting?.look ?? look, onType: { text?.wrappedValue = $0 }, onFilter: onFilter, onAdd: onAdd, selecting: selecting)))
     }
 }
 

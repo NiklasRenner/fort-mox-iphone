@@ -57,6 +57,12 @@ final class TouchCheck: XCTestCase {
         step("to cards from decks") { tab("Cards").tap() }
         step("into a card from cards") { at(0.25, 0.4).tap() }
         step("back to cards") { tab("Back").tap() }
+        step("hold a card on cards") { at(0.25, 0.4).press(forDuration: 0.8) }
+        XCTAssert(tab("Stop selecting").isHittable && !tab("Decks").isHittable, "the tabs are still there while you select")
+        step("select all") { tab("Select all").tap() }
+        XCTAssert(tab("Add to").isHittable, "nothing to do with the selected cards")
+        step("stop selecting on cards") { tab("Stop selecting").tap() }
+        XCTAssert(tab("Decks").isHittable, "the tabs aren't back after selecting")
         step("to market") { tab("Market").tap() }
     }
 

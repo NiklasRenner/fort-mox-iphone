@@ -7,13 +7,14 @@ import SwiftUI
 extension BarShape: VectorArithmetic {}
 
 private extension BarLook {
-    func shape(tabs: Bool, typing: Bool, total: Double, place: Double) -> BarShape {
+    func shape(onTab: Bool, typing: Bool, total: Double, place: Double) -> BarShape {
         let middle: BarShape.Middle = switch middle {
         case .nothing: .nothing
         case .search: .search
         case .place: .place
+        case .selected: .actions(onTab: onTab)
         }
-        return BarShape(middle, tabs: tabs, adds: adds, typing: typing, total: total, place: place)
+        return BarShape(middle, tabs: onTab && selected == nil, adds: adds, typing: typing, total: total, place: place)
     }
 }
 
@@ -47,21 +48,20 @@ struct FlowBar: View {
         let bar = navigator.bar, under = navigator.barBehind, front = bar.swipe == .leaving ? under : navigator.barInFront
         let part = bar.swipe?.part, look = bar.look(front), typing = bar.typing
         let total = Double(screen.width - 2 * Screen.margin)
-        let shape = { (key: BarKey) in bar.look(key).shape(tabs: key.route == nil, typing: typing, total: total, place: place) }
+        let shape = { (key: BarKey) in bar.look(key).shape(onTab: key.route == nil, typing: typing, total: total, place: place) }
         let now = part.map { shape(front).toward(shape(under), still ? $0.rounded() : $0) } ?? shape(front)
+        let ends = BarEnds(key: front, selecting: look.selected != nil)
         let pieces = part.map { [Piece(key: front, look: look, shown: clamp(1 - 2.2 * $0)), Piece(key: under, look: bar.look(under), shown: clamp(2.2 * $0 - 1.2))] } ?? [Piece(key: front, look: look, shown: 1)]
 
         // the field back into the tabs is two moves after each other, which take longer
-        let motion = bar.switchedTab && look.search == nil ? Patient(spring: Spring(duration: 0.65, bounce: 0.24)) : Patient()
+        let motion = bar.switchedTab && look.middle == .nothing ? Patient(spring: Spring(duration: 0.65, bounce: 0.24)) : Patient()
 
-        Blobs(shape: now, total: total, pieces: pieces, front: front, look: look, typing: typing, swiping: part != nil, navigator: navigator, onScan: onScan, place: $place)
+        Blobs(shape: now, total: total, pieces: pieces, ends: ends, look: look, typing: typing, swiping: part != nil, navigator: navigator, onScan: onScan, place: $place)
             .animation(part == nil && !still ? Animation(motion) : nil, value: now)
             .animation(.snappy(duration: 0.25), value: typing)
-            .id(still ? front : nil)  // without motion, one bar fades into the next
+            .id(still ? ends : nil)  // without motion, one bar fades into the next
             .transition(.opacity)
-            .animation(still ? .easeOut(duration: 0.2) : nil, value: front)
-            .opacity(look.away ? 0 : 1).allowsHitTesting(!look.away)
-            .animation(.easeOut(duration: 0.2), value: look.away)
+            .animation(still ? .easeOut(duration: 0.2) : nil, value: ends)
             // only the bar's own field lifts it, not one in a window over the page
             .ignoresSafeArea(.keyboard, edges: typing ? [] : .bottom)
     }
@@ -70,19 +70,21 @@ struct FlowBar: View {
 /// What a page has in the middle of its bar. While you swipe there are two, that of the page behind too.
 private struct Piece: Identifiable {
     let key: BarKey, look: BarLook, shown: Double
-    var id: BarKey { key }
+    var id: BarEnds { BarEnds(key: key, selecting: look.selected != nil) }
 }
 
 private struct Blobs: View, Animatable {
     var shape: BarShape
     let total: Double
     let pieces: [Piece]
-    let front: BarKey, look: BarLook
+    let ends: BarEnds, look: BarLook
     let typing: Bool, swiping: Bool
     let navigator: Navigator
     let onScan: () -> Void
     @State private var way = BarWay.straight
     @Binding var place: Double
+    /// The round button at the left ends selecting; otherwise it is the way back.
+    @State private var closes = false
     /// The first drawing of the necks takes the phone a good while, so that is done when the app starts, where you can't see it.
     @State private var warm = false
     @Environment(\.screen) private var screen
@@ -92,14 +94,14 @@ private struct Blobs: View, Animatable {
         set { shape = newValue }
     }
 
-    private var tabs: Bool { front.route == nil }
+    private var front: BarKey { ends.key }
+    private var tabs: Bool { ends.tabs }
     private var parts: BarParts { BarParts(shape: shape, way: way, tabs: tabs, total: total, tabCount: Tab.allCases.count) }
     /// While you type on a tab, the tabs make room for the field.
     private var hidden: Bool { typing && tabs }
     /// VoiceOver still finds what is only transparent. One of these at each part, as an outer "not hidden" wins over an inner "hidden".
-    private var noTabs: Bool { !tabs || hidden || look.away }
-    private var noBack: Bool { tabs || look.away }
-    private var noButton: Bool { hidden || look.away || !(tabs || look.adds) }
+    private var noTabs: Bool { !tabs || hidden }
+    private var noButton: Bool { hidden || !(tabs || look.adds) }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -108,9 +110,11 @@ private struct Blobs: View, Animatable {
         }
         .frame(maxHeight: .infinity, alignment: .bottom)
         .task { if (try? await Task.sleep(for: .seconds(1))) != nil { warm = true } }
-        .onChange(of: front) { old, new in
+        .onChange(of: ends, initial: true) { old, new in
+            // over the tabs there is nothing to see of it, so there it keeps what it was
+            if !new.tabs { withAnimation(old.tabs ? nil : .snappy(duration: 0.3)) { closes = new.selecting } }
             guard shape.resting else { return }  // half-way it goes on, or back, the way it came
-            way = BarWay(from: old.firstOfTab, to: new.firstOfTab, field: shape.up > 0)
+            way = BarWay(from: old.tab, to: new.tab, field: shape.up > 0)
         }
         .onChange(of: swiping) { if swiping, shape.resting { way = .straight } }
     }
@@ -126,6 +130,7 @@ private struct Blobs: View, Animatable {
             tabRow(left.width).modifier(Gone(hidden: hidden))
             back(left.width)
             button.modifier(Gone(hidden: hidden))
+            if let count = look.selected { head(count) }
         }
         .frame(width: total, height: 60, alignment: .topLeading)
     }
@@ -164,15 +169,49 @@ private struct Blobs: View, Animatable {
                         }
                         .lineLimit(1).padding(.horizontal, 20).fixedSize()
                         .onGeometryChange(for: Double.self) { $0.size.width.rounded(.up) } action: { place = $0 }
+                    case .selected(let count, let actions): actionRow(actions).opacity(count == 0 ? 0.5 : 1).disabled(count == 0)
                     }
                 }
                 .frame(width: middle.width, height: middle.height).clipShape(.capsule)
                 .offset(x: middle.minX, y: middle.minY)
-                .opacity(piece.shown * parts.room(page: piece.key.route != nil, typing: typing))
-                .allowsHitTesting(piece.key == front).accessibilityHidden(piece.key != front || look.away)
+                .opacity(piece.shown * parts.room(tabs: piece.id.tabs, typing: typing))
+                .allowsHitTesting(piece.key == front).accessibilityHidden(piece.key != front)
                 .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)), removal: .opacity.animation(.easeOut(duration: 0.12))))
             }
         }
+    }
+
+    private func actionRow(_ actions: [BarLook.Middle.Action]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(actions.indices, id: \.self) { i in
+                Button { navigator.bar.selecting(front)?.actions[i].run() } label: {
+                    VStack(spacing: 4) {
+                        actions[i].icon.view(21, line: 1.7)
+                        Text(actions[i].name).font(.custom("Geist-Medium", fixedSize: 12)).fixedSize()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+    }
+
+    /// Over the bar while you are selecting: how many cards. It waits for the field to be out of its way.
+    private func head(_ count: Int) -> some View {
+        HStack {
+            Text("\(Format.plural(count, "card")) selected").font(.grenze(24)).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button { navigator.bar.selecting(front)?.onAll() } label: { Pill(title: "Select all") }
+        }
+        .animation(.snappy(duration: 0.2), value: count)
+        .frame(width: total, height: 44)
+        .background {  // the words of a card under it would mix with these
+            LinearGradient(colors: [.ground.opacity(0), .ground.opacity(0.9), .ground.opacity(0.9), .ground.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .padding(.horizontal, -Screen.margin).padding(.top, -22).padding(.bottom, -10).allowsHitTesting(false)
+        }
+        .offset(y: -54)
+        .opacity(pieces.first?.shown ?? 1)
+        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.15)), removal: .opacity.animation(.easeOut(duration: 0.12))))
     }
 
     private func tabRow(_ width: Double) -> some View {
@@ -203,11 +242,15 @@ private struct Blobs: View, Animatable {
 
     private func back(_ width: Double) -> some View {
         let shown = clamp(1 - 2.4 * shape.tabs)
-        return Button { navigator.back() } label: {
-            Icon.back.view(23, line: 2).scaleEffect(0.6 + 0.4 * shown).frame(width: 60, height: 60).contentShape(.circle)
+        return Button { if let selecting = navigator.bar.selecting(front) { selecting.onClose() } else { navigator.back() } } label: {
+            ZStack {
+                Icon.back.view(23, line: 2).rotationEffect(.degrees(closes ? -90 : 0)).opacity(closes ? 0 : 1)
+                Icon.close.view(23, line: 2).rotationEffect(.degrees(closes ? 0 : 90)).opacity(closes ? 1 : 0)
+            }
+            .scaleEffect(0.6 + 0.4 * shown).frame(width: 60, height: 60).contentShape(.circle)
         }
         .frame(width: width, height: 60)
-        .opacity(shown).allowsHitTesting(!tabs).accessibilityLabel("Back").accessibilityHidden(noBack)
+        .opacity(shown).allowsHitTesting(!tabs).accessibilityLabel(ends.selecting ? "Stop selecting" : "Back").accessibilityHidden(tabs)
     }
 
     private var button: some View {
