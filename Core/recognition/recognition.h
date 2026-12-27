@@ -95,6 +95,7 @@ struct Result {
     std::vector<Candidate> others;    // different cards
     bool askVersion = false;
     bool nameDisagrees = false;
+    std::vector<std::string> closest;  // when it isn't sure: the printings it could best be, to choose from
     std::vector<ReadName> names;
     std::vector<Candidate> checked;
     std::vector<cv::Point2f> outline;

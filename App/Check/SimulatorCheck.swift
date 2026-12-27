@@ -206,7 +206,7 @@ struct SimulatorCheck {
         try check(navigator.target == binder, "adding doesn't start on the collection you are in")
         try await look("01-list") { navigator.show(.home, [.place(wants)]) }
         try await look("01-adding") { navigator.show(.home, [.place(wants), .adding(wants)]) }
-        navigator.notice = Notice(text: "Added to Wishlist", undo: "[]")
+        navigator.notice = Notice(text: "Added to Wishlist", action: .undo("[]"))
         try await Task.sleep(for: .seconds(1))
         try photograph("01-notice")
         navigator.notice = nil
@@ -312,7 +312,7 @@ struct SimulatorCheck {
     }
 
     private func webPages() async throws {
-        for (text, path, name) in [("Which card?", "/scan/add", "30-scan-add"), ("Cards and prices", "/settings/data", "31-data"), ("Save a copy", "/settings/backup", "32-backup")] {
+        for (text, path, name) in [("Cards and prices", "/settings/data", "31-data"), ("Save a copy", "/settings/backup", "32-backup")] {
             try await waitFor(text, at: path, name)
         }
         shell.navigator.cover = nil
@@ -457,7 +457,7 @@ struct SimulatorCheck {
         try await Task.sleep(for: .seconds(1))
         try photograph("21-scanner-list")
         let scanned = try await shell.rules.scanned()
-        try check(scanned.cards.count == Self.cards.count && scanned.ready == Self.cards.count && scanned.valueCents > 0, "the scanner's sheet has \(scanned)")
+        try check(scanned.cards.count == Self.cards.count && scanned.session?.ready == Self.cards.count && scanned.session?.name == "Session 1" && scanned.session?.valueCents ?? 0 > 0, "the scanner's sheet has \(scanned)")
         let bear = model.items[2].id  // mh3 226 comes in foil too
         func row(_ id: UUID) throws -> ScannedCard {
             guard let card = scanned.cards.first(where: { $0.uuid == id.uuidString }) else { throw Problem("a scan isn't on the sheet") }
@@ -465,22 +465,22 @@ struct SimulatorCheck {
         }
         try await shell.rules.chooseCard(row(bear).id, printingId: row(bear).printingId!, finish: .foil)
         try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(bear.uuidString)' AND finish = 'foil'") == 1, "the finish wasn't saved")
-        try await shell.rules.skipScan(row(model.items[5].id).id)
+        try await shell.rules.removeScans([row(model.items[5].id).id])
         try check(try number(Self.waiting) == 5, "a removed card still counts")
-        let twice = CardPhoto(id: UUID(), jpeg: try Data(contentsOf: ScanLog.photo(bear)), outline: nil)
+        let twice = CardPhoto(id: UUID(), jpeg: try Data(contentsOf: ScanLog.photo(bear.uuidString)), outline: nil)
         model.take(twice)
         model.take(twice)
         try check(try number("SELECT COUNT(*) FROM scan") == 7, "a photo sent twice was saved twice")
         try await Task.sleep(for: .seconds(1))
         shell.navigator.show(.cards)
         shell.navigator.bar.add(.scanner)
-        try check(shell.navigator.tab == .home && !shell.navigator.scanning, "adding doesn't lead to Home")
+        guard case .session = shell.navigator.paths[.home]?.last, !shell.navigator.scanning else { throw Problem("adding doesn't lead to the session") }
         try await wait("the scanner closes") { model.stage == .closed }
         try await wait("a card is recognised after the scanner closed", seconds: 30) { try number("SELECT COUNT(*) FROM scan WHERE state = 'new'") == 0 }
 
         // as after the phone stopped the app: one with its photo, one without
         let left = UUID(), lost = UUID()
-        try FileManager.default.copyItem(at: ScanLog.photo(bear), to: ScanLog.photo(left))
+        try FileManager.default.copyItem(at: ScanLog.photo(bear.uuidString), to: ScanLog.photo(left.uuidString))
         for id in [left, lost] {
             try shell.vault.change([("INSERT INTO scan (uuid, session_id, taken_at, state) VALUES (:id, (SELECT MAX(id) FROM scan_session), '2026-01-01T10:00:00Z', 'new')", ["id": id.uuidString])])
         }
@@ -490,20 +490,55 @@ struct SimulatorCheck {
         try check(try number("SELECT COUNT(*) FROM scan WHERE uuid = '\(lost.uuidString)' AND printing_id IS NULL") == 1, "a card without a photo got a name")
         try check(try number("SELECT COUNT(*) FROM scan_session") == 1, "the scans are in more than one session")
         try check(model.trouble == nil, model.trouble ?? "")
-        try await look("22-home-scans") { shell.navigator.show(.home, []) }
-        let waiting = try await shell.rules.scanned().cards.filter { $0.problem == nil }.map(\.id)
-        // what the scanner asks: about a card it doesn't know, and about one that could be two
-        try await look("24-scanner-unknown") { shell.navigator.scanning = true }
-        try shell.vault.change([("UPDATE scan SET printing_id = :first, version_options = :both WHERE uuid = :id", ["id": lost.uuidString, "first": try printing("jou", "65"), "both": try printing("jou", "65") + "," + printing("plst", "JOU-65")])])
-        try await look("24-scanner-which") {}
-        try shell.vault.change([("UPDATE scan SET printing_id = NULL, version_options = NULL WHERE uuid = :id", ["id": lost.uuidString])])
-        shell.navigator.scanning = false
-        try await look("23-add-scans", over: AddScansSheet(scans: waiting))
-        let into = try await shell.rules.places().last { $0.kind == .collection }!, plan = try await shell.rules.scanPlan(waiting, repeatsToo: true, ownedToo: true)
-        let done = try await shell.rules.acceptScans(plan.add, skip: [], into: ScansInto(collection: into.id, condition: "GD"))
-        let now = try await shell.rules.places().first { $0.key == into.key }?.cards
-        try check(done.added == waiting.count && now == into.cards + done.added, "\(done.added) scans went into a collection that has \(now ?? 0)")
+        try await sessions(unknown: lost)
         print(model.report)
+    }
+
+    /// From scans to a collection and a deck, with one the scanner doesn't know and one that could be two printings.
+    private func sessions(unknown: UUID) async throws {
+        let rules = shell.rules, navigator = shell.navigator
+        guard let first = try await rules.scanned().session, let lost = try await rules.scanned().cards.first(where: { $0.uuid == unknown.uuidString }) else { throw Problem("the session is gone") }
+        let two = first.id, both = try printing("jou", "65") + "," + printing("plst", "JOU-65")
+        try shell.vault.change([("INSERT OR REPLACE INTO scan_guess (scan_id, printings, name) VALUES (:id, :both, NULL)", ["id": lost.id, "both": both])])
+        try await look("22-session") { navigator.show(.home, [.session(two, ready: first.ready)]) }
+        try await look("24-check-card") { navigator.push(.checking(session: two)) }
+        try shell.vault.change([("DELETE FROM scan_guess WHERE scan_id = :id", ["id": lost.id])])
+        navigator.show(.home, [])
+        try await look("24-check-nothing") { navigator.push(.checking(session: two)) }
+        let known = try await rules.scanned().cards.first { $0.name != nil }!
+        try shell.vault.change([("INSERT INTO scan_guess (scan_id, printings, name) VALUES (:id, '', :name)", ["id": lost.id, "name": known.name!])])
+        navigator.show(.home, [])
+        try await look("24-check-search") { navigator.push(.checking(session: two)) }
+        try shell.vault.change([("UPDATE scan SET printing_id = :first, version_options = :both WHERE id = :id", ["id": lost.id, "first": try printing("jou", "65"), "both": both])])
+        navigator.show(.home, [])
+        try await look("24-check-printing") { navigator.push(.checking(session: two)) }
+
+        // a second session, from the third card on
+        let split = try await rules.splitScanSession(rules.sessionPage(two)!.cards[2].id).id
+        try await rules.renameScanSession(split, name: "Elves")
+        let all = try await rules.scanned().sessions
+        try check(all.count == 2 && all.reduce(0) { $0 + $1.cards } == first.cards, "splitting made \(all)")
+        try await look("22-home-sessions") { navigator.show(.home, []) }
+        try await look("22-scanner-sessions") { navigator.scanning = true }
+        navigator.scanning = false
+        try await rules.joinScanSessions(split, into: two)
+
+        guard let page = try await rules.sessionPage(two) else { throw Problem("joining lost the session") }
+        try check(page.cards.count == first.cards && page.session.toCheck == 1, "joined to \(page.session)")
+        let scans = page.cards.map(\.id), card = page.cards.first { $0.state == .ready }!
+        try await look("23-scan-sheet", over: ScanSheet(card: card, session: two, after: 3))
+        try await look("23-add-scans", over: AddScansSheet(page: page, scans: scans))
+        let into = try await rules.places().last { $0.kind == .collection }!, how = ScansHow(repeatsToo: true, owned: .again)
+        let plan = try await rules.scanPlan(scans, how: how)
+        let done = try await rules.acceptScans(scans, how: how, into: ScansInto(collection: into.id, condition: "GD"), deck: ScansDeck(name: "Scanned", format: DeckFormat.modern.rawValue, commanders: []))
+        let now = try await rules.places().first { $0.key == into.key }?.cards
+        try check(done.added == page.session.ready && done.added == plan.adds && now == into.cards + done.added, "\(done.added) scans went into a collection that has \(now ?? 0)")
+        guard let deck = done.deckId else { throw Problem("no deck was made") }
+        try check(try number("SELECT SUM(quantity) FROM deck_card WHERE deck_id = \(deck)") == done.added, "the deck misses cards")
+        try await rules.deletePlace(.deck, id: deck)
+        // the one to check is left, and fixing it makes it ready
+        try await rules.chooseCard(lost.id, printingId: printing("jou", "65"), finish: nil)
+        try check(try await rules.sessionPage(two)?.session.ready == 1, "the card that was fixed isn't ready")
     }
 
     private func printing(_ set: String, _ number: String) throws -> String {

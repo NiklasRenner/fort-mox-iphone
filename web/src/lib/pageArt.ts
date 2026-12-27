@@ -3,8 +3,5 @@
  * position. The addresses are Scryfall's `image_uris.art`.
  */
 
-/** Scan: Abhorrent Oculus (Store Championships). */
-export const SCAN_ART = { src: 'https://cards.scryfall.io/art/front/c/a/ca7bf790-d48c-4b05-8550-c9d67d6c2060.webp', artist: 'Diana Franco', focus: '50% 100%' }
-
 /** Settings: Cogwork Librarian (Conspiracy). */
 export const SETTINGS_ART = { src: 'https://cards.scryfall.io/art/front/4/5/453de664-0f09-4772-a626-51d58d1173f3.webp', artist: 'Dan Murayama Scott', focus: '50% 25%' }

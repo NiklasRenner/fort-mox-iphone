@@ -13,9 +13,10 @@ private extension BarLook {
         case .search: .search
         case .place: .place
         case .selected: .actions(onTab: onTab)
-        case .scanner(_, let ready): .scanner(adds: ready > 0)
+        case .scanner(_, let count): .scanner(adds: count > 0)
+        case .session(let ready): .session(adds: ready > 0)
         }
-        return BarShape(middle, tabs: onTab && selected == nil, adds: adds, typing: typing, total: total, place: place)
+        return BarShape(middle, tabs: onTab && selected == nil, adds: right != .nothing, typing: typing, total: total, place: place)
     }
 }
 
@@ -88,6 +89,8 @@ private struct Blobs: View, Animatable {
     @State private var closes = false
     /// The last number on the button that adds what you scanned: it stays there while that goes.
     @State private var ready = 0
+    /// The round button at the right goes to the next one, instead of adding. Also kept while it goes.
+    @State private var next = false
     /// The first drawing of the necks takes the phone a good while, so that is done when the app starts, where you can't see it.
     @State private var warm = false
     @Environment(\.screen) private var screen
@@ -105,7 +108,7 @@ private struct Blobs: View, Animatable {
     /// VoiceOver still finds what is only transparent. One of these at each part, as an outer "not hidden" wins over an inner "hidden".
     private var noTabs: Bool { !tabs || hidden }
     private var noButton: Bool { hidden || !(tabs || adds) }
-    private var adds: Bool { look.ready.map { $0 > 0 } ?? look.adds }
+    private var adds: Bool { look.ready.map { $0 > 0 } ?? (look.right != .nothing) }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -121,6 +124,7 @@ private struct Blobs: View, Animatable {
             way = BarWay(from: old.tab, to: new.tab, field: shape.up > 0)
         }
         .onChange(of: look.ready, initial: true) { if let now = look.ready, now > 0 { withAnimation(.snappy(duration: 0.2)) { ready = now } } }
+        .onChange(of: look.right, initial: true) { if look.right != .nothing { next = look.right == .next } }
         .onChange(of: swiping) { if swiping, shape.resting { way = .straight } }
     }
 
@@ -176,6 +180,14 @@ private struct Blobs: View, Animatable {
                         .onGeometryChange(for: Double.self) { $0.size.width.rounded(.up) } action: { place = $0 }
                     case .selected(let count, let actions): actionRow(actions).opacity(count == 0 ? 0.5 : 1).disabled(count == 0)
                     case .scanner(let now, _): ScanningRow(now: now) { navigator.bar.tapped(front) }
+                    case .session:
+                        Button { navigator.bar.tapped(front) } label: {
+                            HStack(spacing: 10) {
+                                Icon.scan.view(20)
+                                Text("Scan more").font(.geist(15, .medium)).lineLimit(1).fixedSize()
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.capsule)
+                        }
                     }
                 }
                 .frame(width: middle.width, height: middle.height).clipShape(.capsule)
@@ -260,17 +272,17 @@ private struct Blobs: View, Animatable {
     }
 
     private var button: some View {
-        let turn = clamp(shape.plus), words = shape.words, size = max(0.001, shape.button), width = 60 + (BarShape.addWidth - 60) * words
-        let name: String = if tabs { "Scan cards" } else if let ready = look.ready { "Add \(Format.plural(ready, "card"))" } else { "Add cards" }
+        let turn = clamp(shape.plus), words = shape.words, size = max(0.001, shape.button), quiet = next && !tabs && words == 0, width = 60 + (BarShape.addWidth - 60) * words
+        let name: String = if tabs { "Scan cards" } else if let ready = look.ready { "Add \(Format.plural(ready, "card"))" } else if next { "Later" } else { "Add cards" }
         return Button { if tabs { onScan() } else { navigator.bar.add(front) } } label: {
             ZStack {
                 Icon.scan.view(27, line: 2).scaleEffect(1 - 0.5 * turn).rotationEffect(.degrees(90 * turn)).opacity(clamp(1.5 - 2.4 * turn) * clamp(1 - 2.4 * words))
-                Icon.plus.view(23, line: 2).scaleEffect(0.5 + 0.5 * turn).rotationEffect(.degrees(90 * turn - 90)).opacity(clamp(2.4 * turn - 0.9))
+                (next ? Icon.next : .plus).view(23, line: 2).scaleEffect(0.5 + 0.5 * turn).rotationEffect(.degrees(90 * turn - 90)).opacity(clamp(2.4 * turn - 0.9))
                 Text("Add \(ready)").font(.geist(17, .semibold)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
                     .padding(.horizontal, 12).opacity(ready > 0 ? clamp(2.4 * words - 1.4) : 0)
             }
-            .foregroundStyle(Color.onEmber).frame(width: width, height: 60)
-            .background { Capsule().fill(Color.ember).floatingShadow() }
+            .foregroundStyle(quiet ? Color.ink : .onEmber).frame(width: width, height: 60)
+            .background { Capsule().fill(quiet ? Color.floating : .ember).strokeBorder(Color.hairline.opacity(quiet ? 1 : 0)).floatingShadow() }
             .contentShape(.capsule)
         }
         .scaleEffect(size).opacity(clamp(3 * shape.button)).offset(x: total - width)
@@ -305,17 +317,17 @@ private struct ScanningRow: View {
         case .latest(let card, let photo):
             Button(action: onTap) {
                 HStack(spacing: 11) {
-                    ScannedPicture(card: card, photo: photo, width: 32)
+                    ScannedPicture(card: card, width: 32, photo: photo)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(card.title).font(.geist(15, .medium))
-                        if let state = card.state { Text(state).font(.geist(13)).monospacedDigit().foregroundStyle(Color.quiet) }
+                        if let about = card.about { Text(about).font(.geist(13)).monospacedDigit().foregroundStyle(Color.quiet) }
                     }
                     .lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 14).frame(maxHeight: .infinity).contentShape(.capsule)
             }
             .id(card.id).transition(.opacity.animation(.easeOut(duration: 0.2)))
-            .accessibilityHint("Shows every scanned card")
+            .accessibilityHint("Shows the cards of this session")
         case .list: Button(action: onTap) { Text("Keep scanning").font(.geist(15, .medium)).lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.capsule) }
         }
     }
@@ -323,21 +335,23 @@ private struct ScanningRow: View {
 
 /// The search field of the page in front, with the filters at its end.
 private struct BarField: View {
-    let key: BarKey, text: String, filters: Int, live: Bool
+    let key: BarKey, text: String, filters: Int?, live: Bool
     let bar: BarState
     @FocusState private var focus: Bool
 
     var body: some View {
         HStack(spacing: 0) {
             SearchField(text: Binding { text } set: { bar.typed($0, for: key) }, focus: $focus)
-            Button { bar.filter(key) } label: {
-                HStack(spacing: 4) {
-                    Icon.filter.view(21)
-                    if filters > 0 { Text("\(filters)").font(.geist(15, .semibold)).monospacedDigit() }
+            if let filters {
+                Button { bar.filter(key) } label: {
+                    HStack(spacing: 4) {
+                        Icon.filter.view(21)
+                        if filters > 0 { Text("\(filters)").font(.geist(15, .semibold)).monospacedDigit() }
+                    }
+                    .frame(minWidth: 44).frame(height: 44).background(filters > 0 ? Color.chosen : .clear, in: .capsule).contentShape(.capsule)
                 }
-                .frame(minWidth: 44).frame(height: 44).background(filters > 0 ? Color.chosen : .clear, in: .capsule).contentShape(.capsule)
+                .accessibilityLabel(filters > 0 ? "Filters, \(filters) on" : "Filters").padding(.trailing, 8).padding(.leading, -8)
             }
-            .accessibilityLabel(filters > 0 ? "Filters, \(filters) on" : "Filters").padding(.trailing, 8).padding(.leading, -8)
         }
         .frame(maxHeight: .infinity)
         // the field itself is only as high as its words; a tap beside them would open the card under the bar

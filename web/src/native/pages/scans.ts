@@ -1,19 +1,21 @@
-/** The scanner's sheet, and adding what is on it. */
-import type { Finish, ScanCard, ScanToAdd } from '../../api/types'
+/** Scanned cards on their way to a collection: in the scanner, on Home, on the page of a session, and the ones to check. */
+import type { DeckFormat, Finish } from '../../api/types'
 import { frontName } from '../../lib/deck'
-import { finishesToPick } from '../../lib/finish'
-import { decide, defaultChoice, defaultRepeatChoice, findRepeats, repeatsToRemove, splitReady } from '../../lib/scanImport'
+import { finishesToPick, isFoil, likelyFinish } from '../../lib/finish'
+import { FORMATS, hasCommander } from '../../lib/formats'
+import { stampOf } from '../../lib/scanLabel'
 import { copyValue } from '../../lib/value'
 import * as catalog from '../../phone/catalog'
-import { query } from '../../phone/db'
-import * as scans from '../../phone/scans'
+import { Refused } from '../../phone/db'
+import { byIds, canBeCommander, listingKey, listings, printingsOf, type Printing } from '../../phone/printings'
+import { scanSessions, waitingScans, type ScanSession, type ScanState, type WaitingScan } from '../../phone/scans'
 
 export interface ScannedCard {
   id: number
   /** The photo's name. */
   uuid: string
-  /** Still being recognised. */
-  reading: boolean
+  state: ScanState
+  /** null while it isn't known. */
   name: string | null
   printingId: string | null
   /** "HOC 32" */
@@ -22,48 +24,146 @@ export interface ScannedCard {
   finish: Finish | null
   finishes: Finish[]
   valueCents: number | null
-  /** Why it can't be added yet. */
-  problem: string | null
-  /** The printings it could be, when the scanner couldn't tell. */
-  versions: ScanCard[]
+}
+
+/** A session as a row shows it. */
+export interface SessionRow {
+  id: number
+  name: string
+  /** New scans join it. */
+  open: boolean
+  cards: number
+  toCheck: number
+  /** Cards that can be added now. */
+  ready: number
+  valueCents: number
+  /** Of a few cards, for a fan of them. */
+  pictures: string[]
+  /** Photos of a few cards to check. */
+  photos: string[]
 }
 
 export interface Scanned {
-  /** Newest first. */
+  /** The open one; null when the next card starts one. */
+  session: SessionRow | null
+  /** Its cards, the newest first. */
   cards: ScannedCard[]
-  valueCents: number
-  /** How many can be added now. */
-  ready: number
+  /** Every session, the newest first. */
+  sessions: SessionRow[]
+  /** Cards in all sessions together. */
+  count: number
 }
 
-export async function scanned(): Promise<Scanned> {
-  const [known, reading] = await Promise.all([scans.scansToAdd(), query<{ id: number; uuid: string }>("SELECT id, uuid FROM scan WHERE state = 'new'")])
-  const prices = await catalog.summaries(known.flatMap((e) => e.idProduct ?? []))
-  const card = (e: ScanToAdd): ScannedCard => {
-    const price = e.idProduct === null ? undefined : prices.get(e.idProduct)
+/** The page of one session. */
+export interface SessionPage {
+  session: SessionRow
+  /** In the order they were scanned. */
+  cards: ScannedCard[]
+  art: string | null
+  artist: string | null
+  /** Scans that can lead a deck. */
+  leaders: number[]
+  /** Formats whose decks have a leader. */
+  ledFormats: DeckFormat[]
+  /** For the deck they become. */
+  deckName: string
+  /** Where cards of it went before. */
+  collectionId: number | null
+  deckId: number | null
+  /** The other sessions. */
+  others: SessionRow[]
+}
+
+/** A printing to choose for a scan. */
+export interface ScanOption {
+  printingId: string
+  name: string
+  /** "PIP 339" */
+  label: string
+  setName: string
+  image: string | null
+  valueCents: number | null
+  /** What marks it, where another printing has the same number, e.g. "Date stamp". */
+  stamp: string | null
+}
+
+/** A scan with what it could be. */
+export interface ScanToCheck {
+  card: ScannedCard
+  /** Cards it looks like, the printings it could be, or the other ones of a card that is known. */
+  options: ScanOption[]
+  /** What to search for first. */
+  search: string
+}
+
+/** The printings of one card. */
+export interface ScanFind { name: string; printings: ScanOption[] }
+
+const FAN = 3, FOUND = 90
+const label = (p: Printing) => `${p.setCode.toUpperCase()} ${p.collectorNumber}`
+const needsYou = (state: ScanState) => state === 'card' || state === 'printing' || state === 'unsold'
+
+async function shown(scans: WaitingScan[]): Promise<ScannedCard[]> {
+  const prices = await catalog.summaries(scans.flatMap((s) => s.idProduct ?? []))
+  return scans.map(({ id, uuid, state, card, finish, idProduct }) => {
+    const price = idProduct === null ? undefined : prices.get(idProduct)
     return {
-      id: e.photo.id, uuid: e.photo.uuid, reading: false, name: e.photo.name && frontName(e.photo.name),
-      printingId: e.photo.printingId, printing: e.photo.setCode && `${e.photo.setCode.toUpperCase()} ${e.photo.collectorNumber}`, image: e.photo.imageNormal, finish: e.finish,
-      finishes: e.photo.printingId ? finishesToPick(e.photo.finishes) : [], valueCents: price ? copyValue(price, e.foil) : null, problem: e.problem,
-      versions: e.versions.length > 1 ? e.versions : [],
+      id, uuid, state, name: card && frontName(card.name), printingId: card && card.id, printing: card && label(card), image: card && card.imageNormal, finish,
+      finishes: card ? finishesToPick(card.finishes) : [], valueCents: price ? copyValue(price, isFoil(finish)) : null,
     }
-  }
-  const all = [...known.map(card), ...reading.map(({ id, uuid }): ScannedCard => ({
-    id, uuid, reading: true, name: null, printingId: null, printing: null, image: null, finish: null, finishes: [], valueCents: null, problem: null, versions: [],
-  }))].sort((a, b) => b.id - a.id)
-  return { cards: all, valueCents: all.reduce((sum, c) => sum + (c.valueCents ?? 0), 0), ready: known.filter((e) => !e.problem).length }
+  })
 }
 
-/** What happens to each scan, for Rules.acceptScans. */
-export interface ScanPlan { add: number[]; skip: number[]; remove: number[] }
+const rowOf = ({ id, name, open }: ScanSession, cards: ScannedCard[]): SessionRow => ({
+  id, name, open, cards: cards.length, toCheck: cards.filter((c) => needsYou(c.state)).length, valueCents: cards.reduce((sum, c) => sum + (c.valueCents ?? 0), 0),
+  ready: cards.filter((c) => c.state === 'ready').length,
+  pictures: cards.flatMap((c) => c.image ?? []).slice(0, FAN), photos: cards.filter((c) => needsYou(c.state)).map((c) => c.uuid).slice(0, FAN),
+})
 
-/**
- * Without a yes, a card that was scanned twice in a row counts once, and one you already have isn't added again unless
- * more copies were scanned than you have.
- */
-export async function scanPlan(chosen: number[], repeatsToo: boolean, ownedToo: boolean): Promise<ScanPlan> {
-  const list = (await scans.scansToAdd()).filter((e) => chosen.includes(e.photo.id))
-  const remove = repeatsToo ? [] : repeatsToRemove(findRepeats(list), defaultRepeatChoice)
-  const { fresh, duplicates } = splitReady(list.filter((e) => !remove.includes(e.photo.id)))
-  return { ...decide(fresh, duplicates, ownedToo ? () => 'all' : defaultChoice), remove }
+/** Every scanned card that isn't in a collection yet, for the scanner and for Home. */
+export async function scanned(): Promise<Scanned> {
+  const [sessions, scans] = await Promise.all([scanSessions(), waitingScans()])
+  const cards = await shown(scans), of = Map.groupBy(cards, (_, i) => scans[i].sessionId)
+  const rows = sessions.map((s) => rowOf(s, of.get(s.id) ?? [])), session = rows.find((r) => r.open) ?? null
+  return { session, cards: [...(session && of.get(session.id)) ?? []].reverse(), sessions: rows.filter((r) => r.cards), count: cards.length }
+}
+
+/** null when nothing waits in it any more. */
+export async function sessionPage(id: number): Promise<SessionPage | null> {
+  const [sessions, all, { sessions: rows }] = await Promise.all([scanSessions(), waitingScans(), scanned()])
+  const session = sessions.find((s) => s.id === id), row = rows.find((r) => r.id === id), scans = all.filter((s) => s.sessionId === id)
+  if (!session || !row) return null
+  const cards = await shown(scans), leaders = scans.filter((s) => s.state === 'ready' && canBeCommander(s.card!)), face = leaders[0] ?? scans.find((s) => s.card)
+  return {
+    session: row, cards, art: face?.card?.imageArtCrop ?? null, artist: face?.card?.artist ?? null, leaders: leaders.map((s) => s.id), ledFormats: FORMATS.flatMap(([f]) => (hasCommander(f) ? [f] : [])),
+    deckName: /^Session \d+$/.test(session.name) && leaders.length ? `${frontName(leaders[0].card!.name).split(',')[0]} deck` : session.name,
+    collectionId: session.collectionId, deckId: session.deckId, others: rows.filter((r) => r !== row),
+  }
+}
+
+async function options(printings: Printing[]): Promise<ScanOption[]> {
+  const finish = (p: Printing) => likelyFinish(p.finishes)
+  const sold = await listings(printings.map((p) => ({ printingId: p.id, finish: finish(p) }))), prices = await catalog.summaries(sold.values())
+  return printings.map((p) => {
+    const price = prices.get(sold.get(listingKey(p.id, finish(p))) ?? -1)
+    return {
+      printingId: p.id, name: frontName(p.name), label: label(p), setName: p.setName, image: p.imageNormal, valueCents: price ? copyValue(price, isFoil(finish(p))) : null, stamp: stampOf(p),
+    }
+  })
+}
+
+export async function scanToCheck(id: number): Promise<ScanToCheck> {
+  const scan = (await waitingScans()).find((s) => s.id === id)
+  if (!scan) throw new Refused('That scan is no longer waiting')
+  const others = scan.state === 'printing' || !scan.card?.oracleId ? scan.options : (await printingsOf(scan.card.oracleId)).filter((p) => p.id !== scan.card!.id)
+  return { card: (await shown([scan]))[0], options: await options(others), search: scan.card ? frontName(scan.card.name) : scan.nameRead ?? '' }
+}
+
+/** Every printing of the cards that a search finds. */
+export async function scanFinds(q: string): Promise<ScanFind[]> {
+  if (!q.trim()) return []
+  const { cards } = await catalog.search({ q, unique: false, sort: 'NAME', limit: FOUND })
+  const known = await byIds(cards.flatMap((c) => c.printingId ?? []))
+  const found = Map.groupBy(await options([...new Set(cards.flatMap((c) => known.get(c.printingId ?? '') ?? []))]), (o) => o.name)
+  return [...found].map(([name, printings]) => ({ name, printings }))
 }

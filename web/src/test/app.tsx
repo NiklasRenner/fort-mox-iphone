@@ -5,7 +5,7 @@ import { afterEach, vi } from 'vitest'
 import { api } from '../api/client'
 import App from '../App'
 
-type Name = Exclude<keyof typeof api, 'scanImageUrl'>
+type Name = keyof typeof api
 /** What the phone answers, by the api function's name. A function is called with what the page asked. */
 export type Answers = Partial<Record<Name, unknown>>
 
@@ -23,7 +23,6 @@ export function openApp(address: string, answers: Answers, { phone = false } = {
   const asked: [Name, ...unknown[]][] = []
   const known: Answers = { status: { products: 3 }, updateState: { step: null, error: null }, ...answers }
   for (const name of Object.keys(api) as (keyof typeof api)[]) {
-    if (name === 'scanImageUrl') continue
     vi.spyOn(api as Record<string, (...args: unknown[]) => unknown>, name).mockImplementation(async (...args: unknown[]) => {
       asked.push([name, ...args])
       if (!(name in known)) throw new Error(`no answer for ${name}`)

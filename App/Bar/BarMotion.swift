@@ -28,6 +28,8 @@ struct BarShape: Equatable {
         case actions(onTab: Bool)
         /// The scanner, over all pages. `adds`: there are cards to add.
         case scanner(adds: Bool)
+        /// The page of a scan session: the same, with a page under it.
+        case session(adds: Bool)
     }
 
     static let row = 60.0, gap = 10.0
@@ -49,8 +51,9 @@ struct BarShape: Equatable {
         case .place: (n[3], n[4], n[5]) = ((total - place) / 2, place, 48)
         // the button at the right goes as what it was, and the actions take its room
         case .actions(let onTab): (n[2], n[3], n[4], n[7]) = (onTab ? 0 : 1, end, total - end, 230)
-        // the fade lies over what the scanner asks right above the bar, so it stays low
+        // over the camera and its list, so it stays low
         case .scanner(let adds): (n[1], n[2], n[3], n[4], n[7]) = (adds ? 1 : 0, -1, end, total - end - (adds ? Self.addWidth + Self.gap : 0), 96)
+        case .session(let adds): (n[1], n[2], n[3], n[4]) = (adds ? 1 : 0, -1, end, total - end - (adds ? Self.addWidth + Self.gap : 0))
         }
     }
 

@@ -204,6 +204,19 @@ CREATE TABLE IF NOT EXISTS scan (
     copy_no         INTEGER REFERENCES copy(no)
 );
 CREATE INDEX IF NOT EXISTS scan_state ON scan(state);
+CREATE INDEX IF NOT EXISTS scan_of_session ON scan(session_id);
+-- A card the scanner didn't recognise: the printings it looks like, best first, and the name that was read on it.
+CREATE TABLE IF NOT EXISTS scan_guess (
+    scan_id   INTEGER PRIMARY KEY REFERENCES scan(id) ON DELETE CASCADE,
+    printings TEXT,
+    name      TEXT
+);
+-- Where cards of a session went, for the ones that had to be checked first and follow later.
+CREATE TABLE IF NOT EXISTS session_place (
+    session_id    INTEGER PRIMARY KEY REFERENCES scan_session(id) ON DELETE CASCADE,
+    collection_id INTEGER REFERENCES collection(id) ON DELETE SET NULL,
+    deck_id       INTEGER REFERENCES deck(id) ON DELETE SET NULL
+);
 
 -- new: photographed, the card isn't known yet; pending: waits to be added; added: is copy_no in the collection; skipped: you didn't
 -- want it. These are the only ways from one to another, so a card can't be added twice or come back.
@@ -217,10 +230,16 @@ BEGIN SELECT RAISE(ABORT, 'This scan is no longer waiting.'); END;
 -- One session is open at most: a new one ends the one before.
 CREATE TRIGGER IF NOT EXISTS session_starts AFTER INSERT ON scan_session WHEN NEW.ended_at IS NULL
 BEGIN UPDATE scan_session SET ended_at = NEW.started_at WHERE ended_at IS NULL AND id <> NEW.id; END;
--- Adding a session's last waiting card ends it.
-CREATE TRIGGER IF NOT EXISTS session_is_added AFTER UPDATE OF state ON scan
-WHEN NEW.state = 'added' AND NOT EXISTS (SELECT 1 FROM scan WHERE session_id = NEW.session_id AND state IN ('new', 'pending'))
-BEGIN UPDATE scan_session SET ended_at = strftime('%Y-%m-%dT%H:%M:%SZ') WHERE id = NEW.session_id AND ended_at IS NULL; END;
+-- The same when you go on with an old one.
+CREATE TRIGGER IF NOT EXISTS session_goes_on AFTER UPDATE OF ended_at ON scan_session WHEN NEW.ended_at IS NULL AND OLD.ended_at IS NOT NULL
+BEGIN UPDATE scan_session SET ended_at = strftime('%Y-%m-%dT%H:%M:%SZ') WHERE ended_at IS NULL AND id <> NEW.id; END;
+-- One without a name gets a number: one more than the highest that still has cards waiting.
+CREATE TRIGGER IF NOT EXISTS session_gets_name AFTER INSERT ON scan_session WHEN NEW.name = ''
+BEGIN UPDATE scan_session SET name = 'Session ' || (
+    SELECT COALESCE(MAX(CAST(SUBSTR(s.name, 9) AS INTEGER)), 0) + 1 FROM scan_session s
+    WHERE s.name GLOB 'Session [0-9]*' AND EXISTS (SELECT 1 FROM scan c WHERE c.session_id = s.id AND c.state IN ('new', 'pending')))
+  WHERE id = NEW.id; END;
+DROP TRIGGER IF EXISTS session_is_added;  -- web/src/phone/scans.ts ends a session when its cards are added
 
 -- Every change the screens asked for, so that one sent twice is done once.
 CREATE TABLE IF NOT EXISTS done_change (

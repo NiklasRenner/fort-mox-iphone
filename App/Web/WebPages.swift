@@ -138,7 +138,7 @@ private struct WebView: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {}
 }
 
-/// The pages that aren't native yet: settings, and adding scans to a deck.
+/// The pages that aren't native yet: settings.
 struct WebCover: View {
     let web: WebPages, path: String
     let close: () -> Void

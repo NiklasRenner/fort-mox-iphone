@@ -8,7 +8,8 @@ import { changeDeckCard, deck, exportDeck, importDeck, importIntoDeck } from '..
 import { addCards, deletePlace, listRows, makePlace, moveCards, moveInDeck, places, removeCards, undo } from '../src/phone/places'
 import { cards, type CardsAsked } from '../src/native/pages/cards'
 import { home } from '../src/native/pages/home'
-import { acceptScans, removeScans, scanSessions, scansToAdd, startScanSession, updateScan } from '../src/phone/scans'
+import { sessionPage } from '../src/native/pages/scans'
+import { acceptScans, chooseCard, joinScanSessions, newScanSession, openScanSession, removeScanSession, removeScans, renameScanSession, scanPlan, scanSessions, splitScanSession, waitingScans } from '../src/phone/scans'
 import { makePhone, own, program } from './phone'
 
 const phone = () => makePhone([
@@ -227,77 +228,117 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       VALUES ('${uuid}', (SELECT id FROM scan_session WHERE ended_at IS NULL), '2026-12-24T10:00:00Z', ${printing ? `'${printing}'` : 'NULL'},
               ${more.finish ? `'${more.finish}'` : 'NULL'}, ${more.versions ? `'${more.versions}'` : 'NULL'}, '${more.state ?? 'pending'}')`)
 
-    it('adds what was decided, as a deck too, and only once', async () => {
-      await startScanSession('Gix deck')
+    const ids = async () => (await waitingScans()).map((s) => s.id)
+    const sessions = async () => (await scanSessions()).map((s) => `${s.name}${s.open ? ' open' : ''}`)
+    const cardsOf = async (session: number) => (await waitingScans()).filter((s) => s.sessionId === session).map((s) => s.uuid)
+    const plain = { repeatsToo: false, owned: 'leave' as const }, into = { collection: 1, condition: 'NM' }
+
+    it('adds what is ready, as a deck too, and only once; the rest follows to the same place', async () => {
+      await newScanSession()
       await own(1)
-      scan('a', 'gix')
-      scan('b', 'ring')
-      scan('c', 'ring-foil')
-      scan('d', null)
-      scan('e', 'digital')
-      scan('f', 'swamp')
-      const list = await scansToAdd()
-      expect(list.map((e) => [e.photo.uuid, e.finish, e.idProduct, e.owned, e.problem])).toEqual([
-        ['a', 'nonfoil', 3, 0, null], ['b', 'nonfoil', 1, 1, null], ['c', 'foil', 2, 0, null], ['d', null, null, 0, 'Pick the card'],
-        ['e', 'nonfoil', null, 0, "Not sold on Cardmarket, can't be added"], ['f', 'nonfoil', 4, 0, null]])
-      expect(list.map((e) => [e.canBeCommander, e.anyNumber])).toEqual([[true, false], [false, false], [false, false], [false, false], [false, false], [false, true]])
-      const [a, b, c, d, e, f] = list.map((x) => x.photo.id)
-      const result = await acceptScans([a, c, d, e], [b], { newName: 'Gix deck', commanders: [a] }, [f])
-      expect(result).toMatchObject({ added: 2, skipped: 2, notAdded: [d, e], deckCards: 4 })
-      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor', '1 Sol Ring', '1 Sol Ring foil'])
-      expect((await deck(result.deckId!)).cards.map((x) => `${x.board} ${x.name}`).toSorted())
-        .toEqual(['commander Gix, Yawgmoth Praetor', 'main Not On Cardmarket', 'main Sol Ring', 'main Sol Ring'])
-      expect(await acceptScans([a, c], [])).toMatchObject({ added: 0, notAdded: [a, c] })
-      expect(await owned()).toHaveLength(3)
-      expect((await scansToAdd()).map((x) => x.photo.id)).toEqual([d, e])
-      expect(await scanSessions()).toMatchObject([{ name: 'Gix deck', waiting: 2, endedAt: null }])
+      for (const [uuid, printing] of [['a', 'gix'], ['b', 'ring'], ['c', 'ring-foil'], ['d', null], ['e', 'digital'], ['f', 'swamp'], ['g', 'swamp']] as const) scan(uuid, printing)
+      p.write("INSERT INTO scan_guess SELECT id, 'gix,swamp', 'Gix' FROM scan WHERE uuid = 'd'")
+      expect((await waitingScans()).map((s) => [s.uuid, s.state, s.finish, s.idProduct, s.options.length])).toEqual([
+        ['a', 'ready', 'nonfoil', 3, 0], ['b', 'ready', 'nonfoil', 1, 0], ['c', 'ready', 'foil', 2, 0], ['d', 'card', null, null, 2], ['e', 'unsold', 'nonfoil', null, 0],
+        ['f', 'ready', 'nonfoil', 4, 0], ['g', 'ready', 'nonfoil', 4, 0]])
+      const all = await ids(), [{ id }] = await scanSessions()
+      expect(await sessionPage(id)).toMatchObject({ leaders: [all[0]], deckName: 'Gix deck', session: { cards: 7, toCheck: 2 } })
+      expect(await scanPlan(all, plain)).toEqual({ adds: 4, twice: 0, have: 1 })
+      const done = await acceptScans(all, plain, into, { name: 'Gix deck', format: 'commander', commanders: [all[0]] })
+      expect(done).toMatchObject({ added: 4, moved: 0 })
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor', '1 Sol Ring', '1 Sol Ring foil', '2 Swamp'])
+      expect((await deck(done.deckId!)).cards.map((x) => `${x.board} ${x.quantity} ${x.name}`).toSorted()).toEqual(['commander 1 Gix, Yawgmoth Praetor', 'main 1 Sol Ring', 'main 1 Sol Ring', 'main 2 Swamp'])
+      await expect(acceptScans(all, plain, into)).rejects.toThrow('no longer waiting')
+      expect(await ids()).toEqual([all[3], all[4]])
+      expect(await scanSessions()).toMatchObject([{ open: false, collectionId: 1, deckId: done.deckId }])
+      await chooseCard(all[3], 'gix', 'foil')
+      expect((await waitingScans())[0]).toMatchObject({ state: 'ready', finish: 'foil' })
+    })
+
+    it('takes a card scanned twice in a row for one, unless you say so', async () => {
+      await newScanSession()
+      for (const u of ['a', 'b', 'c']) scan(u, 'ring')
+      scan('d', 'gix')
+      scan('e', 'ring')
+      const all = await ids()
+      expect(await scanPlan(all, plain)).toEqual({ adds: 3, twice: 2, have: 0 })
+      expect(await scanPlan(all.slice(1), plain)).toEqual({ adds: 3, twice: 1, have: 0 })
+      expect(await scanPlan(all, { ...plain, repeatsToo: true })).toEqual({ adds: 5, twice: 2, have: 0 })
+      await acceptScans(all, plain, into)
+      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor', '2 Sol Ring'])
+      expect(await ids()).toEqual([])
+    })
+
+    it('leaves, moves or adds again what you have already', async () => {
+      const binder = (await makePlace('collection', 'Binder')).id, there = async () => (await places()).map((x) => x.cards)
+      await own(1, 2)
+      await addCards('collection', binder, [card(1)])
+      const fill = async () => {
+        await newScanSession()
+        for (const u of ['1', '2', '3', '4']) {
+          scan(crypto.randomUUID(), 'ring')
+          scan(crypto.randomUUID(), 'gix', { finish: u === '1' ? 'nonfoil' : 'foil' })
+        }
+        return ids()
+      }
+      // four rings, of which you have three; the one in the binder stays, one of the two others isn't needed
+      expect(await scanPlan(await fill(), plain)).toEqual({ adds: 5, twice: 0, have: 3 })
+      await undo((await addCards('collection', 1, [card(4)])).undo)
+      const all = await ids(), two = all.filter((_, i) => i % 2 === 0).slice(0, 2)
+      expect(await acceptScans(two, { ...plain, owned: 'move' }, { ...into, collection: binder })).toEqual({ added: 0, moved: 1, deckId: null })
+      expect(await there()).toEqual([1, 2])
+      expect(await acceptScans(all.filter((i) => !two.includes(i)).slice(-2), { ...plain, owned: 'again' }, { ...into, collection: binder })).toMatchObject({ added: 2, moved: 0 })
+      expect(await there()).toEqual([1, 4])
     })
 
     it('asks for the version until it is picked', async () => {
+      await newScanSession()
       scan('a', 'ring', { versions: 'ring,ring-foil' })
-      const [e] = await scansToAdd()
-      expect(e.versions.map((v) => v.id)).toEqual(['ring', 'ring-foil'])
-      await updateScan(e.photo.id, { printingId: 'ring', finish: 'foil' })
-      expect((await scansToAdd())[0]).toMatchObject({ foil: true, versions: [{ id: 'ring' }, { id: 'ring-foil' }] })
-      await updateScan(e.photo.id, { printingId: 'ring', finish: null, versionPicked: true })
-      expect((await scansToAdd())[0]).toMatchObject({ foil: false, versions: [] })
+      const [s] = await waitingScans()
+      expect([s.state, s.options.map((v) => v.id)]).toEqual(['printing', ['ring', 'ring-foil']])
+      expect(await scanPlan([s.id], plain)).toEqual({ adds: 0, twice: 0, have: 0 })
+      await chooseCard(s.id, 'ring', null)
+      expect((await waitingScans())[0]).toMatchObject({ state: 'ready', finish: 'nonfoil', options: [] })
     })
 
-    it('keeps one session open at a time, and ends it when you remove everything', async () => {
-      await startScanSession('One')
+    it('has one open session, and goes on with an old one', async () => {
+      await newScanSession()
+      await newScanSession() // the first is still empty
+      expect(await sessions()).toEqual(['Session 1 open'])
       scan('a', 'ring')
-      await startScanSession()
-      scan('b', 'gix')
-      scan('c', null, { state: 'new' })
-      const sessions = await scanSessions()
-      expect(sessions).toMatchObject([{ waiting: 1, reading: 1, endedAt: null }, { name: 'One', waiting: 1, reading: 0 }])
-      expect(sessions[0].name).toMatch(/^\d/)
-      expect(sessions[1].endedAt).not.toBeNull()
-      expect((await scansToAdd()).map((e) => e.photo.uuid)).toEqual(['a', 'b'])
-      await removeScans()
+      await newScanSession()
+      scan('b', null, { state: 'new' })
+      expect(await sessions()).toEqual(['Session 2 open', 'Session 1'])
+      const [two, one] = (await scanSessions()).map((s) => s.id)
+      await openScanSession(one)
+      expect(await sessions()).toEqual(['Session 2', 'Session 1 open'])
+      await renameScanSession(one, ' Gix ')
+      await removeScanSession(two)
+      expect(await sessions()).toEqual(['Gix open'])
+      await removeScans(await ids())
+      expect(await sessions()).toEqual(['Gix open'])
       expect(p.rows('SELECT DISTINCT state FROM scan')).toEqual([{ state: 'skipped' }])
-      expect(await scanSessions()).toEqual([])
     })
 
-    it('ends a session once its last card is added, and starts the next one empty', async () => {
-      await startScanSession('One')
-      scan('a', 'ring')
-      scan('b', 'gix')
-      scan('c', null, { state: 'new' })
-      const [a, b] = (await scansToAdd()).map((e) => e.photo.id)
-      await acceptScans([a, b], [])
-      expect(await scanSessions()).toMatchObject([{ name: 'One', waiting: 0, reading: 1 }])
-      p.write("UPDATE scan SET state = 'pending', printing_id = 'ring' WHERE uuid = 'c' AND state = 'new'")
-      await acceptScans([(await scansToAdd())[0].photo.id], [])
-      expect(await scanSessions()).toEqual([])
-      expect(await owned()).toEqual(['1 Gix, Yawgmoth Praetor', '2 Sol Ring'])
+    it('splits a session and joins it again', async () => {
+      await newScanSession()
+      for (const u of ['a', 'b', 'c']) scan(u, 'ring')
+      const [{ id: first }] = await scanSessions(), { id: made } = await splitScanSession((await ids())[1])
+      expect(await sessions()).toEqual(['Session 2 open', 'Session 1'])
+      expect([await cardsOf(first), await cardsOf(made)]).toEqual([['a'], ['b', 'c']])
+      await joinScanSessions(made, first)
+      expect(await sessions()).toEqual(['Session 1 open'])
+      expect(await cardsOf(first)).toEqual(['a', 'b', 'c'])
+      await newScanSession()
+      scan('d', 'gix')
+      await splitScanSession((await ids())[2]) // of an old one: the open one stays open
+      expect(await sessions()).toEqual(['Session 3', 'Session 2 open', 'Session 1'])
     })
 
     it('refuses to add a card twice, or to bring back one that is done', async () => {
-      await startScanSession('One')
+      await newScanSession()
       scan('a', 'ring')
-      const [e] = await scansToAdd()
-      await acceptScans([e.photo.id], [])
+      await acceptScans(await ids(), plain, into)
       for (const to of ["state = 'pending', copy_no = NULL", "state = 'new', copy_no = NULL", "state = 'skipped'", 'copy_no = copy_no + 1']) {
         expect(() => p.write(`UPDATE scan SET ${to}`), to).toThrow(/no longer waiting/)
       }
@@ -305,13 +346,13 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
   })
 
   describe('backup', () => {
-    const everything = () => ['copy', 'purchase_order', 'order_line', 'deck', 'deck_card', 'scan', 'scan_session', 'link_override', 'source_file', 'price_history', 'collection', 'copy_place', 'card_list', 'list_card']
+    const everything = () => ['copy', 'purchase_order', 'order_line', 'deck', 'deck_card', 'scan', 'scan_session', 'scan_guess', 'session_place', 'link_override', 'source_file', 'price_history', 'collection', 'copy_place', 'card_list', 'list_card']
       .map((t) => p.rows(`SELECT * FROM ${t}`))
     const fill = async () => {
       await importOrders('a.csv', [HEADER, twoRings, gix].join('\n'))
       await acceptPending()
       await importDeck({ name: 'Gix', text: '1 Sol Ring' })
-      await startScanSession('Pile')
+      await newScanSession()
       const binder = await makePlace('collection', 'Binder'), wants = await makePlace('list', 'Wants')
       await moveCards((await itemsForProduct(1))[0].nos, binder.id)
       await addCards('list', wants.id, [{ idProduct: 4, finish: 'any', quantity: 1, anyPrinting: true }])

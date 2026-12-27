@@ -9,6 +9,7 @@
 #include <opencv2/imgproc.hpp>
 
 #import <ImageIO/ImageIO.h>
+#import <UIKit/UIKit.h>
 
 #include <algorithm>
 #include <exception>
@@ -135,7 +136,8 @@ cv::Mat photo(CVPixelBufferRef buffer) {
 @property(readwrite) Verdict verdict;
 @property(readwrite) NSArray<CardVersion *> *versions;
 @property(readwrite) BOOL askVersion, nameDisagrees;
-@property(readwrite) NSArray<NSString *> *namesRead;
+@property(readwrite) NSArray<NSString *> *namesRead, *closest;
+@property(readwrite) NSArray<NSValue *> *corners;
 @property(readwrite) NSDictionary<NSString *, NSNumber *> *milliseconds;
 @property(readwrite) NSInteger picturesChecked, picturesDownloaded;
 @end
@@ -230,8 +232,14 @@ cv::Mat photo(CVPixelBufferRef buffer) {
             [versions addObject:version];
         }
         for (auto &n : found.names) [names addObject:text(n.name)];
+        NSMutableArray *closest = [NSMutableArray array], *corners = [NSMutableArray array];
+        for (auto &id : found.closest) [closest addObject:text(id)];
+        auto &lies = found.outline.empty() && !found.versions.empty() ? found.versions[0].corners : found.outline;
+        for (auto &c : lies) [corners addObject:[NSValue valueWithCGPoint:CGPointMake(c.x, c.y)]];
         result.versions = versions;
         result.namesRead = names;
+        result.closest = closest;
+        result.corners = corners;
         result.askVersion = found.askVersion;
         result.nameDisagrees = found.nameDisagrees;
         result.milliseconds = times;

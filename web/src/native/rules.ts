@@ -4,7 +4,7 @@
  * out, a number is a whole number unless it says Fraction, and an answer's type has a name.
  */
 import type {
-  CardTag, DeckBoard, DeckFormat, DeckImportReport, DeckPrinting, Finish, LinkCandidate, MoversView, PricePoint, ScanDeckTarget, ScanImportOutcome, SearchResult, Status,
+  CardTag, DeckBoard, DeckFormat, DeckImportReport, DeckPrinting, Finish, LinkCandidate, MoversView, PricePoint, SearchResult, Status,
 } from '../api/types'
 import type { GroupBy, SortBy } from '../lib/deck'
 import { SEARCH_SYNTAX, type SyntaxRow } from '../lib/searchSyntax'
@@ -19,7 +19,7 @@ import type { CardToAdd, Changed, Place, PlaceKind } from '../phone/places'
 import * as prices from '../phone/prices'
 import type { MoversAsked } from '../phone/prices'
 import * as scans from '../phone/scans'
-import type { ScansInto } from '../phone/scans'
+import type { ScanPlan, ScansAdded, ScansDeck, ScansHow, ScansInto } from '../phone/scans'
 import { status } from '../phone/shell'
 import { addView, type AddView } from './pages/add'
 import { cardView, type CardView } from './pages/card'
@@ -27,7 +27,7 @@ import { cards, setOf, type CardsAsked, type CardsFound } from './pages/cards'
 import { deckFinds, deckPage, deckTiles, type DeckFinds, type DeckPage, type DeckTile } from './pages/decks'
 import { home, type HomeView } from './pages/home'
 import { placeView, type PlaceView } from './pages/lists'
-import { scanned, scanPlan, type Scanned, type ScanPlan } from './pages/scans'
+import { scanFinds, scanned, scanToCheck, sessionPage, type ScanFind, type Scanned, type ScanToCheck, type SessionPage } from './pages/scans'
 import { tiles, type CardSeen, type Tile } from './pages/tiles'
 
 /** The number of what was just made. */
@@ -49,9 +49,13 @@ export interface Rules {
   deckPage(id: number, by: GroupBy, sort: SortBy): Promise<DeckPage>
   /** Cards to add to a deck, found as on the Cards page. */
   deckFinds(deck: number, asked: CardsAsked): Promise<DeckFinds>
-  /** Every scanned card that isn't in the collection yet. */
+  /** The sessions with scanned cards that aren't in a collection yet, and the cards of the open one. */
   scanned(): Promise<Scanned>
-  scanPlan(chosen: number[], repeatsToo: boolean, ownedToo: boolean): Promise<ScanPlan>
+  /** null when nothing waits in it any more. */
+  sessionPage(id: number): Promise<SessionPage | null>
+  /** What a scan could be. */
+  scanToCheck(id: number): Promise<ScanToCheck>
+  scanFinds(q: string): Promise<ScanFind[]>
   /** The top of the page of a collection or list; its cards come from `cards`. */
   placeView(kind: PlaceKind, id: number): Promise<PlaceView>
   addView(idProduct: number): Promise<AddView>
@@ -81,12 +85,19 @@ export interface Rules {
   history(idProduct: number, days?: number): Promise<PricePoint[]>
   movers(asked: MoversAsked): Promise<MoversView>
 
-  chooseCard(scan: number, printingId: string, finish: Finish | null, versionPicked?: boolean): Promise<void>
-  acceptScans(add: number[], skip: number[], deck?: ScanDeckTarget, remove?: number[], into?: ScansInto): Promise<ScanImportOutcome>
+  chooseCard(scan: number, printingId: string, finish: Finish | null): Promise<void>
   /** Off the list, without being added. */
-  skipScan(id: number): Promise<void>
-  /** All that still wait. */
-  removeScans(): Promise<void>
+  removeScans(ids: number[]): Promise<void>
+  newScanSession(): Promise<void>
+  openScanSession(id: number): Promise<void>
+  renameScanSession(id: number, name: string): Promise<void>
+  /** From this scan on. */
+  splitScanSession(scan: number): Promise<Made>
+  joinScanSessions(from: number, into: number): Promise<void>
+  /** With every card that waits in it. */
+  removeScanSession(id: number): Promise<void>
+  scanPlan(chosen: number[], how: ScansHow): Promise<ScanPlan>
+  acceptScans(chosen: number[], how: ScansHow, into: ScansInto, deck?: ScansDeck): Promise<ScansAdded>
 
   setDeckFormat(id: number, format: DeckFormat): Promise<void>
   importDeck(name: string, format: DeckFormat | null, text: string): Promise<DeckImportReport>
@@ -111,7 +122,7 @@ export interface Rules {
 export const rules: Rules = {
   status,
 
-  home, cards, setOf, tiles, cardView, deckTiles, deckPage, deckFinds, scanned, scanPlan, placeView, addView,
+  home, cards, setOf, tiles, cardView, deckTiles, deckPage, deckFinds, scanned, sessionPage, scanToCheck, scanFinds, placeView, addView,
   searchSyntax: () => Promise.resolve(SEARCH_SYNTAX),
 
   places: places.places,
@@ -132,9 +143,15 @@ export const rules: Rules = {
   history: prices.history,
   movers: prices.movers,
 
-  chooseCard: (id, printingId, finish, versionPicked) => scans.updateScan(id, { printingId, finish, versionPicked }),
-  skipScan: scans.skipScan,
+  chooseCard: scans.chooseCard,
   removeScans: scans.removeScans,
+  newScanSession: scans.newScanSession,
+  openScanSession: scans.openScanSession,
+  renameScanSession: scans.renameScanSession,
+  splitScanSession: scans.splitScanSession,
+  joinScanSessions: scans.joinScanSessions,
+  removeScanSession: scans.removeScanSession,
+  scanPlan: scans.scanPlan,
   acceptScans: scans.acceptScans,
 
   setDeckFormat: decks.setDeckFormat,

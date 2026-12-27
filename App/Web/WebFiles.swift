@@ -1,7 +1,7 @@
 import UniformTypeIdentifiers
 import WebKit
 
-/// Answers every address of the screens (fortmox://app/...): the app's own pages, card pictures and photos of scans.
+/// Answers every address of the screens (fortmox://app/...): the app's own pages and card pictures.
 @MainActor
 final class WebFiles: NSObject, WKURLSchemeHandler {
     static let scheme = "fortmox", start = URL(string: "fortmox://app/")!
@@ -36,7 +36,6 @@ final class WebFiles: NSObject, WKURLSchemeHandler {
             let type = UTType(filenameExtension: URL(string: address)?.pathExtension ?? "")?.preferredMIMEType ?? "image/webp"
             return Content(data: try await Pictures.file(address), type: type, keeps: true)
         }
-        if path.hasPrefix("/scans/") { return try await Self.read(Files.scans.appending(path: url.lastPathComponent)) }
         // an address without a file type is one of the screens' own
         return try await Self.read(url.pathExtension.isEmpty ? web.appending(path: "index.html") : web.appending(path: path))
     }

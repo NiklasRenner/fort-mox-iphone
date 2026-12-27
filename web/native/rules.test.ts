@@ -126,13 +126,24 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     p.write(`INSERT INTO scan_session (name, started_at) VALUES ('Now', '2026-01-01T10:00:00Z');
       INSERT INTO scan (uuid, taken_at, session_id, state) SELECT 'photo-' || value, '2026-01-01T10:00:00Z', (SELECT MAX(id) FROM scan_session), IIF(value = 3, 'new', 'pending') FROM json_each('[1, 2, 3]')`)
     const [a, b] = p.rows('SELECT id FROM scan ORDER BY id').map((r) => r.id)
-    await ask('chooseCard', a, 'ring', 'nonfoil', true)
-    await ask('skipScan', b)
-    expect(await ask('scanned')).toMatchObject({ ready: 1, valueCents: 100, cards: [{ reading: true, uuid: 'photo-3' }, { name: 'Sol Ring', printing: 'CMM 410', finish: 'nonfoil' }] })
-    expect(await ask('scanPlan', [a], false, false)).toEqual({ add: [], skip: [a], remove: [] })  // you have it already
-    expect(await ask('scanPlan', [a], false, true)).toEqual({ add: [a], skip: [], remove: [] })
-    expect(await ask('acceptScans', [a], [], { newName: 'Scanned' })).toMatchObject({ added: 1, deckCards: 1 })
-    await ask('removeScans')
+    await ask('removeScans', [b])
+    p.write("INSERT INTO scan_guess SELECT MIN(id), 'gix', 'Sol Ring' FROM scan")
+    expect(await ask('scanToCheck', a)).toMatchObject({ card: { state: 'card' }, options: [{ name: 'Gix, Yawgmoth Praetor', label: 'BRO 95', valueCents: 100 }], search: 'Sol Ring' })
+    expect(await ask('scanFinds', 'ring')).toMatchObject([{ name: 'Sol Ring', printings: [{ printingId: 'ring' }] }])
+    await ask('chooseCard', a, 'ring', 'nonfoil')
+    expect(await ask('scanned')).toMatchObject({
+      count: 2, session: { name: 'Now', open: true, cards: 2, toCheck: 0, valueCents: 100 }, cards: [{ state: 'reading', uuid: 'photo-3' }, { state: 'ready', name: 'Sol Ring', printing: 'CMM 410', finish: 'nonfoil' }],
+    })
+    const { id: next } = await ask('splitScanSession', a) as { id: number }, { sessions: [{ id: now }] } = await ask('scanned') as { sessions: { id: number }[] }
+    await ask('renameScanSession', next, 'Next')
+    await ask('newScanSession')
+    await ask('openScanSession', now)
+    expect(await ask('sessionPage', next)).toMatchObject({ session: { name: 'Next', cards: 2 }, deckName: 'Next', leaders: [], collectionId: null })
+    const how = { repeatsToo: false, owned: 'leave' }
+    expect(await ask('scanPlan', [a], how)).toEqual({ adds: 0, twice: 0, have: 1 })
+    expect(await ask('acceptScans', [a], { ...how, owned: 'again' }, { collection: 1, condition: 'NM' }, { name: 'Scanned', commanders: [] })).toMatchObject({ added: 1, moved: 0 })
+    await ask('joinScanSessions', next, now)
+    await ask('removeScanSession', now)
 
     expect(await ask('cloudAt', 'cards')).toBeNull()
     expect(await ask('cloudAt', 'github.com/you/cards')).toMatchObject({ name: 'github.com/you/cards' })

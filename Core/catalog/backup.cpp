@@ -9,7 +9,7 @@ namespace backup {
 namespace {
 
 /// Every table of yours, those that others point to first. done_change and cloud stay out: they are about this phone, not your cards.
-const char* const TABLES[] = {"source_file", "purchase_order", "order_line", "collection", "copy", "copy_place", "copy_order", "card_list", "list_card", "deck", "deck_uid", "deck_card", "link_override", "price_history", "scan_session", "scan"};
+const char* const TABLES[] = {"source_file", "purchase_order", "order_line", "collection", "copy", "copy_place", "copy_order", "card_list", "list_card", "deck", "deck_uid", "deck_card", "link_override", "price_history", "scan_session", "scan", "scan_guess", "session_place"};
 /// Without these it isn't a copy of a collection.
 const char* const NEEDED[] = {"copy", "deck", "deck_card", "purchase_order", "order_line"};
 

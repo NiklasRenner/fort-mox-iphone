@@ -47,7 +47,7 @@ struct CardScreen: View {
                 .opacity(view.idProduct == id ? 1 : 0.35)
             }
         }
-        .pageBar(BarLook(place, adds: true), onAdd: { if view?.idProduct == id { sheet = .add } })
+        .pageBar(BarLook(place, right: .add), onAdd: { if view?.idProduct == id { sheet = .add } })
         .reading(id) {
             if view != nil, view?.idProduct != id { try await Task.sleep(for: .milliseconds(80)) }  // while swiping past cards
             let read = try await shell.rules.cardView(id)
@@ -423,7 +423,7 @@ private struct CardCopies: View {
     private func remove(_ nos: [Int], _ kind: PlaceKind, _ row: CopyRow) {
         act {
             let done = try await shell.rules.removeCards(kind, nos: nos)
-            navigator.notice = Notice(text: "Removed \(done.count > 1 ? "\(done.count) " : "")from \(row.place)", undo: done.undo)
+            navigator.notice = Notice(text: "Removed \(done.count > 1 ? "\(done.count) " : "")from \(row.place)", action: .undo(done.undo))
         }
     }
 }

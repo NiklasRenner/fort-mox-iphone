@@ -43,8 +43,9 @@ a deck or a price: the database does that.
 - `Navigator` says which page is open: four tabs with a stack each, and one `Cover` over everything. `Navigator.target` is where + adds to.
 - `App/Bar` is the one bar over all pages and the scanner: what it holds (`BarState`, told by each page with `.pageBar`), how it moves (`BarMotion`, only
   numbers), how it is drawn (`FlowBar`), and the finger that swipes back (`BackSwipe`).
-- A scan is a row that goes from `new` to `pending` to `added` or `skipped`, and never back. `App/Scanner` makes it and says once what it saw;
-  after that only `web/src/phone/scans.ts` changes it.
+- A scan is a row that goes from `new` to `pending` to `added` or `skipped`, and never back. `App/Scanner` makes it and says once what it saw, also what
+  it might be when it isn't sure (`scan_guess`); after that only `web/src/phone/scans.ts` changes it. Each belongs to a session. One session is open and gets
+  the new scans; it exists as long as it has cards that wait. `sessionPage` shows it, `CheckScreen` fixes what wasn't recognised, `acceptScans` adds it.
 - `App/Check` is only in the app that runs in the simulator.
 
 - The cloud backup is a git repository of yours, on any server with SSH. Each phone has its own key. Its text files are written and read by
@@ -52,7 +53,7 @@ a deck or a price: the database does that.
   steps, and `App/Cloud.swift` says when. Orders never go in: a bought card has a hash of its order line (`bought_copy` in `mine.sql`), by which
   an order that is read later finds it. A new kind of line or field that older phones can't keep needs a higher `format`.
 
-Still web pages: Settings (`/settings/...`) and adding scans to a deck (`/scan/add`). They lie over the native pages in one web view (`App/Web`).
+Still web pages: Settings (`/settings/...`). They lie over the native pages in one web view (`App/Web`).
 When they are native too, `App/Web` can go, and all of `web/` but `src/phone`, `src/native`, `native`, `dev` and what these use of `src/lib`.
 
 ## Builds

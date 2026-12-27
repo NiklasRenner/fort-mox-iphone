@@ -32,6 +32,8 @@ struct Destination {
 struct DestinationFields: View {
     @Binding var destination: Destination
     var kinds = PlaceKind.allCases
+    /// There is a + for a new one.
+    var makes = true
     @State private var making = false
 
     var body: some View {
@@ -54,7 +56,7 @@ struct DestinationFields: View {
                     .scrollIndicators(.hidden).contentMargins(.leading, Screen.margin, for: .scrollContent)
                     .onChange(of: destination.chosen?.key, initial: true) { if let key = destination.chosen?.key { reader.scrollTo(key) } }
                 }
-                RoundButton(.plus, "New \(destination.kind.word)") { making = true }.padding(.trailing, Screen.margin)
+                if makes { RoundButton(.plus, "New \(destination.kind.word)") { making = true }.padding(.trailing, Screen.margin) }
             }
         }
         .newPlace($making, destination.kind) { destination.choose($0) }

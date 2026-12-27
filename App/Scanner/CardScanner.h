@@ -18,6 +18,10 @@ typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 @property(readonly) NSArray<CardVersion *> *versions;
 @property(readonly) BOOL askVersion, nameDisagrees;
 @property(readonly) NSArray<NSString *> *namesRead;
+/// When it isn't sure: Scryfall's ids of the printings it could best be.
+@property(readonly) NSArray<NSString *> *closest;
+/// Where the card lies in the photo, from its top left corner clockwise, as CGPoints; empty when that isn't clear.
+@property(readonly) NSArray<NSValue *> *corners;
 /// Per step, and "total".
 @property(readonly) NSDictionary<NSString *, NSNumber *> *milliseconds;
 @property(readonly) NSInteger picturesChecked, picturesDownloaded;

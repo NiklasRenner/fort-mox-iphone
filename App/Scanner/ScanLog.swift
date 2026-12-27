@@ -51,7 +51,9 @@ enum ScanLog {
     static let folder = Files.scans, daysKept = 14.0
     private static let file = folder.appending(path: "scans.json")
 
-    static func photo(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString).jpg") }
+    static func photo(_ id: String) -> URL { folder.appending(path: "\(id).jpg") }
+    /// Only the card, cut out of the photo and straight. Not there when it wasn't clear where the card lies.
+    static func card(_ id: String) -> URL { folder.appending(path: "\(id)-card.jpg") }
 
     static func load() -> [ScanRecord] {
         guard let data = try? Data(contentsOf: file) else { return [] }
@@ -68,7 +70,7 @@ enum ScanLog {
         let kept = records.filter { waiting.contains($0.id.uuidString) || Date.now.timeIntervalSince($0.date) < daysKept * 24 * 3600 }
         let names = waiting.union(kept.map(\.id.uuidString))
         for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        where file.pathExtension == "jpg" && !names.contains(file.deletingPathExtension().lastPathComponent) {
+        where file.pathExtension == "jpg" && !names.contains(String(file.lastPathComponent.prefix(UUID().uuidString.count))) {
             try? FileManager.default.removeItem(at: file)
         }
         return kept

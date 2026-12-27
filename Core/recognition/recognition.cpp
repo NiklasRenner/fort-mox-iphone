@@ -14,6 +14,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 
 namespace fortmox {
@@ -40,6 +41,8 @@ constexpr double NAME_READ = .9, NAME_AGREES = .8;
 constexpr double CLEARLY = 1.5;          // times `sure`: no need to check the rest
 const cv::Size TITLE_CARD(976, 1360);    // the card flattened large enough to read its title
 constexpr int TITLE_HEIGHT = 224;
+constexpr int HARDLY = 12;                // so few details agree in pictures of different cards too
+constexpr size_t CLOSEST = 10, OF_ONE_CARD = 4;
 constexpr size_t PRINTINGS_PER_NAME = 40, KEPT_REFERENCES = 400;
 constexpr size_t AT_ONCE = 3;             // pictures compared side by side
 
@@ -146,6 +149,25 @@ struct Recognizer::Impl {
     bool wasRead(const std::string& key, const std::vector<ReadName>& read, double least) const {
         auto* c = card(key);
         return std::any_of(read.begin(), read.end(), [&](auto& n) { return n.score >= least && (n.name == c->name || n.name == c->flavorName); });
+    }
+
+    /// First the cards whose name was read, then those that share details with the photo. Looking alike says too little:
+    /// measured on 80 spoiled photos, the right card was among those 3 times in 500.
+    std::vector<std::string> closest(const Result& r) const {
+        auto read = [&](const Candidate& c) { return wasRead(c.key, r.names, NAME_AGREES); };
+        std::vector<Candidate> likely;
+        std::copy_if(r.checked.begin(), r.checked.end(), std::back_inserter(likely), [&](auto& c) { return c.inliers >= HARDLY || read(c); });
+        std::stable_sort(likely.begin(), likely.end(), [&](auto& a, auto& b) {
+            return std::make_tuple(read(a), a.inliers, a.similarity) > std::make_tuple(read(b), b.inliers, b.similarity);
+        });
+        std::vector<std::string> out;
+        for (auto& c : likely) {
+            auto id = printingOf(c.key);
+            if (out.size() == CLOSEST) break;
+            if (std::find(out.begin(), out.end(), id) != out.end()) continue;
+            if ((size_t)std::count_if(out.begin(), out.end(), [&](auto& o) { return sameCard(o, id); }) < OF_ONE_CARD) out.push_back(id);
+        }
+        return out;
     }
 
     void decide(Result& r) const {
@@ -330,6 +352,8 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide, const
         r.nameDisagrees = other && !agrees && !my.wasRead(best.key, r.names, NAME_AGREES);
         if (r.nameDisagrees) r.verdict = Verdict::Maybe;
     }
+
+    if (r.verdict != Verdict::Sure) r.closest = my.closest(r);
 
     // 5. which version of the card?
     timed("version", [&] {

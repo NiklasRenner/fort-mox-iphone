@@ -92,7 +92,7 @@ struct AddSheet: View {
         act {
             let added = try await shell.rules.addCards(place.kind, id: place.id, cards: [card], got: got)
             navigator.added(to: place.key)
-            navigator.notice = Notice(text: "Added \(amount > 1 ? "\(amount) " : "")to \(place.name)", undo: added.undo)
+            navigator.notice = Notice(text: "Added \(amount > 1 ? "\(amount) " : "")to \(place.name)", action: .undo(added.undo))
             dismiss()
             done()
         }
@@ -358,7 +358,7 @@ struct AddManySheet: View {
         act {
             let added = try await shell.rules.addCards(kind, id: place.id, cards: cards, got: got)
             navigator.added(to: place.key)
-            navigator.notice = Notice(text: "Added \(Format.plural(added.count, "card")) to \(place.name)", undo: added.undo)
+            navigator.notice = Notice(text: "Added \(Format.plural(added.count, "card")) to \(place.name)", action: .undo(added.undo))
             dismiss()
             done()
         }

@@ -52,14 +52,16 @@ final class BarState {
 struct BarLook: Equatable {
     enum Middle: Equatable {
         case nothing
-        /// `filters`: how many are on.
-        case search(String, filters: Int)
+        /// `filters`: how many are on; nil where there are none to set.
+        case search(String, filters: Int?)
         /// Where you are in a row of cards: "Your search", "28 of 120".
         case place(String, String)
         /// You are selecting: how many cards, and what you can do with them, by name.
         case selected(Int, [Action])
-        /// `ready`: how many of the scanned cards can be added.
-        case scanner(Scanning, ready: Int)
+        /// `count`: how many cards are scanned and not added yet.
+        case scanner(Scanning, count: Int)
+        /// The page of a scan session. `ready`: how many of its cards can be added.
+        case session(ready: Int)
 
         struct Action: Equatable {
             let name: String, icon: Icon
@@ -71,34 +73,43 @@ struct BarLook: Equatable {
             return .place(list.name, "\(Format.count(index + 1)) of \(Format.count(list.count))")
         }
     }
+    /// The round button at the right.
+    enum Right: Equatable { case nothing, add, next }
     var middle = Middle.nothing
-    /// There is a + at the right.
-    var adds = false
+    var right = Right.nothing
 
     init(_ key: BarKey) {
         switch key {
         case .first: self.init()
         case .page(_, let route): self.init(route)
-        case .scanner: self.init(.scanner(.hint(""), ready: 0))
+        case .scanner: self.init(.scanner(.hint(""), count: 0))
         }
     }
     /// Until the page has said it itself, which is when it is built: the bar already moves then. Where this guesses wrong, it jumps.
     private init(_ route: Route) {
         switch route {
         case .cloud: break
-        case .card(let id, let foil, let list): (middle, adds) = (.among(list, at: list?.place(of: id, foil: foil)), true)
-        case .deck: adds = true
-        case .cards(let asked): (middle, adds) = (.search(asked.q, filters: asked.active), true)
-        case .place: (middle, adds) = (.search("", filters: 0), true)
+        case .card(let id, let foil, let list): (middle, right) = (.among(list, at: list?.place(of: id, foil: foil)), .add)
+        case .deck: right = .add
+        case .cards(let asked): (middle, right) = (.search(asked.q, filters: asked.active), .add)
+        case .place: (middle, right) = (.search("", filters: 0), .add)
         case .adding: middle = .search("", filters: 0)
+        case .session(_, let ready): middle = .session(ready: ready)
+        case .checking(_, let scan): (middle, right) = (.search("", filters: nil), scan == nil ? .next : .nothing)
         }
     }
-    init(_ middle: Middle = .nothing, adds: Bool = false) { (self.middle, self.adds) = (middle, adds) }
+    init(_ middle: Middle = .nothing, right: Right = .nothing) { (self.middle, self.right) = (middle, right) }
 
     /// How many cards you selected; nil while you aren't selecting.
     var selected: Int? { if case .selected(let count, _) = middle { count } else { nil } }
     /// How many scanned cards the button at the right adds; nil where it does something else.
-    var ready: Int? { if case .scanner(_, let ready) = middle { ready } else { nil } }
+    var ready: Int? {
+        switch middle {
+        case .scanner(_, let count): count
+        case .session(let ready): ready
+        case .nothing, .search, .place, .selected: nil
+        }
+    }
 }
 
 /// What the scanner says in the bar.
@@ -107,7 +118,7 @@ enum Scanning: Equatable {
     case hint(String)
     /// The last card, with its photo until it is known.
     case latest(ScannedCard, photo: CGImage?)
-    /// Every scanned card is listed above the bar.
+    /// The cards of this session are listed above the bar.
     case list
 }
 

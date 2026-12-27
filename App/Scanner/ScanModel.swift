@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// The scanner. A card counts the moment its photo is taken: it is saved, shown, and you can lay down the next one. Which card
@@ -106,12 +107,12 @@ final class ScanModel {
         var lost: String?
         do {
             try Files.make(ScanLog.folder)
-            try photo.jpeg.write(to: ScanLog.photo(photo.id))
+            try photo.jpeg.write(to: ScanLog.photo(photo.id.uuidString))
         } catch { lost = "The photo wasn't saved: \(error.localizedDescription)" }
         let now = Date.now
         save(id: "scan \(photo.id.uuidString)", [
             ("INSERT INTO scan_session (name, started_at) SELECT :name, :now WHERE NOT EXISTS (SELECT 1 FROM scan_session WHERE ended_at IS NULL)",
-             ["name": now.formatted(.dateTime.day().month().hour().minute().locale(Locale(identifier: "da_DK"))), "now": now.ISO8601Format()]),
+             ["name": "", "now": now.ISO8601Format()]),
             ("INSERT INTO scan (uuid, session_id, taken_at, state) VALUES (:uuid, (SELECT MAX(id) FROM scan_session WHERE ended_at IS NULL), :now, 'new')",
              ["uuid": photo.id.uuidString, "now": now.ISO8601Format()]),
         ])
@@ -149,7 +150,7 @@ final class ScanModel {
     func resume() {
         let rows = (try? vault.rows("SELECT uuid FROM scan WHERE state = 'new' ORDER BY id")) ?? []
         for id in rows.compactMap({ ($0["uuid"] as? String).flatMap(UUID.init) }) where !work.contains(where: { $0.id == id }) {
-            work.append(Work(id: id, photos: (try? Data(contentsOf: ScanLog.photo(id))).map { [CardPhoto(id: id, jpeg: $0, outline: nil)] } ?? []))
+            work.append(Work(id: id, photos: (try? Data(contentsOf: ScanLog.photo(id.uuidString))).map { [CardPhoto(id: id, jpeg: $0, outline: nil)] } ?? []))
         }
         recognizeWaiting()
     }
@@ -172,7 +173,7 @@ final class ScanModel {
                 }
                 let found = await recognize(next.id, SendableScanner(value: scanner))
                 let done = work.removeFirst()  // it may have got more photos meanwhile
-                settle(done.id, found, done.photos.first, after: Date.now.timeIntervalSince(done.since) * 1000)
+                settle(done.id, found.result, found.card, done.photos.first, after: Date.now.timeIntervalSince(done.since) * 1000)
             }
         }
     }
@@ -181,25 +182,31 @@ final class ScanModel {
     private func waits(_ id: UUID) -> Bool { (try? vault.rows("SELECT 1 FROM scan WHERE uuid = :uuid AND state = 'new'", ["uuid": id.uuidString]))?.isEmpty == false }
 
     /// Looks at the photos of a card until one is clear, else takes the best answer.
-    private func recognize(_ id: UUID, _ scanner: SendableScanner) async -> ScanResult? {
-        var best: ScanResult?, tried = 0
+    private func recognize(_ id: UUID, _ scanner: SendableScanner) async -> Recognized {
+        var best: ScanResult?, seenIn: CardPhoto?, tried = 0
         while let photo = work.first(where: { $0.id == id })?.photos.dropFirst(tried).first {
             tried += 1
-            let result = await Task.detached(priority: .userInitiated) { SendableResult(value: try? scanner.value.recognize(photo.jpeg, outline: photo.outline)) }.value.value
-            guard let result else { continue }
-            if best.map({ result.isBetter(than: $0) }) ?? true { best = result }
+            let found = await Task.detached(priority: .userInitiated) { Recognized(result: try? scanner.value.recognize(photo.jpeg, outline: photo.outline)) }.value
+            guard let result = found.result else { continue }
+            if best.map({ result.isBetter(than: $0) }) ?? true { (best, seenIn) = (result, photo) }
             if best!.isClear { break }
         }
-        return best
+        let answer = Recognized(result: best)
+        return await Task.detached(priority: .userInitiated) { [seenIn] in Recognized(result: answer.result, card: seenIn.flatMap { answer.result?.cardAlone(in: $0.jpeg) }) }.value
     }
 
     /// Nothing happens when you removed the card meanwhile.
-    private func settle(_ id: UUID, _ result: ScanResult?, _ photo: CardPhoto?, after milliseconds: Double) {
+    private func settle(_ id: UUID, _ result: ScanResult?, _ card: Data?, _ photo: CardPhoto?, after milliseconds: Double) {
         let record = ScanRecord(id, result, photo, settings, answered: milliseconds)
-        let options = record.choices
+        let sure = record.verdict == .sure, options = sure ? record.choices : [], guesses = sure ? [] : result?.closest ?? []
+        func listed(_ printings: [String]) -> Any { printings.isEmpty ? NSNull() : printings.joined(separator: ",") }
+        try? card?.write(to: ScanLog.card(id.uuidString))
         let changed = save(id: "known \(id.uuidString)", [
             ("UPDATE scan SET state = 'pending', printing_id = :printing, version_options = :options WHERE uuid = :uuid AND state = 'new'",
-             ["uuid": id.uuidString, "printing": record.versions.first?.printing ?? NSNull(), "options": options.isEmpty ? NSNull() : options.joined(separator: ",")]),
+             ["uuid": id.uuidString, "printing": listed(sure ? [record.versions.first?.printing].compactMap { $0 } : []), "options": listed(options)]),
+            // what it isn't sure of is yours to say, but it helps
+            ("INSERT OR IGNORE INTO scan_guess (scan_id, printings, name) SELECT id, :guesses, :name FROM scan WHERE uuid = :uuid AND state = 'pending' AND :sure = 0",
+             ["uuid": id.uuidString, "guesses": listed(guesses), "name": result?.namesRead.first ?? NSNull(), "sure": sure ? 1 : 0]),
         ])
         guard changed?.first == 1 else { return }
         records.append(record)
@@ -256,10 +263,24 @@ struct SendableScanner: @unchecked Sendable {
     }
 }
 
-private struct SendableResult: @unchecked Sendable { let value: ScanResult? }
+private struct Recognized: @unchecked Sendable {
+    let result: ScanResult?
+    /// The card cut out of the photo, as a JPEG.
+    var card: Data?
+}
 
 private extension ScanResult {
     var isClear: Bool { verdict == .sure && !askVersion && !nameDisagrees }
+
+    /// Only the card, as if you looked at it from straight above.
+    func cardAlone(in photo: Data) -> Data? {
+        guard corners.count == 4, let picture = CIImage(data: photo) else { return nil }
+        let at = corners.map(\.cgPointValue).map { CGPoint(x: $0.x, y: picture.extent.height - $0.y) }  // CIImage counts from the bottom
+        let cut = CIFilter.perspectiveCorrection()
+        (cut.inputImage, cut.topLeft, cut.topRight, cut.bottomRight, cut.bottomLeft) = (picture, at[0], at[1], at[2], at[3])
+        guard let card = cut.outputImage, let colours = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CIContext().jpegRepresentation(of: card, colorSpace: colours)
+    }
 
     /// Another photo may settle which version it is, but not overrule a card that was sure.
     func isBetter(than other: ScanResult) -> Bool {

@@ -17,7 +17,6 @@ vi.mock('./pages/OrdersPage', () => stub('orders'))
 vi.mock('./pages/OrderPage', () => ({ default: function Order() { return <p>order {useParams().id} {useLocation().pathname}</p> } }))
 vi.mock('./pages/CardDataPage', () => stub('card-data'))
 vi.mock('./pages/BackupPage', () => stub('backup'))
-vi.mock('./pages/ScanAddPage', () => stub('add'))
 
 function at(path: string) {
   render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
@@ -30,7 +29,6 @@ describe('routes', () => {
     ['/settings', 'data /settings/data'],
     ['/settings/orders/42', 'order 42 /settings/orders/42'],
     ['/settings/backup', 'backup /settings/backup'],
-    ['/scan/add', 'add /scan/add'],
   ])('%s shows the right page', (path, text) => {
     at(path)
     expect(screen.getByText(text)).toBeTruthy()

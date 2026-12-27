@@ -48,6 +48,10 @@ enum Route: Hashable {
     case adding(PlaceKey?)
     /// The cloud backup.
     case cloud
+    /// The cards of a scan session. `ready`: how many could be added when it was opened.
+    case session(Int, ready: Int)
+    /// The cards of a session that need you, one after the other; or only this scan of it.
+    case checking(session: Int, scan: Int? = nil)
 
     /// The collection, list or deck it is about.
     var place: PlaceKey? {
@@ -55,7 +59,7 @@ enum Route: Hashable {
         case .place(let place): place
         case .deck(let id): PlaceKey(kind: .deck, id: id)
         case .adding(let place): place
-        case .card, .cards, .cloud: nil
+        case .card, .cards, .cloud, .session, .checking: nil
         }
     }
 }
@@ -69,8 +73,20 @@ struct PlaceKey: Hashable, Codable {
 struct Notice: Identifiable, Equatable {
     let id = UUID()
     let text: String
-    /// Takes it back, for Rules.undo.
-    var undo: String?
+    var action: Action?
+
+    enum Action: Equatable {
+        /// Takes it back, for Rules.undo.
+        case undo(String)
+        case openDeck(Int)
+
+        var name: String {
+            switch self {
+            case .undo: "Undo"
+            case .openDeck: "Open deck"
+            }
+        }
+    }
 }
 
 /// One of the pages that are still made as a web page, by its path, e.g. "/settings/data".
@@ -161,10 +177,15 @@ final class Navigator {
 
     func back() { if paths[tab]?.isEmpty == false { paths[tab]?.removeLast() } }
 
+    /// Closes this page and the ones on top of it, when it has nothing to show any more.
+    func leave(_ route: Route) {
+        for (tab, path) in paths { if let at = path.firstIndex(of: route) { paths[tab] = Array(path[..<at]) } }
+    }
+
     func push(_ route: Route) {
         switch route {
         case .place, .deck: choseLast = false
-        case .card, .cards, .adding, .cloud: break
+        case .card, .cards, .adding, .cloud, .session, .checking: break
         }
         paths[tab, default: []].append(route)
     }

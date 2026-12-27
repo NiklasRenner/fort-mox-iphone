@@ -79,6 +79,8 @@ struct RootView: View {
                         case .card(let id, let foil, let list): CardScreen(id: id, foil: foil, list: list)
                         case .deck(let id): DeckScreen(id: id)
                         case .cloud: CloudScreen(cloud: shell.cloud)
+                        case .session(let id, _): SessionScreen(id: id, route: route)
+                        case .checking(let session, let scan): CheckScreen(session: session, only: scan, route: route)
                         case .cards(let asked): CardsScreen(asked: asked, kind: .search)
                         case .place(let place): CardsScreen(asked: .of(place), kind: .place(place))
                         case .adding(let place?) where place.kind == .deck: DeckFindScreen(deck: place.id)

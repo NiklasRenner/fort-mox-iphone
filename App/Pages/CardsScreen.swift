@@ -71,7 +71,7 @@ struct CardsScreen: View {
             .padding(.top, place == nil ? 42 : 22)
         }
         .scrollDismissesKeyboard(.immediately)
-        .pageBar(BarLook(.search(asked.q, filters: asked.active), adds: kind != .tab && !adding), text: $asked.q, onFilter: { sheet = .filters }, onAdd: add, selecting: selected.map { cards in
+        .pageBar(BarLook(.search(asked.q, filters: asked.active), right: kind != .tab && !adding ? .add : .nothing), text: $asked.q, onFilter: { sheet = .filters }, onAdd: add, selecting: selected.map { cards in
             Selecting(count: cards.count, actions: selectActions, onAll: { selected = Dictionary(list.tiles.map { ($0.id, $0) }) { a, _ in a } }, onClose: { withAnimation(.snappy(duration: 0.2)) { selected = nil } })
         })
         .reading(asked) {
@@ -161,7 +161,7 @@ struct CardsScreen: View {
             act {
                 let done = try await shell.rules.removeCards(kind, nos: nos)
                 selected = nil
-                navigator.notice = Notice(text: "Removed \(Format.plural(done.count, "card"))", undo: done.undo)
+                navigator.notice = Notice(text: "Removed \(Format.plural(done.count, "card"))", action: .undo(done.undo))
             }
         }]
     }
@@ -177,7 +177,7 @@ struct CardsScreen: View {
                 act {
                     let done = try await shell.rules.moveCards(nos, to: to.id)
                     selected = nil
-                    navigator.notice = Notice(text: "Moved \(Format.plural(done.count, "card")) to \(to.name)", undo: done.undo)
+                    navigator.notice = Notice(text: "Moved \(Format.plural(done.count, "card")) to \(to.name)", action: .undo(done.undo))
                 }
             }
         case .cover: if let place { CoverSheet(place: place, tiles: list.tiles) }

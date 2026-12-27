@@ -6,7 +6,6 @@ import CardDataPage from './pages/CardDataPage'
 import DataPage from './pages/DataPage'
 import OrderPage from './pages/OrderPage'
 import OrdersPage from './pages/OrdersPage'
-import ScanAddPage from './pages/ScanAddPage'
 import { useScrollPlace } from './lib/useScrollPlace'
 
 /** The pages that are still made as web pages. The app has all others itself (App/Pages), see phone/shell.ts. */
@@ -15,7 +14,6 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route path="scan/add" element={<ScanAddPage />} />
         <Route path="settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="data" replace />} />
           <Route path="data" element={<DataPage />} />

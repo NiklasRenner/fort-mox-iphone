@@ -34,7 +34,7 @@ struct DeckScreen: View {
                 if stats { DeckStats(page: page) } else { cards(page) }
             }
         }
-        .pageBar(BarLook(adds: true), onAdd: { navigator.push(.adding(PlaceKey(kind: .deck, id: id))) }, selecting: selecting)
+        .pageBar(BarLook(right: .add), onAdd: { navigator.push(.adding(PlaceKey(kind: .deck, id: id))) }, selecting: selecting)
         .reading(Order(group: group, sort: sort)) {
             let read = try await shell.rules.deckPage(id, by: group, sort: sort)
             try Task.checkCancellation()
@@ -160,7 +160,7 @@ struct DeckScreen: View {
         act {
             let done = try await work()
             selected = nil
-            navigator.notice = Notice(text: "\(word) \(Format.plural(done.count, "card"))", undo: done.undo)
+            navigator.notice = Notice(text: "\(word) \(Format.plural(done.count, "card"))", action: .undo(done.undo))
         }
     }
 
