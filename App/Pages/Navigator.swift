@@ -41,6 +41,16 @@ enum Route: Hashable {
     case place(PlaceKey)
     /// The cards there are, to add some of them to a place.
     case adding(PlaceKey?)
+
+    /// The collection, list or deck it is about.
+    var place: PlaceKey? {
+        switch self {
+        case .place(let place): place
+        case .deck(let id): PlaceKey(kind: .deck, id: id)
+        case .adding(let place): place
+        case .card, .cards: nil
+        }
+    }
 }
 
 /// A collection, a list or a deck.
@@ -64,15 +74,24 @@ enum Cover: Identifiable, Hashable {
     var id: Self { self }
 }
 
+/// Something small that this phone remembers. What matters is in the database, which has a backup.
+private struct Kept<Value: Codable> {
+    private let key: String
+    var value: Value { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) } }
+
+    init(_ key: String, _ usual: Value) {
+        self.key = key
+        value = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } ?? usual
+    }
+}
+
 /// Which page is open. Each tab remembers its own.
 @MainActor @Observable
 final class Navigator {
     private(set) var tab = Tab.home
     var paths: [Tab: [Route]] = [:] {
         didSet {
-            guard paths != oldValue else { return }
-            (typing, swipe, switched) = (false, nil, false)
-            bars = bars.filter { key, _ in key.route.map { paths[key.tab]?.contains($0) == true } ?? true }
+            if paths != oldValue { bar.pagesChanged(open: isOpen) }
         }
     }
     /// Tabs that have been opened, so that the others don't read anything yet.
@@ -82,70 +101,32 @@ final class Navigator {
     var cover: Cover?
     var notice: Notice?
 
-    // MARK: the bar over the pages
-
-    /// What each open page said its bar holds.
-    private(set) var bars: [BarKey: PageBar] = [:]
-    /// The keyboard is up for the bar's search field, or should come up.
-    var typing = false
-    /// You are swiping back to the page behind; `leaving` once you let go and that goes on by itself.
-    enum Swipe: Equatable {
-        case dragging(Double), leaving
-        var part: Double? { if case .dragging(let part) = self { part } else { nil } }
-    }
-    var swipe: Swipe?
-    /// The last thing that changed the bar's page was another tab.
-    private(set) var switched = false
-
+    /// The bar over the pages.
+    let bar = BarState()
     var barInFront: BarKey { BarKey(tab: tab, route: paths[tab]?.last) }
     var barBehind: BarKey { BarKey(tab: tab, route: paths[tab]?.dropLast().last) }
-    func look(_ key: BarKey) -> BarLook { bars[key]?.look ?? BarLook(key.route) }
-
-    func say(_ bar: PageBar, for key: BarKey) {
-        guard key.route.map({ paths[key.tab]?.contains($0) == true }) ?? true else { return }  // it is on its way out
-        bars[key] = bar
-    }
-
-    /// The field shows it at once; the page follows.
-    func typed(_ text: String, for key: BarKey) {
-        if case .search(_, let filters) = bars[key]?.look.middle { bars[key]?.look.middle = .search(text, filters: filters) }
-        bars[key]?.onType(text)
-    }
+    private func isOpen(_ page: BarKey) -> Bool { page.route.map { paths[page.tab]?.contains($0) == true } ?? true }
+    /// A page that is on its way out has nothing to say any more.
+    func say(_ look: PageBar, for page: BarKey) { if isOpen(page) { bar.say(look, for: page) } }
 
     // MARK: where a card goes that you add
 
-    /// Where you put a card last.
-    private var last = UserDefaults.standard.data(forKey: "add.place").flatMap { try? JSONDecoder().decode(PlaceKey.self, from: $0) }
-    /// That was after you came to the page of a place.
-    private var instead = false
+    private var lastPlace = Kept<PlaceKey?>("add.place", nil)
+    /// You chose that after you came to the page of a place, so it comes before the place of the page.
+    private var choseLast = false
 
     /// The place whose page you came from, or the one you chose since then.
-    var target: PlaceKey? {
-        let from = instead ? nil : (paths[tab] ?? []).reversed().lazy.compactMap { route -> PlaceKey? in
-            switch route {
-            case .place(let place): place
-            case .deck(let id): PlaceKey(kind: .deck, id: id)
-            case .adding(let place): place
-            default: nil
-            }
-        }.first
-        return from ?? last
-    }
+    var target: PlaceKey? { (choseLast ? nil : paths[tab]?.reversed().lazy.compactMap(\.place).first) ?? lastPlace.value }
 
-    func added(to place: PlaceKey) {
-        (last, instead) = (place, true)
-        UserDefaults.standard.set(try? JSONEncoder().encode(place), forKey: "add.place")
-    }
+    func added(to place: PlaceKey) { (lastPlace.value, choseLast) = (place, true) }
 
     // MARK: cards you looked at
 
+    private var lastSeen = Kept<[CardSeen]>("cards.seen", [])
     /// Newest first. Only this phone knows them: they aren't in the backup.
-    private(set) var seen = UserDefaults.standard.data(forKey: "cards.seen").flatMap { try? JSONDecoder().decode([CardSeen].self, from: $0) } ?? []
+    var seen: [CardSeen] { lastSeen.value }
 
-    func saw(_ card: CardSeen) {
-        seen = Array(([card] + seen.filter { $0 != card }).prefix(20))
-        UserDefaults.standard.set(try? JSONEncoder().encode(seen), forKey: "cards.seen")
-    }
+    func saw(_ card: CardSeen) { lastSeen.value = Array(([card] + seen.filter { $0 != card }).prefix(20)) }
 
     // MARK: moving about
 
@@ -156,7 +137,8 @@ final class Navigator {
 
     func show(_ tab: Tab, _ path: [Route]? = nil) {
         visited.insert(tab)
-        (switched, instead) = (tab != self.tab, false)
+        choseLast = false
+        bar.tabShown(another: tab != self.tab)
         self.tab = tab
         if let path { paths[tab] = path }
     }
@@ -165,8 +147,8 @@ final class Navigator {
 
     func push(_ route: Route) {
         switch route {
-        case .place, .deck: instead = false
-        default: break
+        case .place, .deck: choseLast = false
+        case .card, .cards, .adding: break
         }
         paths[tab, default: []].append(route)
     }

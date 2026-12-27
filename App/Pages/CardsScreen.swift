@@ -71,10 +71,7 @@ struct CardsScreen: View {
             .padding(.top, place == nil ? 42 : 22)
         }
         .scrollDismissesKeyboard(.immediately)
-        .pageBar(BarLook(.search(asked.q, filters: asked.active), adds: kind != .tab && !adding, away: selected != nil), text: $asked.q, onFilter: {
-            navigator.typing = false
-            sheet = .filters
-        }, onAdd: add)
+        .pageBar(BarLook(.search(asked.q, filters: asked.active), adds: kind != .tab && !adding, away: selected != nil), text: $asked.q, onFilter: { sheet = .filters }, onAdd: add)
         .overlay(alignment: .bottom) {
             if let selected {
                 SelectBar(count: selected.count, onAll: { self.selected = Dictionary(list.tiles.map { ($0.id, $0) }) { a, _ in a } }, onClose: { withAnimation(.snappy(duration: 0.2)) { self.selected = nil } }, actions: selectActions)
@@ -140,7 +137,7 @@ struct CardsScreen: View {
     private var actions: TileActions {
         TileActions(selected: selected.map { Set($0.keys) }, onToggle: toggle, onHold: { tile in
             guard selected == nil else { return toggle(tile) }
-            navigator.typing = false
+            navigator.bar.typing = false
             withAnimation(.snappy(duration: 0.2)) { selected = [tile.id: tile] }
         }, onAdd: adding ? { sheet = .add($0) } : nil)
     }
@@ -192,7 +189,7 @@ struct CardsScreen: View {
 
     /// From a collection or list to all cards; a search is a page to add from already.
     private func add() {
-        navigator.typing = false
+        navigator.bar.typing = false
         if let place { navigator.push(.adding(place)) } else { withAnimation(.snappy(duration: 0.2)) { adding = true } }
     }
 
