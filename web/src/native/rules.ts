@@ -46,7 +46,7 @@ export interface Rules {
   searchSyntax(): Promise<SyntaxRow[]>
   deckTiles(): Promise<DeckTile[]>
   /** `q`: shows only the cards that this search finds. */
-  deckPage(id: number, by: GroupBy, sort: SortBy, q?: string): Promise<DeckPage>
+  deckPage(id: number, by: GroupBy, sort: SortBy): Promise<DeckPage>
   /** Cards to add to a deck, found as on the Cards page. */
   deckFinds(deck: number, asked: CardsAsked): Promise<DeckFinds>
   /** Every scanned card that isn't in the collection yet. */

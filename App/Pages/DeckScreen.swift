@@ -8,7 +8,6 @@ struct DeckScreen: View {
     @State private var renaming = Naming()
     @State private var deleting = false
     @State private var act = Act()
-    @State private var q = ""
     /// The rows you selected; nil while you aren't selecting.
     @State private var selected: Set<Int>?
     @State private var moving = false
@@ -23,7 +22,7 @@ struct DeckScreen: View {
         var id: String { "\(self)" }
     }
     private struct Order: Equatable {
-        let group: GroupBy, sort: SortBy, q: String
+        let group: GroupBy, sort: SortBy
     }
 
     var body: some View {
@@ -35,11 +34,9 @@ struct DeckScreen: View {
                 if stats { DeckStats(page: page) } else { cards(page) }
             }
         }
-        .scrollDismissesKeyboard(.immediately)
-        .pageBar(BarLook(.search(q, filters: nil), adds: true), text: $q, onAdd: { navigator.push(.adding(PlaceKey(kind: .deck, id: id))) }, selecting: selecting)
-        .reading(Order(group: group, sort: sort, q: q)) {
-            if page != nil, !q.isEmpty { try await CardsAsked.pause() }
-            let read = try await shell.rules.deckPage(id, by: group, sort: sort, q: q)
+        .pageBar(BarLook(adds: true), onAdd: { navigator.push(.adding(PlaceKey(kind: .deck, id: id))) }, selecting: selecting)
+        .reading(Order(group: group, sort: sort)) {
+            let read = try await shell.rules.deckPage(id, by: group, sort: sort)
             try Task.checkCancellation()
             page = read
         }
@@ -117,7 +114,7 @@ struct DeckScreen: View {
             } label: { Pill(title: Self.name(sort), icon: .down) }
         }
         .padding(.horizontal, Screen.margin).padding(.top, 12)
-        if page.sections.isEmpty { Text(q.isEmpty ? "No cards yet. Add some with +, or import a list from ⋯." : "None of the deck's cards match.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 30) }
+        if page.sections.isEmpty { Text("No cards yet. Add some with +, or import a list from ⋯.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 30) }
         LazyVStack(spacing: 0) {
             ForEach(page.sections, id: \.name) { section in
                 HStack {

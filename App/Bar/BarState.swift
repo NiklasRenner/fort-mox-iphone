@@ -52,8 +52,8 @@ final class BarState {
 struct BarLook: Equatable {
     enum Middle: Equatable {
         case nothing
-        /// `filters`: how many are on; nil when the page has none.
-        case search(String, filters: Int?)
+        /// `filters`: how many are on.
+        case search(String, filters: Int)
         /// Where you are in a row of cards: "Your search", "28 of 120".
         case place(String, String)
         /// You are selecting: how many cards, and what you can do with them, by name.
@@ -87,7 +87,7 @@ struct BarLook: Equatable {
         switch route {
         case .cloud: break
         case .card(let id, let foil, let list): (middle, adds) = (.among(list, at: list?.place(of: id, foil: foil)), true)
-        case .deck: (middle, adds) = (.search("", filters: nil), true)
+        case .deck: adds = true
         case .cards(let asked): (middle, adds) = (.search(asked.q, filters: asked.active), true)
         case .place: (middle, adds) = (.search("", filters: 0), true)
         case .adding: middle = .search("", filters: 0)

@@ -6,7 +6,6 @@ import {
 } from '../../lib/deck'
 import { plural } from '../../lib/format'
 import { formatLabel } from '../../lib/formats'
-import * as catalog from '../../phone/catalog'
 import { query } from '../../phone/db'
 import * as decks from '../../phone/decks'
 import { cards, type CardsAsked } from './cards'
@@ -63,19 +62,17 @@ export interface DeckPage {
   missingQuery: string
 }
 
-/** `q`: only the cards that this search finds; the counts are still of the whole deck. */
-export async function deckPage(id: number, by: GroupBy, sort: SortBy, q = ''): Promise<DeckPage> {
+export async function deckPage(id: number, by: GroupBy, sort: SortBy): Promise<DeckPage> {
   const { deck, summary, cards } = await decks.deck(id)
   const row = (card: DeckCard): DeckRow => ({
     id: card.id, card, name: frontName(card.name), cost: card.manaCost?.split(' // ')[0] || null,
     valueCents: card.unitValueCents === null ? null : card.unitValueCents * card.quantity, problems: problems(card, deck.format),
   })
   const own = ownership(cards)
-  const found = q.trim() ? new Set((await catalog.ownedMatches(q, cards.flatMap((c) => c.idProduct ?? []))).ids) : null
   return {
     deck, formatName: formatLabel(deck.format), summary, size: deckSize(deck.format), colors: identityCost(summary.colorIdentity),
     commanders: summary.commanders.map(frontName).join(' & '), averageMana: averageManaValue(cards),
-    sections: grouped(found ? cards.filter((c) => c.idProduct !== null && found.has(c.idProduct)) : cards, by, sort).map((g) => ({ name: g.group, count: g.count, valueCents: groupValue(g.cards), rows: g.cards.map(row) })),
+    sections: grouped(cards, by, sort).map((g) => ({ name: g.group, count: g.count, valueCents: groupValue(g.cards), rows: g.cards.map(row) })),
     curve: manaCurve(cards), types: typeCounts(cards).map(({ group, count, withBacks }) => ({ name: group, count, withBacks })),
     cards: own.cards, ownAnyPrinting: own.anyPrinting, ownThisPrinting: own.exactPrinting,
     missing: cards.filter((c) => c.board !== 'maybe' && c.owned === 0).map(row).sort((a, b) => (b.valueCents ?? 0) - (a.valueCents ?? 0)),

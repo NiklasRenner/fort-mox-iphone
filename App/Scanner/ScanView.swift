@@ -22,6 +22,7 @@ struct ScanView: View {
     var body: some View {
         ZStack(alignment: .top) {
             camera
+            Around(hole: guide).fill(Color.ground.opacity(0.5), style: FillStyle(eoFill: true))
             Group {
                 switch model.stage {
                 case .failed(let why): Text(why).multilineTextAlignment(.center)
@@ -115,31 +116,29 @@ struct ScanView: View {
     }
 }
 
-/// Four corners where the scanner expects the card. They close around it when it was taken.
+/// Where the card goes: the line that is also around a card you chose. It lights up and closes around the card when that was taken.
 private struct Guide: View {
     let taken: Int
+    static let round: CGFloat = 20
 
     var body: some View {
-        Corners().stroke(style: StrokeStyle(lineWidth: 4, lineCap: .round)).foregroundStyle(Color.ink)
-            .shadow(color: .black.opacity(0.5), radius: 2)
-            .phaseAnimator([false, true], trigger: taken) { corners, got in
-                corners.overlay { Corners().stroke(Color.ember, style: StrokeStyle(lineWidth: 5, lineCap: .round)).shadow(color: .ember.opacity(0.7), radius: 10).opacity(got ? 1 : 0) }
-                    .scaleEffect(got ? 0.965 : 1)
+        let line = RoundedRectangle(cornerRadius: Self.round)
+        line.strokeBorder(Color.ink.opacity(0.7), lineWidth: 2)
+            .phaseAnimator([false, true], trigger: taken) { ring, got in
+                ring.overlay { line.strokeBorder(Color.ember, lineWidth: 3).shadow(color: .ember.opacity(0.7), radius: 10).opacity(got ? 1 : 0) }
+                    .scaleEffect(got ? 0.97 : 1)
             } animation: { $0 ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.3).delay(0.45) }
             .allowsHitTesting(false).accessibilityHidden(true)
     }
+}
 
-    private struct Corners: Shape {
-        func path(in r: CGRect) -> Path {
-            Path { path in
-                let arm: CGFloat = 46, round: CGFloat = 20
-                for (corner, dx, dy) in [(CGPoint(x: r.minX, y: r.minY), 1.0, 1.0), (CGPoint(x: r.maxX, y: r.minY), -1, 1), (CGPoint(x: r.maxX, y: r.maxY), -1, -1), (CGPoint(x: r.minX, y: r.maxY), 1, -1)] {
-                    path.move(to: CGPoint(x: corner.x + dx * arm, y: corner.y))
-                    path.addLine(to: CGPoint(x: corner.x + dx * round, y: corner.y))
-                    path.addQuadCurve(to: CGPoint(x: corner.x, y: corner.y + dy * round), control: corner)
-                    path.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * arm))
-                }
-            }
+/// Everything but the place for the card, which stays clear.
+private struct Around: Shape {
+    let hole: CGRect
+    func path(in all: CGRect) -> Path {
+        Path { path in
+            path.addRect(all)
+            path.addRoundedRect(in: hole, cornerSize: CGSize(width: Guide.round, height: Guide.round), style: .continuous)
         }
     }
 }

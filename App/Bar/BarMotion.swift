@@ -147,7 +147,8 @@ struct BarParts {
     }
     /// The middle is somewhere else than hidden under the left part.
     var apart: Double {
-        if way.drop != nil, tabs { return clamp(shape.up / 4) }
+        // while you type the field isn't up, only wide
+        if way.drop != nil, tabs { return clamp(max(shape.up / 4, 4 * spread)) }
         let middle = middle, sides: Double = abs(middle.minX) + abs(middle.width - left.width)
         let heights: Double = abs(middle.minY) + abs(60 - middle.height)
         return clamp((sides + heights) / 8)

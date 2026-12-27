@@ -120,7 +120,6 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     await ask('addCards', 'deck', other.id, [{ idProduct: 1, finish: 'nonfoil', quantity: 1, anyPrinting: false }])
     const { id: part } = p.rows(`SELECT id FROM deck_card WHERE deck_id = ${other.id}`)[0]
     expect(await ask('deckFinds', other.id, { ...anyCard, mine: false, q: 'ring' })).toMatchObject({ count: 1, cards: [{ inDeck: 1, tile: { name: 'Sol Ring' } }] })
-    expect(await ask('deckPage', other.id, 'type', 'name', 't:creature')).toMatchObject({ sections: [], cards: 1 })
     await ask('moveInDeck', other.id, [part], 'maybe')
     await ask('deletePlace', 'collection', binder, 1)
 

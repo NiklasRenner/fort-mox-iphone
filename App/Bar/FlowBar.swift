@@ -323,25 +323,25 @@ private struct ScanningRow: View {
 
 /// The search field of the page in front, with the filters at its end.
 private struct BarField: View {
-    let key: BarKey, text: String, filters: Int?, live: Bool
+    let key: BarKey, text: String, filters: Int, live: Bool
     let bar: BarState
     @FocusState private var focus: Bool
 
     var body: some View {
         HStack(spacing: 0) {
             SearchField(text: Binding { text } set: { bar.typed($0, for: key) }, focus: $focus)
-            if let filters {
-                Button { bar.filter(key) } label: {
-                    HStack(spacing: 4) {
-                        Icon.filter.view(21)
-                        if filters > 0 { Text("\(filters)").font(.geist(15, .semibold)).monospacedDigit() }
-                    }
-                    .frame(minWidth: 44).frame(height: 44).background(filters > 0 ? Color.chosen : .clear, in: .capsule).contentShape(.capsule)
+            Button { bar.filter(key) } label: {
+                HStack(spacing: 4) {
+                    Icon.filter.view(21)
+                    if filters > 0 { Text("\(filters)").font(.geist(15, .semibold)).monospacedDigit() }
                 }
-                .accessibilityLabel(filters > 0 ? "Filters, \(filters) on" : "Filters").padding(.trailing, 8).padding(.leading, -8)
+                .frame(minWidth: 44).frame(height: 44).background(filters > 0 ? Color.chosen : .clear, in: .capsule).contentShape(.capsule)
             }
+            .accessibilityLabel(filters > 0 ? "Filters, \(filters) on" : "Filters").padding(.trailing, 8).padding(.leading, -8)
         }
         .frame(maxHeight: .infinity)
+        // the field itself is only as high as its words; a tap beside them would open the card under the bar
+        .contentShape(.rect).onTapGesture { focus = true }
         .onChange(of: focus) { if live { bar.typing = focus } }
         .onChange(of: bar.typing) { if live, focus != bar.typing { focus = bar.typing } }
         .task {
