@@ -168,12 +168,10 @@ struct CloudRow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Cloud backup").font(.geist(16, .medium))
-                    if cloud.trouble != nil { Text("Needs your attention").foregroundStyle(Color.ember) } else {
-                        switch cloud.stage {
-                        case nil, .off, .trust: Text("Not set up").foregroundStyle(Color.quiet)
-                        case .choosing: Text("Choose what to keep").foregroundStyle(Color.ember)
-                        case .on: CloudStatus(cloud: cloud)
-                        }
+                    switch cloud.stage {
+                    case nil, .off, .trust: Text("Not set up").foregroundStyle(Color.quiet)
+                    case .choosing: Text("Choose what to keep").foregroundStyle(Color.ember)
+                    case .on: if cloud.trouble != nil { Text("Needs your attention").foregroundStyle(Color.ember) } else { CloudStatus(cloud: cloud) }
                     }
                 }
                 Spacer()
