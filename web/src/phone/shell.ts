@@ -11,8 +11,6 @@ export interface Shell extends Bridge {
   update(what: 'needed' | 'everything' | 'links'): Promise<void>
   /** Lets you choose price guides you kept, or zips of them, and starts reading those; see updateState. */
   importPrices(): Promise<void>
-  /** The scanner, over the whole screen. */
-  scan(): Promise<void>
   /** Only in the app: goes to one of its own pages, which stand in for the web ones. */
   open?(path: string): Promise<void>
   /** Asks where to put a copy of your data. */
@@ -21,8 +19,6 @@ export interface Shell extends Bridge {
   openBackup(): Promise<Backup & { savedAt?: string; decks?: number; orders?: number }>
   /** Puts the copy that openBackup chose in place of your data. */
   restoreBackup(): Promise<void>
-  /** Puts a text on the clipboard. */
-  copy(text: string): Promise<void>
 }
 
 let shell: Shell | undefined
@@ -47,12 +43,10 @@ export function iphone(): Shell | undefined {
     updateState: () => json('updateState'),
     update: (what) => ask('update', what),
     importPrices: () => ask('importPrices'),
-    scan: () => ask('open', '/scan'),
     open: (path) => ask('open', path),
     saveBackup: () => json('saveBackup'),
     openBackup: () => json('openBackup'),
     restoreBackup: () => ask('restoreBackup'),
-    copy: (text) => ask('copy', text),
   }
 }
 

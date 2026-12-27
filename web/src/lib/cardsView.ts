@@ -1,42 +1,21 @@
 import type { CardSummary, CollectionEntry, SearchSort } from '../api/types'
 import { gain, gainPct, lastAdded, monthPct, type OwnedRow } from './collectionFilter'
+import { printingKey } from './listings'
 import { copyValue } from './value'
 
-/**
- * The Cards page's one list of sorts. Owned rows (collection entries) sort in the browser; the whole catalogue sorts
- * in the backend, which knows only some of them: the rest are only offered for your cards.
- */
-export type CardsSort = 'value' | 'valueAsc' | 'name' | 'newest' | 'set' | 'gain' | 'gainPct' | 'change' | 'copies' | 'added'
+/** What the Cards page can sort by. Your cards are sorted here; the whole catalogue by the database, which only knows some of them. */
+export type CardsSort = 'value' | 'name' | 'newest' | 'set' | 'gain' | 'gainPct' | 'change' | 'copies' | 'added'
 
-export const SORTS: { id: CardsSort; label: string; server?: SearchSort }[] = [
-  { id: 'value', label: 'Value: high to low', server: 'PRICE_DESC' },
-  { id: 'valueAsc', label: 'Value: low to high', server: 'PRICE_ASC' },
-  { id: 'name', label: 'Name', server: 'NAME' },
-  { id: 'newest', label: 'Newest printing', server: 'NEWEST' },
-  { id: 'set', label: 'Set', server: 'SET' },
-  { id: 'gain', label: 'Biggest gain (€)' },
-  { id: 'gainPct', label: 'Biggest gain (%)' },
-  { id: 'change', label: 'Moving this month' },
-  { id: 'copies', label: 'Most copies' },
-  { id: 'added', label: 'Recently added' },
-]
-
-const isCardsSort = (s: string | null): s is CardsSort => SORTS.some((x) => x.id === s)
-
-/** Whether the catalogue (not only owned cards) can sort this way. */
-export const worksForAll = (s: CardsSort) => SORTS.some((x) => x.id === s && x.server)
+const FOR_ALL_CARDS: Partial<Record<CardsSort, SearchSort>> = { value: 'PRICE_DESC', name: 'NAME', newest: 'NEWEST', set: 'SET' }
 
 /** The sort for a view: the one asked for if that view has it, else the view's default. */
-export function sortFor(asked: string | null, owned: boolean, query: string): CardsSort {
-  if (asked === 'bought') asked = 'added'  // the old name, in saved links
-  if (isCardsSort(asked) && (owned || worksForAll(asked))) return asked
+export function sortFor(asked: CardsSort | undefined, owned: boolean, query: string): CardsSort {
+  if (asked && (owned || FOR_ALL_CARDS[asked])) return asked
   if (owned) return 'value'
   return query.trim() ? 'name' : 'newest'
 }
 
-export function serverSort(s: CardsSort): SearchSort {
-  return SORTS.find((x) => x.id === s)?.server ?? 'NAME'
-}
+export const catalogueSort = (s: CardsSort): SearchSort => FOR_ALL_CARDS[s] ?? 'NAME'
 
 const desc = (f: (e: CollectionEntry) => number | null) => (a: CollectionEntry, b: CollectionEntry) =>
   (f(b) ?? -Infinity) - (f(a) ?? -Infinity)
@@ -44,7 +23,6 @@ const byName = (a: CollectionEntry, b: CollectionEntry) => a.card.name.localeCom
 
 export const ownedSorters: Record<CardsSort, (a: OwnedRow, b: OwnedRow) => number> = {
   value: desc((e) => e.valueCents ?? 0),
-  valueAsc: (a, b) => (a.unitValueCents ?? Infinity) - (b.unitValueCents ?? Infinity),
   name: byName,
   newest: (a, b) => (b.card.releasedAt ?? '').localeCompare(a.card.releasedAt ?? '') || byName(a, b),
   set: (a, b) => (a.card.setName ?? '').localeCompare(b.card.setName ?? '') || byName(a, b),
@@ -61,10 +39,9 @@ export const ownedSorters: Record<CardsSort, (a: OwnedRow, b: OwnedRow) => numbe
 /** The price on a card's tile: one copy of the printing in the picture. */
 const shownValue = (e: OwnedRow) => copyValue(e.card, e.cardFoil ?? e.foil)
 
-/** "Value" in the grid goes by the price on the tile; ownedSorters has it by the table's Value and Each columns. */
+/** "Value" in the grid goes by the price on the tile; ownedSorters has it by the table's Value column. */
 export const gridSorters: Partial<typeof ownedSorters> = {
   value: (a, b) => (shownValue(b) ?? -Infinity) - (shownValue(a) ?? -Infinity),
-  valueAsc: (a, b) => (shownValue(a) ?? Infinity) - (shownValue(b) ?? Infinity),
 }
 
 /**
@@ -86,14 +63,13 @@ export function ownedCounts(entries: CollectionEntry[]) {
   }
 }
 
-const printingKey = (c: CardSummary) => c.printingId ?? `p${c.idProduct}`
 const cardKey = (c: CardSummary) => c.oracleId ?? `n${c.name}`
 
 /**
  * "One per card" for owned rows: every printing and finish of a card in one row. Quantity, value, paid and gain add
  * up; the value of one copy (and a month ago) is the average over the copies that have one, so its change in percent
  * is also the total's. The row shows the
- * card by a printing in {@code preferred} (product ids: a deck's own printing) if it has one, else by its most
+ * card by a printing in `preferred` (product ids: a deck's own printing) if it has one, else by its most
  * valuable printing; it reads as foil only when every copy is.
  */
 export function groupByCard(rows: OwnedRow[], preferred: ReadonlySet<number> = new Set()): OwnedRow[] {

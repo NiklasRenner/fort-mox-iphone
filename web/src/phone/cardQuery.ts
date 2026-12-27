@@ -1,14 +1,15 @@
 /**
  * The search box's small query language, a subset of Scryfall's: bolt, t:goblin, o:"draw a card", s:mh3, r:m, mv<=2,
  * p:1-10, y:2010-2015, c:rg, i:wub, f:modern, otag:removal, is:owned, deck:kefka, !t:creature, (a | b) ...
- * components/SearchSyntax lists it all. Search runs as you type, so half-typed queries are read kindly: a missing ")" is
- * closed, a stray ")" or a trailing "or" is ignored. The same language as the desktop app's.
+ * lib/searchSyntax lists it all. Search runs as you type, so half-typed queries are read kindly: a missing ")" is
+ * closed, a stray ")" or a trailing "or" is ignored.
  */
+import { FORMATS, isFormat } from '../lib/formats'
 import { Refused } from './db'
 
 export type Field = 'name' | 'type' | 'text' | 'set' | 'rarity' | 'manaValue' | 'color' | 'identity' | 'price' | 'year' | 'owned' | 'ownedCard'
   | 'copies' | 'deck' | 'function' | 'legal' | 'banned' | 'restricted' | 'gameChanger'
-export type Op = ':' | '=' | '!=' | '<' | '<=' | '>' | '>=' | '..'
+type Op = ':' | '=' | '!=' | '<' | '<=' | '>' | '>=' | '..'
 /** Values are lower case text, a number, "low..high" (either end may be missing), or colours as WUBRG letters. */
 export interface Term { kind: 'term'; field: Field; op: Op; value: string; negated: boolean }
 export type Node = Term | { kind: 'all' | 'any'; nodes: Node[] } | { kind: 'not'; node: Node }
@@ -19,10 +20,6 @@ const KEYS: Record<string, Field> = {
   otag: 'function', tag: 'function', function: 'function', f: 'legal', format: 'legal', l: 'legal', legal: 'legal', banned: 'banned',
   restricted: 'restricted', deck: 'deck',
 }
-export const FORMATS = ['standard', 'pioneer', 'modern', 'legacy', 'vintage', 'commander', 'duel', 'pauper']
-/** Scryfall's key for Duel Commander. Its "restricted" cards are banned as commander but fine in the deck. */
-export const DUEL_COMMANDER = 'duel'
-export const COMMANDER_FORMATS = ['commander', DUEL_COMMANDER]
 const FORMAT_ALIASES: Record<string, string> = { edh: 'commander', std: 'standard', dc: 'duel', duelcommander: 'duel', 'duel commander': 'duel' }
 const RARITIES: Record<string, string> = { c: 'common', u: 'uncommon', r: 'rare', m: 'mythic', s: 'special', b: 'bonus' }
 const COLOR_WORDS: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }
@@ -30,7 +27,7 @@ export const WUBRG = 'WUBRG'
 /** Colour value for "two or more colours". */
 export const MULTI = 'M'
 
-/** A format as typed ("EDH", "dc") as its key; not necessarily one of FORMATS. */
+/** A format as typed ("EDH", "dc") as its key; not necessarily one we know. */
 export function formatKey(typed: string): string {
   const f = typed.trim().toLowerCase()
   return FORMAT_ALIASES[f] ?? f
@@ -161,8 +158,8 @@ function term(g: Record<string, string>): Term | undefined {
     }
     case 'legal': case 'banned': case 'restricted': {
       const f = formatKey(value)
-      if (!FORMATS.includes(f)) {
-        throw new Refused(`Unknown format "${value}". Use ${FORMATS.join(', ')}${key === 'f' ? `. For what a card does, use otag:${value}` : ''}`)
+      if (!isFormat(f)) {
+        throw new Refused(`Unknown format "${value}". Use ${FORMATS.map(([key]) => key).join(', ')}${key === 'f' ? `. For what a card does, use otag:${value}` : ''}`)
       }
       return make(field, '=', f)
     }

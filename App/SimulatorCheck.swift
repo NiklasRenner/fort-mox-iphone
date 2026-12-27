@@ -141,17 +141,17 @@ struct SimulatorCheck {
         }
         let status = try await timed("start and status") { try await rules.status() }
         try check(status.collectionCards == 2500, "the rules count \(status.collectionCards) cards")
-        let owned = try await timed("collection") { try await rules.collection() }
-        try check(owned.map(\.quantity).reduce(0, +) == 2500 && owned.allSatisfy { ($0.valueCents ?? 0) > 0 }, "the collection is wrong")
-        _ = try await timed("collection again") { try await rules.collection() }
+        let owned = try await timed("your cards") { try await rules.cards(.usual).cards }
+        try check(owned.map(\.copies).reduce(0, +) == 2500 && owned.allSatisfy { ($0.value ?? 0) > 0 }, "the collection is wrong")
+        _ = try await timed("your cards again") { try await rules.cards(.usual) }
         let found = try await timed("search") { try await rules.search(Search(q: "t:goblin", unique: true, sort: .priceDesc, limit: 60)) }
         try check(found.cards.count == 60 && found.count > 400, "\(found.count) goblins")
-        let card = try await timed("card") { try await rules.card(owned[0].card.idProduct) }
-        try check(card.card == owned[0].card, "the card page has another card")
+        let card = try await timed("card") { try await rules.cardView(owned[0].idProduct) }
+        try check(card.idProduct == owned[0].idProduct, "the card page has another card")
         let movers = try await timed("movers") { try await rules.movers(MoversAsked()) }
         try check(!movers.to.isEmpty, "no dates for the movers")
-        let deck = try await timed("deck") { try await rules.deck(1) }
-        try check(deck.summary.cards == 100, "the deck has \(deck.summary.cards) cards")
+        let deck = try await timed("deck") { try await rules.deckPage(1, by: .type, sort: .name) }
+        try check(deck.cards == 100, "the deck has \(deck.cards) cards")
 
         do {
             _ = try await rules.changeDeckCard(99, cardId: 1, to: DeckCardChange(quantity: 1))
@@ -159,12 +159,12 @@ struct SimulatorCheck {
         } catch { try check(error.localizedDescription == "No such card in this deck", error.localizedDescription) }
 
         let before = shell.revision
-        let made = try await rules.createDeck("Made natively", format: "modern")
+        let made = try await rules.makePlace(.deck, name: "Made natively")
         try await wait("pages hear of a change") { shell.revision > before }
         try await rules.deleteDeck(made.id)
         // many at once must neither mix up nor block each other
         let names = try await withThrowingTaskGroup(of: (Int, Int).self) { group in
-            for entry in owned.prefix(50) { group.addTask { (entry.card.idProduct, try await rules.card(entry.card.idProduct).card.idProduct) } }
+            for entry in owned.prefix(50) { group.addTask { (entry.idProduct, try await rules.cardView(entry.idProduct).idProduct) } }
             return try await group.reduce(into: []) { $0.append($1) }
         }
         try check(names.count == 50 && names.allSatisfy { $0.0 == $0.1 }, "answers were mixed up")

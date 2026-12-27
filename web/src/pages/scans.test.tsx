@@ -4,39 +4,6 @@ import { describe, expect, it } from 'vitest'
 import { openApp, textOf } from '../test/app'
 import { card, scan, session } from '../test/data'
 
-describe('Scan page', () => {
-  it('opens the scanner with one tap, in a session of its own name if you want', async () => {
-    const app = openApp('/scan', { scanSessions: [], scan: undefined, startScanSession: undefined })
-    fireEvent.click(await screen.findByRole('button', { name: 'Scan cards' }))
-    await waitFor(() => expect(app.changes()).toEqual([['scan']]))
-    fireEvent.click(await screen.findByRole('button', { name: 'New session' }))
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Gix deck' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Scan cards' }))
-    await waitFor(() => expect(app.changes()).toEqual([['scan'], ['startScanSession', 'Gix deck'], ['scan']]))
-  })
-
-  it('shows what waits per session, and nothing to add when nothing waits', async () => {
-    openApp('/scan', { scanSessions: [session({ waiting: 2, reading: 1 }), session({ id: 2, name: 'Pile', endedAt: '2026-12-01T09:00:00Z', waiting: 1 })] })
-    expect(await screen.findByText('2 cards to add, 1 still being recognised')).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: 'Add to collection' }).map((l) => l.getAttribute('href'))).toEqual(['/scan/add?sessions=3', '/scan/add?sessions=2'])
-  })
-
-  it('offers nothing to add or delete in an empty session', async () => {
-    openApp('/scan', { scanSessions: [session({ waiting: 0 })] })
-    expect(await screen.findByText('0 cards to add')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Add to collection' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
-  })
-
-  it('asks before deleting a session', async () => {
-    const app = openApp('/scan', { scanSessions: [session()], deleteScanSession: undefined })
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
-    expect(app.changes()).toEqual([])
-    fireEvent.click(screen.getByRole('button', { name: 'Delete 3 cards' }))
-    await waitFor(() => expect(app.changes()).toEqual([['deleteScanSession', 3]]))
-  })
-})
-
 describe('Add scanned cards', () => {
   const twice = { printingId: 'same', name: 'Dark Ritual' }
   const list = [

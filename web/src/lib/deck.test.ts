@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeckCard } from '../api/types'
-import { averageManaValue, type CardGroup, columnCount, flowColumns, grouped, ownership, groupOf, groupValue, identityCost, manaCurve, problems, splitColumns, typeCounts } from './deck'
+import { averageManaValue, type CardGroup, grouped, ownership, groupOf, groupValue, identityCost, manaCurve, problems, typeCounts } from './deck'
 
 const card = (p: Partial<DeckCard>): DeckCard => ({
   id: 1, board: 'main', quantity: 1, finish: 'nonfoil', scryfallId: 's', oracleId: 'o', name: 'X', setCode: 'tst',
@@ -53,36 +53,7 @@ describe('problems and identity', () => {
   })
 })
 
-describe('group columns', () => {
-  const group = (name: string, rows: number) => ({ group: name, count: rows,
-    cards: Array.from({ length: rows }, (_, i) => card({ id: i, name: `${name}${i}` })) }) as unknown as CardGroup
-
-  it('fits at least 380 px per column, 1 to 3', () => {
-    expect(columnCount(375)).toBe(1)
-    expect(columnCount(780)).toBe(1)
-    // a 1300 px wide window (4K screen at high scaling) leaves about 845 px for the list: two columns
-    expect(columnCount(845)).toBe(2)
-    expect(columnCount(1300)).toBe(3)
-    expect(columnCount(3000)).toBe(3)
-  })
-
-  it('keeps the group order and evens out the columns', () => {
-    // the Caesar deck: commander, creatures 33, walkers, instants, sorceries, artifacts, enchantments, lands 32 lines
-    const groups = [group('Commander', 1), group('Creatures', 33), group('Planeswalkers', 2), group('Instants', 5),
-      group('Sorceries', 4), group('Artifacts', 5), group('Enchantments', 15), group('Lands', 32)]
-    const names = (cols: CardGroup[][]) => cols.map((c) => c.map((g) => g.group))
-    expect(names(splitColumns(groups, 1))).toEqual([groups.map((g) => g.group)])
-    expect(names(splitColumns(groups, 2))).toEqual([['Commander', 'Creatures', 'Planeswalkers', 'Instants', 'Sorceries'],
-      ['Artifacts', 'Enchantments', 'Lands']])
-    expect(names(splitColumns(groups, 3))).toEqual([['Commander', 'Creatures'],
-      ['Planeswalkers', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments'], ['Lands']])
-  })
-
-  it('never makes more columns than groups', () => {
-    expect(splitColumns([group('Lands', 3)], 3)).toHaveLength(1)
-    expect(splitColumns([], 3)).toEqual([[]])
-  })
-
+describe('group value', () => {
   it('sums a group\'s value over copies', () => {
     expect(groupValue([card({ unitValueCents: 150, quantity: 2 }), card({ unitValueCents: null })])).toBe(300)
   })
@@ -114,25 +85,6 @@ describe('type counts', () => {
     expect(counts).toEqual([
       { group: 'Instants', count: 2, withBacks: 2 }, { group: 'Sorceries', count: 1, withBacks: 1 },
       { group: 'Enchantments', count: 1, withBacks: 1 }, { group: 'Lands', count: 30, withBacks: 33 }])
-  })
-})
-
-describe('flowColumns', () => {
-  const card = (id: number, board: DeckCard['board'] = 'main') => ({ id, board } as DeckCard)
-  const g = (group: CardGroup['group'], n: number, from = 0): CardGroup =>
-    ({ group, count: n, cards: Array.from({ length: n }, (_, i) => card(from + i)) })
-
-  it('runs one big group on across the columns, evenly', () => {
-    const cols = flowColumns([g('Commander', 1), g('Cards', 99, 1)], 3)
-    expect(cols).toHaveLength(3)
-    const heights = cols.map((c) => c.reduce((t, p) => t + p.cards.length + 2, 0))
-    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(3)
-    expect(cols[1][0]).toMatchObject({ group: 'Cards', continued: true })
-    expect(cols.flat().flatMap((p) => p.cards).map((c) => c.id)).toEqual(Array.from({ length: 100 }, (_, i) => i))
-  })
-
-  it('keeps everything in one column when there is one', () => {
-    expect(flowColumns([g('Commander', 1), g('Cards', 9, 1)], 1)).toHaveLength(1)
   })
 })
 

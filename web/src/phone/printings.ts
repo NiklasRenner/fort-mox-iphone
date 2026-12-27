@@ -17,6 +17,10 @@ const PLAYABLE = "COALESCE(sc.layout, '') NOT IN ('art_series', 'token', 'double
 
 export const finishList = (p: Pick<Printing, 'finishes'>) => (p.finishes?.split(',') ?? []) as DeckFinish[]
 
+/** The finish that a listing sold in one finish comes in; to us, a special foil (surge, ripple ...) is a foil. */
+export const listingFinish = (finish: string | null): DeckFinish | undefined =>
+  finish === null ? undefined : finish === 'nonfoil' || finish === 'etched' ? finish : 'foil'
+
 /** Legendary creatures, and cards whose text says so. */
 export const canBeCommander = (p: Printing) => {
   const type = (p.typeLine ?? '').split(' // ')[0]

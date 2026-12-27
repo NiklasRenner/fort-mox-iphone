@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardSummary, CollectionEntry } from '../api/types'
-import { activeCount, applyFilter, emptyFilter, filterFromParams, filterToParams, totals } from './collectionFilter'
+import { applyFilter, emptyFilter } from './collectionFilter'
 
 function entry(name: string, opts: Partial<CollectionEntry> & { rarity?: string; setName?: string } = {}): CollectionEntry {
   const card = { idProduct: name.length, name, setName: opts.setName ?? 'Alpha', rarity: opts.rarity ?? 'rare' } as CardSummary
@@ -29,7 +29,6 @@ describe('collection filter', () => {
 
   it('keeps everything with no filter', () => {
     expect(applyFilter(all, emptyFilter)).toHaveLength(3)
-    expect(activeCount(emptyFilter)).toBe(0)
   })
 
   it('narrows rows to copies bought in the date range and recomputes totals', () => {
@@ -49,21 +48,5 @@ describe('collection filter', () => {
     expect(applyFilter(all, { ...emptyFilter, finish: 'foil' })).toEqual([doom])
     expect(applyFilter(all, { ...emptyFilter, gain: 'down' })).toEqual([doom, ])
     expect(applyFilter(all, { ...emptyFilter, gain: 'up' })).toEqual([bolt])
-  })
-
-  it('sums what is shown', () => {
-    expect(totals([bolt, doom])).toEqual({ cards: 4, printings: 2, valueCents: 650, paidCents: 500, gainCents: 150 })
-  })
-
-  it('leaves copies without a purchase price or a value out of paid and gain, but not out of value', () => {
-    const noValue = entry('Unpriced Promo', { unitValueCents: null })
-    // manual (Narwhal) has no purchase price: its 2.00 counts in value only
-    expect(totals([bolt, manual, noValue])).toEqual({ cards: 5, printings: 3, valueCents: 800, paidCents: 400, gainCents: 200 })
-  })
-
-  it('round-trips through the URL', () => {
-    const f = { ...emptyFilter, finish: 'foil' as const, boughtFrom: '2024-01-01', gain: 'up' as const }
-    expect(filterFromParams(filterToParams(f, new URLSearchParams()))).toEqual(f)
-    expect(activeCount(f)).toBe(3)
   })
 })

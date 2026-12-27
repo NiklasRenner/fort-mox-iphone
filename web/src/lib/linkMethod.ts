@@ -2,7 +2,7 @@ import type { LinkMethod } from '../api/types'
 
 /**
  * How sure we are that a Cardmarket product shows the right Scryfall card, from most to least certain.
- * The backend's CardLinker decides the method (and LinkMethod whether it is certain); this file only words it for people.
+ * Core/catalog/sql/links.sql decides the method (and phone/catalog whether it is certain); this file only words it for people.
  */
 export const linkMethodInfo: Record<LinkMethod, { label: string; badge: string | null; explain: string }> = {
   CARDMARKET_ID: {

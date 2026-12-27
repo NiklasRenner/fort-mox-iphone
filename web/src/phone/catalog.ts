@@ -142,7 +142,7 @@ function termSql(t: Term, params: Params, name: string): string {
     case 'price': return compare('p.price', t, params, name, 100) // cents
     case 'year': return compare('CAST(substr(p.released_at, 1, 4) AS INTEGER)', t, params, name)
     case 'function': return is(`p.oracle_id IN (SELECT oracle_id FROM card_tag WHERE tag = ${bound})`)
-    // the format is one of FORMATS (checked by the parser), so it can sit in the JSON path
+    // the parser only lets formats through that we know, so it can sit in the JSON path
     case 'legal': return `json_extract(p.legalities, '$.${t.value}') IN ('legal', 'restricted')`
     case 'banned': return `json_extract(p.legalities, '$.${t.value}') = 'banned'`
     case 'restricted': return `json_extract(p.legalities, '$.${t.value}') = 'restricted'`
@@ -248,14 +248,10 @@ export async function cardTags(): Promise<CardTag[]> {
 
 // ----- links -----
 
-/** The strongest first, as links.sql tries them; the first eight are certain. */
-const METHODS: LinkMethod[] = ['CARDMARKET_ID', 'MANUAL', 'SAME_NUMBER', 'FREED_PRINTING', 'OTHER_LISTING', 'SPECIAL_FOIL', 'TWIN_SET', 'WITHDRAWN',
-  'SAME_SET', 'NAME_ONLY', 'NONE']
-
 export async function cardData(): Promise<CardDataOverview> {
   const [methods, expansions] = await Promise.all([
-    query<{ method: LinkMethod; products: number; owned: number }>(`
-      SELECT link_method AS method, COUNT(*) AS products, SUM(id_product IN (SELECT id_product FROM owned_item)) AS owned
+    query<{ method: LinkMethod; certain: number; products: number; owned: number }>(`
+      SELECT link_method AS method, MIN(link_certain) AS certain, COUNT(*) AS products, SUM(id_product IN (SELECT id_product FROM owned_item)) AS owned
       FROM product WHERE is_mtg = 1 AND hidden = 0 GROUP BY link_method`),
     query<CardDataOverview['expansions'][number]>(`
       SELECT e.id_expansion, e.name, e.anchor_set_code, e.anchor_set_name, e.anchor_method, e.coverage, e.products,
@@ -270,7 +266,7 @@ export async function cardData(): Promise<CardDataOverview> {
       GROUP BY e.id_expansion ORDER BY owned_uncertain DESC, (COUNT(*) - SUM(p.link_certain)) DESC, e.id_expansion`),
   ])
   return {
-    methods: methods.map((m) => ({ ...m, certain: METHODS.indexOf(m.method) < 8 })).sort((a, b) => METHODS.indexOf(a.method) - METHODS.indexOf(b.method)),
+    methods: methods.map((m) => ({ ...m, certain: !!m.certain })),
     expansions,
   }
 }

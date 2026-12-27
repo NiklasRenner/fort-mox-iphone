@@ -4,8 +4,8 @@ type Values = Pick<CardSummary, 'value' | 'valueFoil' | 'valuePrev' | 'valueFoil
 
 /**
  * What one copy is worth: its own finish's value, else the other finish's (foil-only printings have no non-foil
- * price). Mirrors the backend's prices.Valuation.copyValue; the value itself (higher of trend and low) comes from the
- * backend and is never worked out here.
+ * price). The value itself (higher of trend and low) comes from the
+ * database (views.sql) and is never worked out here.
  */
 export function copyValue(card: Pick<CardSummary, 'value' | 'valueFoil'>, foil: boolean): number | null {
   return foil ? (card.valueFoil ?? card.value) : (card.value ?? card.valueFoil)

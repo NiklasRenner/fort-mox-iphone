@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { CardSummary, CollectionEntry } from '../api/types'
-import { gridSorters, groupByCard, ownedCounts, ownedSorters, serverSort, sortFor } from './cardsView'
-import { gain, monthPct, totals } from './collectionFilter'
+import { gridSorters, groupByCard, ownedCounts, ownedSorters, sortFor } from './cardsView'
+import { gain, monthPct } from './collectionFilter'
 
 describe('cards view sorts', () => {
   it('keeps a sort the view has, else falls back to the view default', () => {
     expect(sortFor('gain', true, '')).toBe('gain')
     expect(sortFor('gain', false, 'bolt')).toBe('name')
     expect(sortFor('set', false, 'bolt')).toBe('set')
-    expect(sortFor(null, false, '')).toBe('newest')
-    expect(sortFor('junk', true, '')).toBe('value')
-    expect(sortFor('valueAsc', false, 'x')).toBe('valueAsc')
-    expect(serverSort('valueAsc')).toBe('PRICE_ASC')
+    expect(sortFor(undefined, false, '')).toBe('newest')
+    expect(sortFor(undefined, true, 'bolt')).toBe('value')
   })
 })
 
@@ -47,7 +45,6 @@ describe('one per card for owned rows', () => {
     expect(bolt.foil).toBe(false)
     expect(bolt.cardFoil).toBe(true) // the copy in the picture
     expect(gain(bolt)).toBe(400)
-    expect(totals(rows)).toMatchObject({ cards: 4, printings: 2, valueCents: 600, paidCents: 200, gainCents: 400 })
   })
 
   it('gives the change of the total, and none when a copy had no value a month ago', () => {
@@ -71,7 +68,6 @@ describe('sorting the grid by value', () => {
   it('goes by the price on the tile, not by all copies together', () => {
     const rows = [row('Nine cheap', 25, 9), row('None', null, 1), row('One dear', 100, 1)]
     expect([...rows].sort(gridSorters.value).map((e) => e.card.name)).toEqual(['One dear', 'Nine cheap', 'None'])
-    expect([...rows].sort(gridSorters.valueAsc).map((e) => e.card.name)).toEqual(['Nine cheap', 'One dear', 'None'])
   })
 })
 
@@ -85,9 +81,5 @@ describe('recently added', () => {
     const sameDay = row('Bought that day', [{ id: 5, acquiredOn: '2026-12-20', addedAt: '2026-12-20T09:00:00Z' }])
     const sorted = [old, sameDay, scanned].sort(ownedSorters.added).map((e) => e.card.name)
     expect(sorted).toEqual(['Scanned', 'Bought that day', 'Old order'])
-  })
-
-  it('reads the old sort name in saved links', () => {
-    expect(sortFor('bought', true, '')).toBe('added')
   })
 })

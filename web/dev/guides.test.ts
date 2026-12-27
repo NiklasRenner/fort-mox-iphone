@@ -3,10 +3,10 @@ import { existsSync, readFileSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { addItem, valueHistory } from '../src/phone/collection'
+import { valueHistory } from '../src/phone/collection'
 import { connectDatabase, query } from '../src/phone/db'
 import { history } from '../src/phone/prices'
-import { makePhone, program } from './phone'
+import { makePhone, own, program } from './phone'
 
 const reader = join(program, '../build_catalog'), sql = join(import.meta.dirname, '../../Core/catalog/sql')
 const guide = (day: string, trends: Record<number, number>) => JSON.stringify({
@@ -55,7 +55,7 @@ describe.skipIf(!existsSync(reader))('Price guides you kept', () => {
 
   it('keeps every day of your cards and one a week of the others', async () => {
     open()
-    await addItem({ idProduct: 1, quantity: 1, foil: false })
+    await own(1)
     bridge!.stop()
     const old = ['2026-08-04', '2026-08-05', '2026-08-06', '2026-08-14']
     read(write('now.json', guide('2026-12-20', { 1: 5, 2: 5 })), ...old.map((day, i) => write(`${i}.json`, guide(day, { 1: i + 1, 2: i + 1 }))))
@@ -66,12 +66,12 @@ describe.skipIf(!existsSync(reader))('Price guides you kept', () => {
 
   it('draws no dips where only some of your cards have a price', async () => {
     open()
-    await addItem({ idProduct: 1, quantity: 1, foil: false })
+    await own(1)
     bridge!.stop()
     const days = ['2026-08-03', '2026-08-04', '2026-08-05'].map((day) => write(`${day}.json`, guide(day, { 1: 1, 2: 2 })))
     read(write('now.json', guide('2026-12-20', { 1: 1, 2: 2 })), ...days)
     open()
-    await addItem({ idProduct: 2, quantity: 1, foil: false })
+    await own(2)
     expect(new Set((await valueHistory()).map((v) => v.valueCents))).toEqual(new Set([300]))
     expect((await query('SELECT * FROM past_guide')).length).toBe(4)
   })

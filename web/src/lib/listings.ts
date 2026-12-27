@@ -4,7 +4,7 @@ import { pricedFoilOnly } from './value'
 // A Scryfall printing can have several Cardmarket listings, split by finish (LotR Holiday Release sells the non-foil and
 // the holiday foil separately). These helpers name them and pick the listing whose prices to show for a finish.
 
-/** Finishes, and special foils by Scryfall's promo_types name (same list as the backend's Treatments). */
+/** Finishes, and special foils by Scryfall's promo_types name (the same list as Core/catalog/names.cpp). */
 export const finishLabel: Record<string, string> = {
   nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched foil',
   doublerainbow: 'Double rainbow foil', surgefoil: 'Surge foil', silverfoil: 'Silver foil', ripplefoil: 'Ripple foil',
@@ -34,7 +34,7 @@ export function tileFoilBadge(card: CardSummary, foil: boolean): string | null {
 }
 
 /** Whether a listing sells that finish: one split off by finish sells only its own (etched and special foils count as foil). */
-export function sells(listing: CardSummary, foil: boolean): boolean {
+function sells(listing: CardSummary, foil: boolean): boolean {
   if (listing.finish === null || listing.finish === undefined) return true
   return foil ? listing.finish !== 'nonfoil' : listing.finish === 'nonfoil'
 }
@@ -64,7 +64,7 @@ export function finishesOf(card: Pick<CardSummary, 'trend' | 'trendFoil'>, scryf
 /** Key of ownedPrintings: the Scryfall printing, or the listing itself when it only borrows art. */
 export const printingKey = (c: CardSummary) => c.printingId ?? `product:${c.idProduct}`
 
-/** The printings you own first, each part in the order it came in. {@code owned}: copies per printingKey. */
+/** The printings you own first, each part in the order it came in. `owned`: copies per printingKey. */
 export function ownedFirst(printings: CardSummary[], owned: Record<string, number>): CardSummary[] {
   const mine = (p: CardSummary) => (owned[printingKey(p)] ?? 0) > 0
   return [...printings.filter(mine), ...printings.filter((p) => !mine(p))]

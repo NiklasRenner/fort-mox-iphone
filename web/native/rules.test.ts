@@ -60,12 +60,9 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
   })
 
   it('answers everything in the types it promised', async () => {
-    const { id } = await ask('addItem', { idProduct: 1, quantity: 2, foil: false, unitPriceCents: 80 }) as { id: number }
-    await ask('updateItem', id, { quantity: 3, condition: 'NM' })
-    expect(await ask('collection')).toMatchObject([{ quantity: 3, valueCents: 300, card: { name: 'Sol Ring' } }])
-    for (const what of ['home', 'searchSyntax', 'status', 'collectionSummary', 'valueHistory', 'cardTags', 'cardData', 'cardDataProducts', 'orders', 'orderFiles', 'pending']) await ask(what)
+    await ask('addCards', 'collection', 1, [{ idProduct: 1, finish: 'nonfoil', quantity: 3, anyPrinting: false, condition: 'NM', unitPriceCents: 80 }])
+    for (const what of ['home', 'searchSyntax', 'status', 'cardTags']) await ask(what)
     await ask('search', { q: 'ring', sort: 'PRICE_DESC' })
-    await ask('ownedMatches', 'ring')
     await ask('linkCandidates', 1)
     await ask('pinLink', 1, 'ring', 'mine')
     expect(p.rows('SELECT scryfall_id FROM link_override')).toEqual([{ scryfall_id: 'ring' }])
@@ -83,29 +80,17 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     expect(await ask('setOf', 3)).toMatchObject([{ name: 'Gix, Yawgmoth Praetor' }])
     await ask('movers', { limit: 5 })
 
-    const text = 'OrderID;Username;Name;Street;City;Country;Is Professional;VAT Number;Date of Purchase;Article Count;Merchandise Value;Shipment Costs;Trustee service fee;Total Value;Currency;Description;Product ID;Localized Product Name\n'
-      + "9002;seller;Name;Street;City;Denmark;;;2026-01-10 12:00:00;1;4,00;1,50;0,10;5,60;EUR;1x Gix, Yawgmoth Praetor (The Brothers' War) - 95 - Mythic - EX - English - Foil - 5,00 EUR;3;"
-    await ask('importOrders', 'orders.csv', text)
-    expect(await ask('pending')).toMatchObject({ cards: 1 })
-    await ask('acceptPending')
-    await ask('declinePending', [1])
-    await ask('order', '9002')
-    expect(await ask('setOrderStatus', '9002', 'REFUNDED', 'sent back')).toMatchObject({ order: { status: 'REFUNDED' } })
-    expect(await ask('setOrderStatus', '9002', null)).toMatchObject({ order: { status: null } })
-    expect(await ask('card', 3)).toMatchObject({ owned: [{ foil: true }], purchases: [{ orderId: '9002' }] })
-
-    const made = await ask('createDeck', 'Gix') as { id: number }
-    const card = await ask('addDeckCard', made.id, { scryfallId: 'ring' }) as { id: number }
+    const made = await ask('makePlace', 'deck', 'Gix') as { id: number }
+    await ask('addCards', 'deck', made.id, [{ idProduct: 1, finish: 'nonfoil', quantity: 1, anyPrinting: false }])
+    const { sections: [{ rows: [card] }] } = await ask('deckPage', made.id, 'type', 'name') as { sections: { rows: { id: number }[] }[] }
     await ask('changeDeckCard', made.id, card.id, { quantity: 2 })
     await ask('updateDeck', made.id, 'Gix again', 'commander', null)
     expect(await ask('importIntoDeck', made.id, '1 Gix, Yawgmoth Praetor (BRO) 95', false)).toMatchObject({ cards: 1 })
     await ask('importDeck', 'Other', null, '1 Sol Ring (CMM) 410\n1 No Such Card')
-    expect(await ask('deck', made.id)).toMatchObject({ deck: { name: 'Gix again' } })
     expect(await ask('deckPage', made.id, 'type', 'name')).toMatchObject({
-      size: 100, sections: [{ name: 'Creatures', count: 1 }, { name: 'Artifacts', count: 2, valueCents: 200 }], cards: 3, ownAnyPrinting: 3, missing: [],
+      size: 100, sections: [{ name: 'Creatures', count: 1 }, { name: 'Artifacts', count: 2, valueCents: 200 }], cards: 3, ownAnyPrinting: 2, missing: [{}],
     })
     expect(await ask('deckTiles')).toContainEqual(expect.objectContaining({ name: 'Gix again', cards: '3/100 cards', about: 'Commander' }))
-    expect(await ask('decks')).toHaveLength(2)
     expect(await ask('exportDeck', made.id)).toContain('Sol Ring')
     await ask('deckPrintings', 'o-ring')
     await ask('deleteDeck', made.id)
@@ -120,35 +105,36 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     expect(await ask('places')).toMatchObject([{ name: 'My collection' }, { name: 'Binder', cards: 2 }, { name: 'Wishlist', cards: 2 }, { kind: 'deck' }])
     expect(await ask('placeView', 'collection', binder)).toMatchObject({ cards: 2, valueCents: 600 })
     expect(await ask('home')).toMatchObject({ collections: [{}, { name: 'Binder', changeCents: 200, tiles: [{ copies: 2 }] }], lists: [{ name: 'Wishlist', tiles: [{ from: true }] }] })
-    expect(await ask('cardView', 3)).toMatchObject({ inCollections: [{ place: 'My collection' }, { place: 'Binder' }], onLists: [{ line: 'Any printing · Foil' }] })
+    expect(await ask('cardView', 3)).toMatchObject({ inCollections: [{ place: 'Binder' }], onLists: [{ line: 'Any printing · Foil' }] })
     const { cards: [there] } = await ask('cards', { ...anyCard, collection: binder }) as { cards: { nos: number[] }[] }
     await ask('undo', (await ask('moveCards', there.nos, 1) as { undo: string }).undo)
     await ask('removeCards', 'collection', there.nos)
     await ask('undo', added.undo)
     expect(await ask('addView', 1)).toMatchObject({ name: 'Sol Ring', cheapest: 100, printings: [{ label: 'CMM #410', finishes: [{ finish: 'nonfoil', value: 100 }, { finish: 'foil', value: 300 }] }] })
-    const other = await ask('createDeck', 'Parts') as { id: number }, part = await ask('addDeckCard', other.id, { idProduct: 1 }) as { id: number }
+    const other = await ask('makePlace', 'deck', 'Parts') as { id: number }
+    await ask('addCards', 'deck', other.id, [{ idProduct: 1, finish: 'nonfoil', quantity: 1, anyPrinting: false }])
+    const { id: part } = p.rows(`SELECT id FROM deck_card WHERE deck_id = ${other.id}`)[0]
     expect(await ask('deckFinds', other.id, { ...anyCard, mine: false, q: 'ring' })).toMatchObject({ count: 1, cards: [{ inDeck: 1, tile: { name: 'Sol Ring' } }] })
     expect(await ask('deckPage', other.id, 'type', 'name', 't:creature')).toMatchObject({ sections: [], cards: 1 })
-    await ask('moveInDeck', other.id, [part.id], 'maybe')
+    await ask('moveInDeck', other.id, [part], 'maybe')
     await ask('deletePlace', 'collection', binder, 1)
 
-    await ask('startScanSession')
-    p.write(`INSERT INTO scan (uuid, taken_at, session_id, state) SELECT 'photo-' || value, '2026-01-01T10:00:00Z', (SELECT MAX(id) FROM scan_session), IIF(value = 3, 'new', 'pending') FROM json_each('[1, 2, 3]')`)
-    const [a, b] = await ask('scansToAdd') as { photo: { id: number } }[]
-    await ask('chooseCard', a.photo.id, 'ring', 'nonfoil', true)
-    await ask('skipScan', b.photo.id)
+    p.write(`INSERT INTO scan_session (name, started_at) VALUES ('Now', '2026-01-01T10:00:00Z');
+      INSERT INTO scan (uuid, taken_at, session_id, state) SELECT 'photo-' || value, '2026-01-01T10:00:00Z', (SELECT MAX(id) FROM scan_session), IIF(value = 3, 'new', 'pending') FROM json_each('[1, 2, 3]')`)
+    const [a, b] = p.rows('SELECT id FROM scan ORDER BY id').map((r) => r.id)
+    await ask('chooseCard', a, 'ring', 'nonfoil', true)
+    await ask('acceptScans', [], [b])
     await ask('scanSessions')
     expect(await ask('scanned')).toMatchObject({ ready: 1, valueCents: 100, cards: [{ reading: true, uuid: 'photo-3' }, { name: 'Sol Ring', printing: 'CMM 410', finish: 'nonfoil' }] })
-    expect(await ask('scanPlan', [a.photo.id], false, false)).toEqual({ add: [], skip: [a.photo.id], remove: [] })  // you have it already
-    expect(await ask('scanPlan', [a.photo.id], false, true)).toEqual({ add: [a.photo.id], skip: [], remove: [] })
-    expect(await ask('acceptScans', [a.photo.id], [], { newName: 'Scanned' })).toMatchObject({ added: 1, deckCards: 1 })
+    expect(await ask('scanPlan', [a], false, false)).toEqual({ add: [], skip: [a], remove: [] })  // you have it already
+    expect(await ask('scanPlan', [a], false, true)).toEqual({ add: [a], skip: [], remove: [] })
+    expect(await ask('acceptScans', [a], [], { newName: 'Scanned' })).toMatchObject({ added: 1, deckCards: 1 })
     await ask('deleteScanSession', null)
-    await ask('deleteItem', id)
     expect(model.rules.map((r) => r.name).filter((name) => !asked.has(name))).toEqual([])
   })
 
   it('says why it refuses something', async () => {
-    await expect(run('card', 12345)).rejects.toThrow(/./)
+    await expect(run('cardView', 12345)).rejects.toThrow(/./)
     await expect(run('changeDeckCard', 99, 1, {})).rejects.toThrow('No such card in this deck')
   })
 })

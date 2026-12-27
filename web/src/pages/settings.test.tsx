@@ -3,42 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { Status } from '../api/types'
 import { openApp, textOf } from '../test/app'
-import { card, entry, order, orderLine } from '../test/data'
-
-describe('Home', () => {
-  const summary = {
-    cards: 4, uniquePrintings: 2, valueCents: 1200, paidCents: 500, pricedValueCents: 900, valuePrevCents: 1000,
-    priceDate: '2026-12-20', previousPriceDate: '2026-11-20',
-  }
-
-  it('shows the value, what you paid and the cards that moved', async () => {
-    openApp('/', { collectionSummary: summary, collection: [entry(card())], valueHistory: [] })
-    expect(textOf((await screen.findByText('Gain since bought')).closest('a')!)).toBe('Gain since bought+4,00 €+80,0%')
-    expect(textOf(screen.getByText(/^Since 20/).closest('a')!)).toBe('Since 20. nov. 2026+2,00 €+20,0%')
-    expect(screen.getByText('Recently added')).toBeTruthy()
-    expect(screen.getByText('Rising this month')).toBeTruthy()
-    expect(screen.queryByText(/^paid/)).toBeNull()
-  })
-
-  it('helps you start when there is nothing yet', async () => {
-    openApp('/', { collectionSummary: { ...summary, cards: 0 }, collection: [], valueHistory: [] })
-    expect(await screen.findByText('Your fort is empty')).toBeTruthy()
-  })
-})
-
-describe('Market', () => {
-  it('lists risers and fallers', async () => {
-    const mover = (idProduct: number, name: string, changePct: number) =>
-      ({ card: card({ idProduct, name }), foil: false, fromCents: 100, toCents: 150, changePct })
-    openApp('/market', {
-      movers: {
-        from: '2026-12-13', to: '2026-12-20', risers: [mover(1, 'Riser', 50)], fallers: [mover(2, 'Faller', -50)],
-      },
-    })
-    expect((await screen.findAllByText('Riser')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Faller').length).toBeGreaterThan(0)
-  })
-})
+import { order, orderLine } from '../test/data'
 
 describe('Orders', () => {
   it('leaves refunded orders out of what you spent', async () => {
@@ -112,16 +77,6 @@ describe('Older prices', () => {
     state = { step: null, error: null, done: '95 days added.' }
     expect(await screen.findByText('95 days added.', {}, { timeout: 2000 })).toBeTruthy()
     expect(app.asked('importPrices')).toHaveLength(1)
-  })
-})
-
-describe('First start', () => {
-  it('fetches the cards before anything else', async () => {
-    let step: string | null = null
-    const app = openApp('/', { status: { products: 0 }, update: () => { step = "Getting Scryfall's cards" }, updateState: () => (step ? { step, part: 0.42 } : { step, error: null }) })
-    fireEvent.click(await screen.findByRole('button', { name: 'Get the cards' }))
-    expect(await screen.findByText("Getting Scryfall's cards 42%")).toBeTruthy()
-    expect(app.asked('update')).toEqual([['needed']])
   })
 })
 

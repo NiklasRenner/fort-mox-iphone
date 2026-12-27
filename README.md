@@ -5,7 +5,7 @@ cards and pictures from Scryfall and prices from Cardmarket's public files, and 
 
 | Folder | What it does |
 | --- | --- |
-| `web/` | The screens (React). `src/phone/` holds the rules: search, values, deck checks, order files. |
+| `web/` | The rules (`src/phone/`), and the pages that are still web pages (React). The rules are: search, values, deck checks, order files. |
 | `web/src/native/` | The same rules for native pages: `App/Rules.swift` runs them without a web page, and their Swift types are made from the TypeScript ones. |
 | `App/` | The app around them (Swift): camera, downloads, backups, and `Shell.swift`, which answers what the screens ask. |
 | `Core/catalog/` | The two databases (C++ and SQL): `catalog.db`, all cards and prices, can be rebuilt (older prices only from price guides you kept); `mine.db` is yours. |
@@ -34,8 +34,8 @@ Settings, and adding scans to a deck, are still web pages.
   from `web/src/native/rules.ts` at every build.
 - `.reading(id) { ... }` reads what a page shows, and again after every change (`Shell.revision`); a page out of sight waits until you see it.
 - A web page is in the one web view, over the native pages. Its links to native pages ask the app to open them (`isNative` in `web/src/phone/shell.ts`).
-- The web versions of native pages are still in `web/src/pages`, for `npm run dev`. When the last page is native, `Shell`'s web view, `WebFiles` and all of
-  `web/` but `src/phone`, `src/native`, `native` and `dev` go.
+- Still web pages: Settings (`/settings/...`) and adding scans to a deck (`/scan/add`). When they are native too, `Shell`'s web view, `WebFiles` and all of
+  `web/` but `src/phone`, `src/native`, `native`, `dev` and what these use of `src/lib` go.
 
 ## Builds
 

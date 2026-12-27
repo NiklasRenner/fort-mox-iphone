@@ -11,7 +11,7 @@ export interface Order {
 }
 
 /** "12,47", "0,05", "1.234,50" or "0,49 EUR" as cents. */
-export function parseCents(text: string | undefined): number {
+function parseCents(text: string | undefined): number {
   let s = (text ?? '').replace('EUR', '').trim()
   if (!s) return 0
   if (s.includes(',')) s = s.replaceAll('.', '').replace(',', '.')
@@ -21,7 +21,7 @@ export function parseCents(text: string | undefined): number {
 }
 
 /** Rows of a semicolon-separated file; a field in quotes may hold semicolons, line breaks and doubled quotes. */
-export function parseCsv(text: string): string[][] {
+function parseCsv(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = [], field = '', quoted = false
   const endRow = () => { row.push(field.trim()); field = ''; if (row.some(Boolean)) rows.push(row); row = [] }
@@ -81,7 +81,7 @@ const CONDITIONS = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO']
  *   2x 100 KMC Perfect Sized Sleeves (Version 2) - English - 2,89 EUR          (not a card)
  * The condition splits it: before it name, number and rarity; after it language, extras and price.
  */
-export function parseArticle(lineNo: number, idProduct: number, description: string, localizedName?: string): OrderLine {
+function parseArticle(lineNo: number, idProduct: number, description: string, localizedName?: string): OrderLine {
   const raw = description.trim()
   const parts = raw.split(' - ').map((p) => p.trim())
   const last = parts.length - 1

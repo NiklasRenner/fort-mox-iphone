@@ -1,9 +1,6 @@
-import type {
-  CardDetail, CardSummary, CollectionEntry, CollectionItem, Deck, DeckCard, DeckView, OrderLine, OrderSummary, ScanPhoto,
-  ScanSession, ScanToAdd,
-} from '../api/types'
+import type { CardSummary, OrderLine, OrderSummary, ScanPhoto, ScanSession, ScanToAdd } from '../api/types'
 
-// Made-up data for the page tests, in the backend's shape. Each builder takes the fields a test cares about.
+// Made-up data for the page tests, as the rules answer. Each builder takes the fields a test cares about.
 
 export function card(over: Partial<CardSummary> = {}): CardSummary {
   return {
@@ -13,23 +10,6 @@ export function card(over: Partial<CardSummary> = {}): CardSummary {
     value: 120, valueFoil: 300, valuePrev: 100, valueFoilPrev: 300, linkMethod: 'CARDMARKET_ID', linkCertain: true,
     linkNote: 'Scryfall lists this exact Cardmarket product.', printingId: 'ring-cmm', finish: null, foilTreatment: null,
     imageBack: null, artist: 'Test Artist', ...over,
-  }
-}
-
-export function entry(c: CardSummary, over: Partial<CollectionEntry> = {}): CollectionEntry {
-  const quantity = over.quantity ?? 1
-  return {
-    card: c, foil: false, quantity, unitValueCents: c.value, valueCents: (c.value ?? 0) * quantity, paidCents: 50 * quantity,
-    pricedQuantity: quantity, unitValuePrevCents: c.valuePrev, itemIds: [c.idProduct],
-    copies: [{ id: c.idProduct, quantity, unitPriceCents: 50, acquiredOn: '2026-01-10', addedAt: '2026-01-11T10:00:00Z', nos: [c.idProduct] }],
-    ...over,
-  }
-}
-
-export function item(over: Partial<CollectionItem> = {}): CollectionItem {
-  return {
-    id: 7, idProduct: 1, quantity: 2, foil: false, condition: 'NM', language: 'English', unitPriceCents: 80,
-    acquiredOn: '2026-01-10', sourceOrderLine: null, note: null, addedAt: '2026-01-11T10:00:00Z', collectionId: 1, nos: [7], ...over,
   }
 }
 
@@ -46,45 +26,6 @@ export function order(over: Partial<OrderSummary> = {}): OrderSummary {
     orderId: '9001', purchasedAt: '2026-01-10', articleCount: 2,
     merchandiseCents: 400, shippingCents: 150, feeCents: 10, totalCents: 560, sourceFile: 'orders.csv', status: null,
     statusNote: null, statusAt: null, collectionCards: 2, ...over,
-  }
-}
-
-export function cardDetail(over: Partial<CardDetail> = {}): CardDetail {
-  const c = over.card ?? card()
-  return {
-    card: c, listings: [c], printings: [c], purchases: [], owned: [], tags: ['ramp'], ownedPrintings: {},
-    details: {
-      manaCost: '{1}', typeLine: 'Artifact', oracleText: '{T}: Add {C}{C}.', artist: 'Test Artist', finishes: 'nonfoil,foil',
-      scryfallUri: 'https://scryfall.com/card/cmm/410', gameChanger: 0,
-      legalities: '{"standard":"not_legal","pioneer":"not_legal","modern":"not_legal","pauper":"not_legal","commander":"legal","legacy":"banned","vintage":"restricted","duel":"banned"}',
-    },
-    ...over,
-  }
-}
-
-export function deckCard(over: Partial<DeckCard> = {}): DeckCard {
-  return {
-    id: 11, board: 'main', quantity: 1, finish: 'nonfoil', scryfallId: 'ring-cmm', oracleId: 'oracle-ring', name: 'Sol Ring',
-    setCode: 'cmm', setName: 'Commander Masters', collectorNumber: '410', manaCost: '{1}', typeLine: 'Artifact', cmc: 1,
-    colorIdentity: '', finishes: ['nonfoil', 'foil'], imageNormal: null, imageArtCrop: null, imageBack: null, artist: 'Test Artist', gameChanger: false,
-    canBeCommander: false, idProduct: 1, unitValueCents: 120, owned: 1, ownedPrinting: 1, legal: true, bannedAsCommander: false,
-    outsideIdentity: false, tooMany: false, ...over,
-  }
-}
-
-export function deckView(cards: DeckCard[], deck: Partial<Deck> = {}): DeckView {
-  const played = cards.filter((c) => c.board !== 'maybe')
-  return {
-    deck: {
-      id: 5, name: 'Test deck', format: 'commander', description: null, createdAt: '2026-01-01T00:00:00Z',
-      updatedAt: '2026-02-03T00:00:00Z', ...deck,
-    },
-    summary: {
-      cards: played.reduce((n, c) => n + c.quantity, 0), maybe: cards.length - played.length, valueCents: 1234, ownedCards: 1,
-      missingValueCents: 99, colorIdentity: 'B', gameChangers: 1, commanderArt: null, commanderArtist: null,
-      commanders: cards.filter((c) => c.board === 'commander').map((c) => c.name),
-    },
-    cards,
   }
 }
 

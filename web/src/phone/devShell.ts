@@ -15,9 +15,7 @@ export const devShell: Shell = {
   updateState: () => Promise.resolve({ step: null, error: null }),
   update: notHere,
   importPrices: notHere,
-  scan: notHere,
   saveBackup: notHere,
   openBackup: notHere,
   restoreBackup: notHere,
-  copy: (text) => navigator.clipboard.writeText(text),
 }

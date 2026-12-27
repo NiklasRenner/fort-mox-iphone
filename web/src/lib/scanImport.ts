@@ -1,5 +1,5 @@
 import type { ScanDeckTarget, ScanSession, ScanToAdd } from '../api/types'
-import { hasCommander } from './deck'
+import { hasCommander } from './formats'
 
 /** What to do with scanned copies of a card the collection already has. */
 export type DuplicateChoice = 'skip' | 'new' | 'all'
@@ -59,7 +59,7 @@ export interface SessionGroup {
   entries: ScanToAdd[]
 }
 
-export const EARLIER = 'earlier'
+const EARLIER = 'earlier'
 
 /** The waiting scans per session, oldest session first; scans from before sessions come first of all. */
 export function groupBySession(list: ScanToAdd[], sessions: ScanSession[]): SessionGroup[] {

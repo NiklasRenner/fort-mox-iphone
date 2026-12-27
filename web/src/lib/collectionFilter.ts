@@ -3,8 +3,8 @@ import { pctChange } from './format'
 
 /**
  * The filters that only make sense for cards you own: finish of the copy, purchase date range and gain. Everything
- * else (name, set, rarity, price, colours, ...) is the search query, which the backend reads (catalog/CardQuery) for
- * both the owned view and the whole catalogue. Pure functions, so the Cards page stays simple and this is easy to test.
+ * else (name, set, rarity, price, colours, ...) is the search query (phone/cardQuery), for your cards and
+ * the whole catalogue alike.
  */
 export interface CollectionFilter {
   finish: 'all' | 'foil' | 'nonfoil'
@@ -21,11 +21,6 @@ export interface CollectionFilter {
 export type OwnedRow = CollectionEntry & { parts?: CollectionEntry[]; cardFoil?: boolean }
 
 export const emptyFilter: CollectionFilter = { finish: 'all', boughtFrom: '', boughtTo: '', gain: 'all' }
-
-/** How many of these filters are active, for the "Filters (3)" button. */
-export function activeCount(f: CollectionFilter): number {
-  return [f.finish !== 'all', f.boughtFrom || f.boughtTo, f.gain !== 'all'].filter(Boolean).length
-}
 
 /** Gain on the copies whose purchase price we know. */
 export function gain(e: OwnedRow): number {
@@ -58,12 +53,11 @@ export function lastAdded(e: CollectionEntry): { day: string; id: number } {
   return best
 }
 
-
 /**
  * Narrows a row to the copies bought within the date range and recomputes its quantity, value and paid.
  * Returns null when no copies are left.
  */
-export function withinDates(e: CollectionEntry, from: string, to: string): CollectionEntry | null {
+function withinDates(e: CollectionEntry, from: string, to: string): CollectionEntry | null {
   if (!from && !to) return e
   const copies = e.copies.filter((c) => (!from || c.acquiredOn >= from) && (!to || c.acquiredOn <= to))
   if (copies.length === 0) return null
@@ -81,7 +75,7 @@ export function withinDates(e: CollectionEntry, from: string, to: string): Colle
   }
 }
 
-/** {@code matches}: the product ids the search query matched, or null when there is no query (keep every row). */
+/** `matches`: the product ids the search query matched, or null when there is no query (keep every row). */
 export function applyFilter(entries: CollectionEntry[], f: CollectionFilter, matches: Set<number> | null = null): CollectionEntry[] {
   const out: CollectionEntry[] = []
   for (const original of entries) {
@@ -100,41 +94,3 @@ export function applyFilter(entries: CollectionEntry[], f: CollectionFilter, mat
   return out
 }
 
-/**
- * Totals for what's shown, like the old tool's -a: cards, value, paid and the gain. Paid and gain only count copies
- * with both a purchase price and a value today, so opened or traded cards don't skew the gain.
- */
-export function totals(rows: OwnedRow[]) {
-  let cards = 0, value = 0, paid = 0, pricedValue = 0
-  for (const e of rows.flatMap((r) => r.parts ?? [r])) {
-    cards += e.quantity
-    value += e.valueCents ?? 0
-    if (e.unitValueCents !== null) {
-      paid += e.paidCents
-      pricedValue += e.unitValueCents * e.pricedQuantity
-    }
-  }
-  return { cards, printings: rows.length, valueCents: value, paidCents: paid, gainCents: pricedValue - paid }
-}
-
-/** Filter <-> URL search params, so a filtered view survives reloads and can be bookmarked. */
-export function filterFromParams(p: URLSearchParams): CollectionFilter {
-  const finish = p.get('finish')
-  const g = p.get('gain')
-  return {
-    finish: finish === 'foil' || finish === 'nonfoil' ? finish : 'all',
-    boughtFrom: p.get('from') ?? '',
-    boughtTo: p.get('to') ?? '',
-    gain: g === 'up' || g === 'down' ? g : 'all',
-  }
-}
-
-export function filterToParams(f: CollectionFilter, base: URLSearchParams): URLSearchParams {
-  const p = new URLSearchParams(base)
-  const put = (k: string, v: string | null) => (v ? p.set(k, v) : p.delete(k))
-  put('finish', f.finish === 'all' ? null : f.finish)
-  put('from', f.boughtFrom)
-  put('to', f.boughtTo)
-  put('gain', f.gain === 'all' ? null : f.gain)
-  return p
-}

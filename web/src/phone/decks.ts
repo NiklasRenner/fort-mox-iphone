@@ -1,11 +1,12 @@
 /** Decks: each card with its Scryfall data, today's value, how many you own and whether the format allows it. */
 import type { Deck, DeckBoard, DeckCard, DeckFinish, DeckImportReport, DeckLineProblem, DeckPrinting, DeckSummary, DeckView } from '../api/types'
-import { COMMANDER_FORMATS, DUEL_COMMANDER, FORMATS, WUBRG, formatKey } from './cardQuery'
+import { DUEL_COMMANDER, hasCommander, isFormat } from '../lib/formats'
+import { WUBRG, formatKey } from './cardQuery'
 import { summaries } from './catalog'
 import { Refused, change, first, now, query, type Step, type StepRow } from './db'
 import { formatDeck, parseDeckText, type DeckLine } from './deckText'
 import { copyValue } from './prices'
-import { anyNumber, byIds, byName, bySetAndNumber, canBeCommander, finishList, listingKey, listings, ownedCopies, printingsOf, type Printing } from './printings'
+import { anyNumber, byIds, byName, bySetAndNumber, canBeCommander, finishList, listingFinish, listingKey, listings, ownedCopies, printingsOf, type Printing } from './printings'
 
 interface Row { id: number; deckId: number; board: DeckBoard; scryfallId: string; finish: DeckFinish; quantity: number }
 
@@ -36,7 +37,7 @@ async function view(all: Deck[], rows: Row[]): Promise<DeckView[]> {
 
   return all.map((d) => {
     const mine = rows.filter((r) => r.deckId === d.id)
-    const commanderFormat = COMMANDER_FORMATS.includes(d.format)
+    const commanderFormat = hasCommander(d.format)
     const identities = mine.filter((r) => r.board === 'commander').flatMap((r) => info.get(r.scryfallId)?.colorIdentity ?? [])
     const identity = identities.length ? [...WUBRG].filter((c) => identities.some((i) => i.includes(c))).join('') : null
     // copies of a card on the commander and main boards together
@@ -74,7 +75,7 @@ async function view(all: Deck[], rows: Row[]): Promise<DeckView[]> {
 
 /** Scryfall's word for the card in that format: legal, not_legal, restricted or banned. */
 const standingIn = (p: Printing, format: string): string | undefined =>
-  p.legalities && FORMATS.includes(format) ? (JSON.parse(p.legalities) as Record<string, string>)[format] : undefined
+  p.legalities && isFormat(format) ? (JSON.parse(p.legalities) as Record<string, string>)[format] : undefined
 
 function summary(all: DeckCard[], colorIdentity: string | null): DeckSummary {
   const cards = all.filter((c) => c.board !== 'maybe')
@@ -107,7 +108,7 @@ const cleanName = (name?: string | null) => name?.trim() || 'Untitled deck'
 function cleanFormat(format?: string | null): string {
   if (!format?.trim()) return 'commander'
   const f = formatKey(format)
-  if (!FORMATS.includes(f)) throw new Refused(`Unknown format ${format}`)
+  if (!isFormat(f)) throw new Refused(`Unknown format ${format}`)
   return f
 }
 
@@ -145,32 +146,14 @@ export async function updateDeck(id: number, d: { name: string; format: string; 
 
 export const deleteDeck = async (id: number): Promise<void> => { await change([{ sql: 'DELETE FROM deck WHERE id = :id', params: { id } }]) }
 
-export interface NewDeckCard { scryfallId?: string; idProduct?: number; finish?: DeckFinish; board?: DeckBoard; quantity?: number }
-
-/** Without a finish: the listing's own when Cardmarket sells it by finish, else the printing's first. */
-export async function deckPrinting(c: NewDeckCard): Promise<{ id: string; finish: DeckFinish }> {
-  let { scryfallId: printing, finish } = c
-  if (!printing && c.idProduct !== undefined) {
-    const listing = await first<{ printingId: string | null; finish: DeckFinish | null }>(
-      'SELECT COALESCE(printing_id, scryfall_id) AS printing_id, finish FROM product WHERE id_product = :id', { id: c.idProduct })
-    if (!listing?.printingId) throw new Refused("That card isn't tied to a Scryfall printing, so it can't go in a deck")
-    printing = listing.printingId
-    // a special foil (surge, ripple ...) is a foil to a deck
-    finish ??= listing.finish ? (['nonfoil', 'etched'].includes(listing.finish) ? listing.finish : 'foil') : undefined
-  }
-  const p = printing ? (await byIds([printing])).get(printing) : undefined
+/** The printing and finish that a listing puts in a deck. Without a finish: the listing's own when Cardmarket sells it by finish, else the printing's first. */
+export async function deckPrinting(idProduct: number, finish?: DeckFinish): Promise<{ id: string; finish: DeckFinish }> {
+  const listing = await first<{ printingId: string | null; finish: string | null }>(
+    'SELECT COALESCE(printing_id, scryfall_id) AS printing_id, finish FROM product WHERE id_product = :idProduct', { idProduct })
+  if (!listing?.printingId) throw new Refused("That card isn't tied to a Scryfall printing, so it can't go in a deck")
+  const p = (await byIds([listing.printingId])).get(listing.printingId)
   if (!p) throw new Refused('Unknown printing')
-  return { id: p.id, finish: finish ?? finishList(p)[0] ?? 'nonfoil' }
-}
-
-export async function addDeckCard(deckId: number, c: NewDeckCard): Promise<{ id: number }> {
-  await requireDeck(deckId)
-  const { id: card, finish } = await deckPrinting(c)
-  const board = c.board ?? 'main'
-  await change([addCardStep(deckId, board, card, finish, Math.max(1, c.quantity ?? 1)), touch(deckId)])
-  const row = await first<{ id: number }>('SELECT id FROM deck_card WHERE deck_id = :deckId AND board = :board AND scryfall_id = :card AND finish = :finish',
-    { deckId, board, card, finish })
-  return { id: row!.id }
+  return { id: p.id, finish: finish ?? listingFinish(listing.finish) ?? finishList(p)[0] ?? 'nonfoil' }
 }
 
 export interface DeckCardChange { quantity?: number; board?: DeckBoard; scryfallId?: string; finish?: DeckFinish }
@@ -237,7 +220,7 @@ async function read(text: string, format: string, deckId: number | StepRow): Pro
     if (printing) found.push({ line, printing })
     else problems.push({ lineNo, raw, message: `No card called "${name}"` })
   }
-  const commanders = COMMANDER_FORMATS.includes(format) && !list.hasCommanderHeading ? guessCommanders(found) : 0
+  const commanders = hasCommander(format) && !list.hasCommanderHeading ? guessCommanders(found) : 0
   const steps = found.map(({ line, printing }, i) => {
     if (i < commanders) notes.push({ lineNo: line.lineNo, raw: line.raw, message: 'Listed first, so taken as the commander' })
     return addCardStep(deckId, i < commanders ? 'commander' : line.board ?? 'main', printing.id, line.finish, line.quantity)

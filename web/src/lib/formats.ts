@@ -6,12 +6,19 @@ export type Legality = 'legal' | 'restricted' | 'banned' | 'notLegal' | 'gameCha
 
 export interface FormatRow { format: string; label: string; legality: Legality }
 
-/** The formats we store legality for (backend V23), in the order the card page lists them. */
+/** The formats the app knows, by Scryfall's name for them, in the order the card page lists them. App/Pages/DeckScreen.swift has them too. */
 export const FORMATS: readonly [string, string][] = [
   ['standard', 'Standard'], ['pioneer', 'Pioneer'], ['modern', 'Modern'], ['legacy', 'Legacy'],
   ['vintage', 'Vintage'], ['commander', 'Commander'], ['duel', 'Duel'],
   ['pauper', 'Pauper'],
 ]
+export const isFormat = (format: string) => FORMATS.some(([key]) => key === format)
+export const formatLabel = (format: string) => FORMATS.find(([key]) => key === format)?.[1] ?? format
+
+/** Scryfall's key for Duel Commander. Its "restricted" cards are banned as commander but fine in the deck. */
+export const DUEL_COMMANDER = 'duel'
+/** Formats with a commander and 100 cards, one of each. */
+export const hasCommander = (format: string | undefined) => format === 'commander' || format === DUEL_COMMANDER
 
 /**
  * Cards banned only as a companion, and where. Scryfall can't say this (it calls them legal), so the list is kept here,
@@ -41,7 +48,3 @@ export function formatRows(legalitiesJson: string | undefined | null, gameChange
 /** Whether you can play the card in that format (everything but banned and not legal). */
 export const playable = (l: Legality) => l !== 'banned' && l !== 'notLegal'
 
-export const legalityLabel: Record<Legality, string> = {
-  legal: 'Legal', restricted: 'Restricted', banned: 'Banned', notLegal: 'Not legal', gameChanger: 'Game changer',
-  commanderBan: 'Banned commander', companionBan: 'Banned companion',
-}

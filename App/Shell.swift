@@ -112,7 +112,6 @@ final class Shell: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         case "restoreBackup":
             try await backups.restore()
             updates.start(.links)
-        case "copy": UIPasteboard.general.string = value
         default: throw Problem("The app doesn't know \(what).")
         }
         return nil

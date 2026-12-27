@@ -1,7 +1,7 @@
 /** Your cards. Every physical copy is a row of its own; the screens show equal copies as one item with a quantity. */
 import type { CardSummary, CollectionEntry, CollectionItem, CollectionSummary, PendingView, ValuePoint } from '../api/types'
 import { summaries } from './catalog'
-import { change, first, now, query, today, type Step, type StepRow } from './db'
+import { change, now, query, today, type Step, type StepRow } from './db'
 import { copyValue, copyValueSql, dates, fillGaps } from './prices'
 
 /** Every copy has a condition; this is the one a copy gets when nobody said. */
@@ -10,10 +10,6 @@ const DEFAULT_CONDITION = 'EX'
 /** What makes two copies equal. An item is known by the number of its first copy. */
 const FACTS = 'id_product, foil, condition, language, unit_price_cents, acquired_on, source_order_line, note, added_at'
 const ITEMS = `SELECT MIN(id) AS id, COUNT(*) AS quantity, GROUP_CONCAT(id) AS nos, ${FACTS}, collection_id FROM placed_item`
-/** The copies of the item that copy :id belongs to, first one first. */
-const PLACED = `(SELECT c.*, COALESCE(p.collection_id, (SELECT MIN(id) FROM collection)) AS collection_id
-                 FROM copy c LEFT JOIN copy_place p ON p.copy_no = c.no WHERE c.gone_at IS NULL)`
-const COPIES = `SELECT no FROM ${PLACED} WHERE (${FACTS}, collection_id) IS (SELECT ${FACTS}, collection_id FROM ${PLACED} WHERE no = :id) ORDER BY no`
 
 const items = async (where: string, order: string, params = {}): Promise<CollectionItem[]> =>
   (await query<Omit<CollectionItem, 'nos'> & { nos: string }>(`${ITEMS} ${where} GROUP BY ${FACTS}, collection_id ORDER BY ${order}`, params))
@@ -111,20 +107,17 @@ export async function valueHistory(collection?: number): Promise<ValuePoint[]> {
 
 // ----- changes -----
 
-export interface NewItem {
-  idProduct: number; quantity: number; foil: boolean; condition?: string | null; language?: string | null
-  unitPriceCents?: number | null; acquiredOn?: string | null; note?: string | null
-}
+interface NewCopies { idProduct: number; quantity: number; foil: boolean; condition?: string; unitPriceCents?: number; note?: string }
 
 const REPEAT = '(WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 999) SELECT i FROM n)'
 
-export function addStep(i: NewItem, addedAt = now()): Step {
+export function addStep(i: NewCopies): Step {
   return {
-    sql: `INSERT INTO copy (id_product, foil, condition, language, unit_price_cents, acquired_on, note, added_at)
-          SELECT :product, :foil, :condition, :language, :price, :acquired, :note, :now FROM ${REPEAT} WHERE i <= :quantity`,
+    sql: `INSERT INTO copy (id_product, foil, condition, unit_price_cents, acquired_on, note, added_at)
+          SELECT :product, :foil, :condition, :price, :acquired, :note, :now FROM ${REPEAT} WHERE i <= :quantity`,
     params: {
-      product: i.idProduct, foil: i.foil, condition: i.condition?.trim() || DEFAULT_CONDITION, language: i.language, price: i.unitPriceCents,
-      acquired: i.acquiredOn || today(), note: i.note, now: addedAt, quantity: Math.max(1, i.quantity),
+      product: i.idProduct, foil: i.foil, condition: i.condition?.trim() || DEFAULT_CONDITION, price: i.unitPriceCents,
+      acquired: today(), note: i.note, now: now(), quantity: Math.max(1, i.quantity),
     },
   }
 }
@@ -134,38 +127,6 @@ export const placeStep = (last: StepRow, quantity: number, collection: number): 
   sql: `INSERT INTO copy_place (copy_no, collection_id) SELECT :last - i + 1, :collection FROM ${REPEAT} WHERE i <= :quantity`,
   params: { last, collection, quantity: Math.max(1, quantity) },
 })
-
-export async function addItem(i: NewItem): Promise<{ id: number }> {
-  const [done] = await change([addStep(i)])
-  return { id: done.row - done.count + 1 }
-}
-
-export interface ItemChange { quantity: number; condition?: string | null; note?: string | null }
-
-/** Copies you take off the list are marked gone, not erased. Without a condition a copy keeps the one it has. */
-export async function updateItem(id: number, i: ItemChange): Promise<void> {
-  const last = (await first<{ no: number }>('SELECT MAX(no) AS no FROM copy'))?.no
-  await change([
-    { sql: `UPDATE copy SET gone_at = :now WHERE no IN (${COPIES} LIMIT -1 OFFSET :quantity)`, params: { id, quantity: i.quantity, now: now() } },
-    {
-      sql: `INSERT INTO copy (${FACTS}, for_trade, off_list) SELECT ${FACTS}, for_trade, off_list FROM copy, ${REPEAT}
-            WHERE no = :id AND i <= :quantity - (SELECT COUNT(*) FROM (${COPIES}))`,
-      params: { id, quantity: i.quantity },
-    },
-    {
-      sql: 'INSERT INTO copy_place SELECT c.no, p.collection_id FROM copy c JOIN copy_place p ON p.copy_no = :id WHERE c.no > :last',
-      params: { id, last },
-    },
-    {
-      sql: `UPDATE copy SET condition = COALESCE(NULLIF(TRIM(:condition), ''), condition), note = :note WHERE no IN (${COPIES})`,
-      params: { id, condition: i.condition, note: i.note },
-    },
-  ])
-}
-
-export async function deleteItem(id: number): Promise<void> {
-  await change([{ sql: `UPDATE copy SET gone_at = :now WHERE no IN (${COPIES})`, params: { id, now: now() } }])
-}
 
 // ----- bought cards that wait for a yes or no -----
 

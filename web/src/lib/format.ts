@@ -14,7 +14,7 @@ export function moneyDelta(cents: number | null | undefined): string {
 }
 
 /** 2.5 -> "2,50" */
-export function decimal(value: number, digits = 2): string {
+function decimal(value: number, digits = 2): string {
   return value.toLocaleString('da-DK', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
 
@@ -44,10 +44,6 @@ export function date(iso: string | null | undefined): string {
   })
 }
 
-export function shortDate(iso: string): string {
-  return new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('da-DK', { month: 'short', day: 'numeric' })
-}
-
 /** A moment as day, month and time, written like the app's other dates. */
 export function dayTime(iso: string): string {
   return new Date(iso).toLocaleString('da-DK', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -61,12 +57,6 @@ export function isoDay(d = new Date()): string {
 /** "1 card", "3 cards" */
 export function plural(n: number, word: string): string {
   return `${count(n)} ${word}${n === 1 ? '' : 's'}`
-}
-
-export function bytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${decimal(n / 1024, 1)} KB`
-  return `${decimal(n / 1024 / 1024, 1)} MB`
 }
 
 /** Class for a change in value: colour and an arrow (styles.css .gain / .loss), so it never relies on colour alone. */

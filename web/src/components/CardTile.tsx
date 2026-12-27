@@ -7,7 +7,7 @@ import Change from './Change'
 import { linkMethodInfo } from '../lib/linkMethod'
 import { finishLabel, tileFoilBadge } from '../lib/listings'
 import { copyValue, copyValuePrev } from '../lib/value'
-import { FlipFaces } from './FlipCard'
+import { FlipFaces } from './FlipFaces'
 import FlipButton from './FlipButton'
 import FoilMark from './FoilMark'
 

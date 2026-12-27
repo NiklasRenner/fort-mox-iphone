@@ -1,15 +1,5 @@
 import type { DeckCard } from '../api/types'
-
-/** Formats a deck can be checked against (the backend's CardQuery.FORMATS), with their names. */
-export const FORMATS = [
-  ['commander', 'Commander'], ['duel', 'Duel'], ['modern', 'Modern'], ['pioneer', 'Pioneer'], ['standard', 'Standard'],
-  ['legacy', 'Legacy'], ['vintage', 'Vintage'], ['pauper', 'Pauper'],
-] as const
-
-export const formatLabel = (format: string) => FORMATS.find(([key]) => key === format)?.[1] ?? format
-
-/** Formats with a commander and 100 cards, one of each (the backend's CardQuery.COMMANDER_FORMATS). */
-export const hasCommander = (format: string | undefined) => format === 'commander' || format === 'duel'
+import { formatLabel, hasCommander } from './formats'
 
 /** How many cards a deck of that format has, or null when it isn't a fixed number. */
 export const deckSize = (format: string) => (hasCommander(format) ? 100 : null)
@@ -18,17 +8,14 @@ export const deckSize = (format: string) => (hasCommander(format) ? 100 : null)
  * The groups a deck list is shown in, in this order. Grouped by type a card goes in the first type its front face has;
  * with no grouping the deck is one "Cards" group. Commander and Maybeboard are always their own groups.
  */
-export const GROUPS = ['Commander', 'Cards', 'Creatures', 'Planeswalkers', 'Battles', 'Instants', 'Sorceries', 'Artifacts',
+const GROUPS = ['Commander', 'Cards', 'Creatures', 'Planeswalkers', 'Battles', 'Instants', 'Sorceries', 'Artifacts',
   'Enchantments', 'Lands', 'Other', 'Maybeboard'] as const
 export type Group = (typeof GROUPS)[number]
 /** The card types, in list order: the groups a face can belong to. */
-export const TYPE_GROUPS: Group[] = ['Creatures', 'Planeswalkers', 'Battles', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Lands', 'Other']
+const TYPE_GROUPS: Group[] = ['Creatures', 'Planeswalkers', 'Battles', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Lands', 'Other']
 
 export type GroupBy = 'type' | 'none'
 export type SortBy = 'name' | 'mana' | 'price'
-export const GROUP_BY: readonly (readonly [GroupBy, string])[] = [['type', 'Type'], ['none', 'None']]
-export const SORT_BY: readonly (readonly [SortBy, string])[] = [['name', 'Name'], ['mana', 'Mana value'], ['price', 'Price']]
-
 const BY_TYPE: [string, Group][] = [
   ['Creature', 'Creatures'], ['Planeswalker', 'Planeswalkers'], ['Battle', 'Battles'], ['Land', 'Lands'],
   ['Instant', 'Instants'], ['Sorcery', 'Sorceries'], ['Artifact', 'Artifacts'], ['Enchantment', 'Enchantments'],
@@ -53,10 +40,6 @@ export interface CardGroup {
   group: Group
   cards: DeckCard[]
   count: number
-  /** the rest of a group that began in the column before */
-  continued?: boolean
-  /** all of the group's cards, when cards is only a part */
-  whole?: DeckCard[]
 }
 
 const byName = (a: DeckCard, b: DeckCard) => a.name.localeCompare(b.name)
@@ -144,77 +127,6 @@ export function identityCost(identity: string | null): string | null {
 /** Value of a group: each card's price times its copies (cards Cardmarket has no price for count as 0). */
 export function groupValue(cards: DeckCard[]): number {
   return cards.reduce((sum, c) => sum + (c.unitValueCents ?? 0) * c.quantity, 0)
-}
-
-/**
- * How many group columns fit a list this wide: each column wants at least 380 px (plus the 32 px gap), at most 3.
- * The row hides its set code in a column under 420 px, so the name keeps the room (styles.css "decks").
- */
-export function columnCount(width: number): number {
-  return Math.max(1, Math.min(3, Math.floor((width + 32) / 412)))
-}
-
-/**
- * Cuts the groups into n columns that keep the group order (read column by column, Commander first, Maybeboard last)
- * and never split a group, so the tallest column is as short as it can be. A group's height is its rows plus about
- * two rows for its heading and gap. Never more columns than groups.
- */
-export function splitColumns(groups: CardGroup[], n: number): CardGroup[][] {
-  const k = Math.max(1, Math.min(n, groups.length))
-  if (k <= 1) return [groups]
-  const h = groups.map((g) => g.cards.length + 2)
-  // best[i][j]: the shortest tallest column when the first i groups go into j columns; cut[i][j]: where the last one starts
-  const sums = [0]
-  for (const x of h) sums.push(sums[sums.length - 1] + x)
-  const best: number[][] = Array.from({ length: groups.length + 1 }, () => new Array(k + 1).fill(Infinity))
-  const cut: number[][] = Array.from({ length: groups.length + 1 }, () => new Array(k + 1).fill(0))
-  best[0][0] = 0
-  for (let i = 1; i <= groups.length; i++) {
-    for (let j = 1; j <= Math.min(i, k); j++) {
-      for (let s = j - 1; s < i; s++) {
-        const tall = Math.max(best[s][j - 1], sums[i] - sums[s])
-        if (tall < best[i][j]) { best[i][j] = tall; cut[i][j] = s }
-      }
-    }
-  }
-  const cols: CardGroup[][] = []
-  let i = groups.length
-  for (let j = k; j >= 1; j--) {
-    const s = cut[i][j]
-    cols.unshift(groups.slice(s, i))
-    i = s
-  }
-  return cols
-}
-
-/**
- * Like splitColumns, but a group may run on into the next column, like text in a newspaper. For a list without type
- * groups, where one group holds nearly every card and would otherwise fill one column alone. Columns get as near the
- * same height as whole rows allow; a part in a new column is marked continued.
- */
-export function flowColumns(groups: CardGroup[], n: number): CardGroup[][] {
-  const k = Math.max(1, n)
-  const total = groups.reduce((t, g) => t + g.cards.length + 2, 0)
-  if (k === 1) return [groups]
-  const per = Math.ceil(total / k)
-  const cols: CardGroup[][] = [[]]
-  let used = 0
-  for (const g of groups) {
-    let rest = g.cards
-    let continued = false
-    while (rest.length > 0) {
-      const room = per - used - 2
-      // no room for a heading and a row here: next column (the last column takes what is left)
-      if (room < 1 && cols.length < k) { cols.push([]); used = 0; continue }
-      const take = cols.length < k ? Math.min(rest.length, room) : rest.length
-      const part = rest.slice(0, take)
-      cols[cols.length - 1].push({ ...g, cards: part, continued, whole: g.cards })
-      used += part.length + 2
-      rest = rest.slice(take)
-      continued = true
-    }
-  }
-  return cols.filter((c) => c.length > 0)
 }
 
 export interface Ownership { cards: number; anyPrinting: number; exactPrinting: number }

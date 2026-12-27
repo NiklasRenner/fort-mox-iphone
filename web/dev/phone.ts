@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { change } from '../src/phone/db.ts'
 import { startBridge } from './bridge.ts'
 
 const root = join(import.meta.dirname, '../..')
@@ -58,3 +59,8 @@ export function makePhone(printings: Printing[], listings: { id: number; printin
     remove: () => rmSync(folder, { recursive: true }),
   }
 }
+
+/** Copies you own, as an order or an old backup leaves them: in no collection yet. */
+export const own = (idProduct: number, quantity = 1, foil = false) => change(Array.from({ length: quantity }, () => ({
+  sql: "INSERT INTO copy (id_product, foil, condition, acquired_on, added_at) VALUES (:idProduct, :foil, 'EX', '2026-12-20', '2026-12-20')", params: { idProduct, foil },
+})))

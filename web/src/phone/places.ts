@@ -3,6 +3,7 @@ import type { DeckBoard, DeckFinish } from '../api/types'
 import { addStep, placeStep } from './collection'
 import { Refused, change, first, now, query, type Step } from './db'
 import { addCardStep, createStep, deckPrinting, touch } from './decks'
+import { finishList, listingFinish } from './printings'
 
 export type PlaceKind = 'collection' | 'list' | 'deck'
 export interface Place { kind: PlaceKind; id: number; name: string; cards: number }
@@ -149,7 +150,7 @@ export async function addCards(kind: PlaceKind, id: number, cards: CardToAdd[], 
       steps.push(placeStep({ step }, c.quantity, id))
     } else if (kind === 'list') steps.push(await listStep(id, c))
     else {
-      const printing = await deckPrinting({ idProduct: c.idProduct, finish: c.finish === 'any' ? undefined : c.finish })
+      const printing = await deckPrinting(c.idProduct, c.finish === 'any' ? undefined : c.finish)
       steps.push(addCardStep(id, c.board ?? 'main', printing.id, printing.finish, Math.max(1, c.quantity)))
     }
   }
@@ -173,8 +174,7 @@ async function fitting(cards: CardToAdd[]): Promise<CardToAdd[]> {
   return cards.map((c) => {
     const p = known.get(c.idProduct)
     if (!p) throw new Refused('Unknown card')
-    // a special foil (surge, ripple ...) is a foil here
-    const comesIn = (p.finish ? [['nonfoil', 'etched'].includes(p.finish) ? p.finish : 'foil'] : p.finishes?.split(',') ?? []) as AnyFinish[]
+    const only = listingFinish(p.finish), comesIn: AnyFinish[] = only ? [only] : finishList(p)
     if (c.anyPrinting || c.finish === 'any' || !comesIn.length || comesIn.includes(c.finish)) return c
     return { ...c, finish: (c.finish === 'nonfoil' ? undefined : comesIn.find((f) => f !== 'nonfoil')) ?? comesIn[0] }
   })

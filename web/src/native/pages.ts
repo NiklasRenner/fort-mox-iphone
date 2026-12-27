@@ -3,14 +3,14 @@ import type {
   CardDetail, CardSummary, CollectionEntry, CollectionItem, Deck, DeckCard, DeckSummary, Fraction, ScanCard, ScanFinish, ScanToAdd,
   ValuePoint,
 } from '../api/types'
-import { groupByCard, gridSorters, ownedCounts, ownedSorters, serverSort, sortFor, type CardsSort } from '../lib/cardsView'
+import { catalogueSort, groupByCard, gridSorters, ownedCounts, ownedSorters, sortFor, type CardsSort } from '../lib/cardsView'
 import { applyFilter, emptyFilter, gain, gainPct, monthPct, type OwnedRow } from '../lib/collectionFilter'
 import {
-  averageManaValue, deckSize, deckTerm, formatLabel, frontName, grouped, groupValue, identityCost, manaCurve, ownership, problems, typeCounts,
+  averageManaValue, deckSize, deckTerm, frontName, grouped, groupValue, identityCost, manaCurve, ownership, problems, typeCounts,
   type GroupBy, type SortBy,
 } from '../lib/deck'
 import { isoDay, pctChange, plural } from '../lib/format'
-import { formatRows, playable } from '../lib/formats'
+import { formatLabel, formatRows, playable } from '../lib/formats'
 import { linkMethodInfo } from '../lib/linkMethod'
 import {
   cardmarketProduct, finishesOf, finishLabel, listingFor, ownedFirst, printingKey, samePrinting, tileFoilBadge, treatmentName,
@@ -259,10 +259,10 @@ function boughtBetween(when: BoughtWhen, today = new Date()): { boughtFrom: stri
 
 export async function cards(a: CardsAsked): Promise<CardsFound> {
   const q = searchText(a), onList = a.list === undefined ? undefined : await listed(a.list)
-  const sort = onList && !a.sort ? 'added' : sortFor(a.sort ?? null, a.mine || !!onList, a.q)
+  const sort = onList && !a.sort ? 'added' : sortFor(a.sort, a.mine || !!onList, a.q)
   const all = onList?.map((l) => l.entry) ?? await collection.entries(a.collection)
   if (!a.mine && !onList) {
-    const found = await catalog.search({ q, unique: !a.everyPrinting, sort: a.reversed && sort === 'value' ? 'PRICE_ASC' : serverSort(sort), limit: a.limit })
+    const found = await catalog.search({ q, unique: !a.everyPrinting, sort: a.reversed && sort === 'value' ? 'PRICE_ASC' : catalogueSort(sort), limit: a.limit })
     const owned = ownedCounts(all)
     return { cards: found.cards.map((c) => tile(c, false, owned.of(c, !a.everyPrinting))), count: found.count, sort }
   }
