@@ -131,7 +131,7 @@ private struct Blobs: View, Animatable {
     }
 
     private func blob(_ box: CGRect, _ sticky: Double) -> some View {
-        Blob(box: box).fill(Color.floating).strokeBorder(Color.hairline.opacity(1 - sticky)).shadow(color: .black.opacity(0.45), radius: 12, y: 8)
+        Blob(box: box).fill(Color.floating).strokeBorder(Color.hairline.opacity(1 - sticky)).floatingShadow()
     }
 
     /// Two drops that are blurred and then cut off at half their strength grow a neck where they are close.
@@ -218,7 +218,7 @@ private struct Blobs: View, Animatable {
                 Icon.plus.view(23, line: 2).scaleEffect(0.5 + 0.5 * turn).rotationEffect(.degrees(90 * turn - 90)).opacity(clamp(2.4 * turn - 0.9))
             }
             .foregroundStyle(Color.onEmber).frame(width: 60, height: 60)
-            .background { Circle().fill(Color.ember).shadow(color: .black.opacity(0.45), radius: 12, y: 8) }
+            .background { Circle().fill(Color.ember).floatingShadow() }
             .contentShape(.circle)
         }
         .scaleEffect(size).opacity(clamp(3 * shape.button)).offset(x: total - 60)

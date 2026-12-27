@@ -1,3 +1,4 @@
+#if targetEnvironment(simulator)
 import SwiftUI
 import WebKit
 
@@ -263,14 +264,15 @@ struct SimulatorCheck {
 
     /// Goes somewhere, waits until that page has read what it shows, and takes a picture: at its top, and scrolled to each of `also`.
     private func look(_ name: String, also: CGFloat..., open: () -> Void) async throws {
-        let reads = shell.reads
+        var read = false, troubles: [String] = []
+        shell.onRead = { if let trouble = $0 { troubles.append(trouble) } else { read = true } }
+        defer { shell.onRead = nil }
         shell.changed()
         open()
         let start = Date.now
-        while shell.reads == reads, shell.problems.isEmpty, Date.now.timeIntervalSince(start) < 15 { try await Task.sleep(for: .milliseconds(50)) }
-        if shell.reads == reads || !shell.problems.isEmpty { failed.append("\(name): \(shell.problems)") }
-        shell.problems = []
+        while !read, troubles.isEmpty, Date.now.timeIntervalSince(start) < 15 { try await Task.sleep(for: .milliseconds(50)) }
         try await Task.sleep(for: .seconds(2.5))  // for the card pictures
+        if !read || !troubles.isEmpty { failed.append("\(name): \(troubles)") }
         try photograph(name)
         guard !also.isEmpty else { return }
         guard let window, let page = Self.page(in: window) else { return failed.append("\(name) doesn't scroll") }
@@ -314,7 +316,7 @@ struct SimulatorCheck {
         try await Task.sleep(for: .seconds(1))
     }
 
-    @discardableResult private func javaScript(_ code: String) async -> String? { try? await shell.view.evaluateJavaScript(code) as? String }
+    @discardableResult private func javaScript(_ code: String) async -> String? { try? await shell.web.view.evaluateJavaScript(code) as? String }
 
     /// Opens a page, waits for a text on it, and takes a picture.
     private func waitFor(_ text: String, at path: String, _ picture: String) async throws {
@@ -343,7 +345,6 @@ struct SimulatorCheck {
 
     /// The phone stops web pages when memory runs short; also in the middle of saving.
     private func killPages() async throws {
-        #if targetEnvironment(simulator)
         for round in 0..<20 {
             if round % 2 == 0 {
                 await javaScript("""
@@ -353,7 +354,7 @@ struct SimulatorCheck {
                     """)
                 try await Task.sleep(for: .milliseconds(Int.random(in: 0...40)))
             }
-            shell.view.perform(NSSelectorFromString("_killWebContentProcess"))
+            shell.web.view.perform(NSSelectorFromString("_killWebContentProcess"))
             let start = Date.now
             while await javaScript("document.querySelector('.shell') ? 'here' : ''") != "here" {
                 try check(Date.now.timeIntervalSince(start) < 20, "the page didn't come back after kill \(round)")
@@ -365,7 +366,6 @@ struct SimulatorCheck {
         print("Page stopped 20 times, 10 while saving: \(saved) changes saved, \(odd) of them not exactly once")
         try check(saved > 0 && odd == 0, "changes were lost or doubled")
         try shell.vault.change([("DELETE FROM copy WHERE note LIKE 'kill%'", [:])])
-        #endif
     }
 
     // MARK: scanner
@@ -485,3 +485,4 @@ struct SimulatorCheck {
         print("Backup: \((try file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) / 1000) kB, everything back")
     }
 }
+#endif

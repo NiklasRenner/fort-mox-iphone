@@ -12,7 +12,6 @@
 namespace fortmox {
 namespace {
 
-constexpr float MEAN[] = {.485f, .456f, .406f}, DEVIATION[] = {.229f, .224f, .225f};
 constexpr int LINE_HEIGHT = 48, BATCH = 6;
 constexpr size_t MOST_LINES = 40;
 

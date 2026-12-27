@@ -232,10 +232,10 @@ struct UpdateLine: View {
 
     var body: some View {
         switch shell.updates.state {
-        case .running(let step, let part):
+        case .running:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.mini).tint(.quiet)
-                Text(step + (part.map { " \(Int($0 * 100))%" } ?? ""))
+                Text(shell.updates.state.words ?? "")
             }
             .font(.geist(13)).monospacedDigit().foregroundStyle(Color.quiet).padding(.top, 2)
         case .idle(let error?, _): Text(error).font(.geist(13)).foregroundStyle(Color.down).padding(.top, 2)
@@ -262,9 +262,9 @@ struct WelcomeScreen: View {
             Logo(size: 56).foregroundStyle(Color.ember).offset(x: -12)
             Text("Fort Mox").font(.grenze(44))
             Text("Your Magic cards, what they're worth, and your decks.").font(.geist(17))
-            if case .running(let step, let part) = shell.updates.state {
+            if case .running(_, let part) = shell.updates.state {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(step + (part.map { " \(Int($0 * 100))%" } ?? "")).monospacedDigit()
+                    Text(shell.updates.state.words ?? "").monospacedDigit()
                     if let part { ProgressView(value: part) } else { ProgressView() }
                     Text("Keep the app open, it takes a minute or two.").font(.geist(13)).foregroundStyle(Color.quiet)
                 }

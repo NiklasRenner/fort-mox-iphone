@@ -129,6 +129,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
         if let picture = CMSampleBufferGetImageBuffer(sample) { onPicture?(picture) }
     }
 
+    #if targetEnvironment(simulator)
     /// A picture from elsewhere, treated like the camera's own (SimulatorCheck).
     func show(_ picture: CVPixelBuffer) async {
         nonisolated(unsafe) let picture = picture
@@ -139,6 +140,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
             }
         }
     }
+    #endif
 }
 
 struct CameraView: UIViewRepresentable {

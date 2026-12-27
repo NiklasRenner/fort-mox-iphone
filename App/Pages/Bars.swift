@@ -22,7 +22,7 @@ struct BarCircle: View {
 
     var body: some View {
         icon.view(23, line: 2).frame(width: 60, height: 60)
-            .background { Circle().fill(Color.floating).strokeBorder(Color.hairline).shadow(color: .black.opacity(0.45), radius: 12, y: 8) }
+            .background { Circle().fill(Color.floating).strokeBorder(Color.hairline).floatingShadow() }
             .contentShape(.circle)
     }
 }
@@ -86,7 +86,7 @@ struct NoticeBar: View {
                     }
                 }
                 .padding(.leading, 18).padding(.trailing, 12).frame(minHeight: 50)
-                .background { RoundedRectangle(cornerRadius: 25).fill(Color(hex: 0x3A2A20)).strokeBorder(Color.hairline).shadow(color: .black.opacity(0.45), radius: 12, y: 8) }
+                .background { RoundedRectangle(cornerRadius: 25).fill(Color(hex: 0x3A2A20)).strokeBorder(Color.hairline).floatingShadow() }
                 .padding(.horizontal, Screen.margin).padding(.bottom, 64)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .id(notice.id)

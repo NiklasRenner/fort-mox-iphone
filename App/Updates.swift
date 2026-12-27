@@ -11,6 +11,8 @@ final class Updates {
         /// `part` of 1 when it is known how long the step takes.
         case running(step: String, part: Double?)
 
+        /// "Getting today's prices 40%"
+        var words: String? { if case .running(let step, let part) = self { step + (part.map { " \(Int($0 * 100))%" } ?? "") } else { nil } }
         var step: String? { if case .running(let step, _) = self { step } else { nil } }
         var error: String? { if case .idle(let error, _) = self { error } else { nil } }
         var done: String? { if case .idle(_, let done) = self { done } else { nil } }
@@ -34,6 +36,7 @@ final class Updates {
     @ObservationIgnored var onDone: (() -> Void)?
 
     @ObservationIgnored private let vault: Vault
+    /// Match cards and prices once more after what runs now, because you picked another printing meanwhile.
     @ObservationIgnored private var linksAsked = false
     @ObservationIgnored private var lastTry = Date.distantPast
     private nonisolated static let cardmarket = "https://downloads.s3.cardmarket.com/productCatalog/"
@@ -210,7 +213,7 @@ final class Updates {
 
     nonisolated static func request(_ address: String) -> URLRequest {
         var request = URLRequest(url: URL(string: address)!)
-        request.setValue("FortMox/0.2", forHTTPHeaderField: "User-Agent")
+        request.setValue("FortMox/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "")", forHTTPHeaderField: "User-Agent")
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         return request
     }

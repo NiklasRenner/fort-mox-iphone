@@ -77,7 +77,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
         busy = [NSMutableDictionary dictionary];
         lock = [NSLock new];
         NSURLSessionConfiguration *settings = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-        settings.HTTPAdditionalHeaders = @{@"User-Agent": @"FortMox/0.1", @"Accept": @"image/webp,*/*"};
+        settings.HTTPAdditionalHeaders = @{@"User-Agent": [@"FortMox/" stringByAppendingString:NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"]], @"Accept": @"image/webp,*/*"};
         settings.timeoutIntervalForRequest = LONGEST_WAIT;
         settings.HTTPMaximumConnectionsPerHost = 6;
         session = [NSURLSession sessionWithConfiguration:settings];
@@ -188,9 +188,6 @@ cv::Mat photo(CVPixelBufferRef buffer) {
     return self;
 }
 
-- (NSInteger)printings { return (NSInteger)cards->size(); }
-- (NSInteger)fingerprints { return (NSInteger)recognizer->knownPictures(); }
-
 - (Seen)look:(CVPixelBufferRef)picture {
     try {
         cv::Mat now = photo(picture);
@@ -248,6 +245,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
     }
 }
 
+#if TARGET_OS_SIMULATOR
 - (CVPixelBufferRef)drawnTableWith:(NSString *)set number:(NSString *)number {
     cv::Mat table(1920, 1080, CV_8UC3, cv::Scalar(120, 140, 150));
     if (set && number) {
@@ -270,5 +268,6 @@ cv::Mat photo(CVPixelBufferRef buffer) {
     CVPixelBufferUnlockBaseAddress(out, 0);
     return out;
 }
+#endif
 
 @end

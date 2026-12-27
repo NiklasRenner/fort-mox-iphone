@@ -1,5 +1,5 @@
 /**
- * Scryfall's pictures go through the app (App/WebFiles.swift), which downloads each one once and keeps it. Anything else is
+ * Scryfall's pictures go through the app (App/Web/WebFiles.swift), which downloads each one once and keeps it. Anything else is
  * used as is.
  */
 const CACHED_HOSTS = ['https://cards.scryfall.io/', 'https://svgs.scryfall.io/', 'https://backs.scryfall.io/']

@@ -85,7 +85,7 @@ struct CardScreen: View {
 
     // MARK: the picture
 
-    private static var height: CGFloat { (width * 88 / 63).rounded() }
+    private static var height: CGFloat { CardShape.height(width) }
 
     @ViewBuilder private var pictures: some View {
         Group {

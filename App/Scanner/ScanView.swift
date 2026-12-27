@@ -76,7 +76,7 @@ struct ScanView: View {
 
     @ViewBuilder private var hint: some View {
         let text = model.trouble ?? (model.stage == .ready ? model.hint : "")
-        if !text.isEmpty { Text(text).font(.geist(14, .medium)).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 7).background(Color(hex: 0x1B1410, opacity: 0.85), in: .rect(cornerRadius: 16)).padding(.horizontal, 40) }
+        if !text.isEmpty { Text(text).font(.geist(14, .medium)).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 7).background(Color.overPicture, in: .rect(cornerRadius: 16)).padding(.horizontal, 40) }
     }
 
     // MARK: what was scanned
@@ -134,7 +134,7 @@ struct ScanView: View {
                 .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.quiet, style: StrokeStyle(lineWidth: 1, dash: [3, 3])) }
                 .overlay { if card.reading { ProgressView().tint(.ink) } else { Text(verbatim: "?").font(.grenze(30)) } }
         } else {
-            CardPicture(address: card.image, width: 64, name: card.name ?? "").overlay(alignment: .topTrailing) { if card.finish == .foil || card.finish == .etched { Text(verbatim: "✦").font(.system(size: 13)).foregroundStyle(Color.foil).padding(3).background(Color(hex: 0x1B1410, opacity: 0.85), in: .circle).padding(3) } }
+            CardPicture(address: card.image, width: 64, name: card.name ?? "").overlay(alignment: .topTrailing) { if card.finish == .foil || card.finish == .etched { Text(verbatim: "✦").font(.system(size: 13)).foregroundStyle(Color.foil).padding(3).background(Color.overPicture, in: .circle).padding(3) } }
         }
     }
 

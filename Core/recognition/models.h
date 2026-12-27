@@ -6,6 +6,9 @@
 
 namespace fortmox {
 
+/// Red, green and blue as the models learned them: less the mean, by the deviation.
+inline constexpr float MEAN[] = {.485f, .456f, .406f}, DEVIATION[] = {.229f, .224f, .225f};
+
 /// A model with one picture-like input. Takes and returns 32-bit numbers, also when the model itself works in 16 bits.
 class Model {
 public:

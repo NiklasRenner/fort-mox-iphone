@@ -41,7 +41,7 @@ struct RootView: View {
             Group {
                 switch cover {
                 case .scanner: ScanView(model: shell.scanner)
-                case .web(let path): WebCover(shell: shell, navigator: navigator, path: path)
+                case .web(let path): WebCover(web: shell.web, path: path) { navigator.cover = nil }
                 }
             }
             .environment(shell).environment(navigator).environment(\.screen, screen).dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -98,34 +98,6 @@ struct BarFade: View {
         LinearGradient(stops: [.init(color: .ground.opacity(0), location: 0), .init(color: .ground.opacity(0.8), location: 0.55), .init(color: .ground, location: 1)], startPoint: .top, endPoint: .bottom)
             .frame(height: height).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea().allowsHitTesting(false)
     }
-}
-
-/// The pages that aren't native yet: settings, and adding scans to a deck.
-private struct WebCover: View {
-    let shell: Shell, navigator: Navigator, path: String
-
-    var body: some View {
-        WebScreen(shell: shell)
-            .ignoresSafeArea()
-            .overlay(alignment: .topTrailing) { RoundButton(.close, "Close") { navigator.cover = nil }.padding(.trailing, Screen.margin).padding(.top, 4) }
-            .background(Color.ground.ignoresSafeArea())
-            .foregroundStyle(Color.ink)
-            .preferredColorScheme(.dark)
-            // these two say through their results that they closed
-            .fileMover(isPresented: Binding { backupToSave != nil } set: { _ in }, file: backupToSave) { result in
-                shell.fileWindowClosed((try? result.get()).map { [$0] } ?? [])
-            } onCancellation: { shell.fileWindowClosed([]) }
-            .background {
-                Color.clear.fileImporter(isPresented: Binding { if case .choosing = shell.window { true } else { false } } set: { _ in }, allowedContentTypes: [.item], allowsMultipleSelection: choosesSeveral) { result in
-                    shell.fileWindowClosed((try? result.get()) ?? [])
-                } onCancellation: { shell.fileWindowClosed([]) }
-            }
-            .onAppear { shell.showWeb(path) }
-            .onDisappear { shell.fileWindowClosed([]) }
-    }
-
-    private var choosesSeveral: Bool { if case .choosing(let several, _) = shell.window { several } else { false } }
-    private var backupToSave: URL? { if case .saving(let file, _) = shell.window { file.url } else { nil } }
 }
 
 extension EnvironmentValues {

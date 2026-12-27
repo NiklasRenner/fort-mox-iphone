@@ -20,6 +20,8 @@ extension Color {
     static let ember = Color(hex: 0xE08A4A), onEmber = Color(hex: 0x1B0F07)
     static let up = Color(hex: 0x6DBF85), down = Color(hex: 0xE98A73), foil = Color(hex: 0x9DB9E8)
     static let hairline = Color(hex: 0xFFE2C8, opacity: 0.1)
+    /// Behind words and marks that lie on a picture.
+    static let overPicture = Color(hex: 0x1B1410, opacity: 0.85)
 
     static func change(_ value: Double) -> Color { abs(value) < 0.05 ? .quiet : value > 0 ? .up : .down }
 }
@@ -34,6 +36,17 @@ extension Font {
 extension View {
     /// A title in a row of buttons. The letters of Grenze lie low in their line, so without this they look lower than the buttons.
     func besideButtons(_ size: CGFloat) -> some View { font(.grenze(size)).offset(y: -size * 0.09) }
+}
+
+extension View {
+    /// Of what floats over the pages.
+    func floatingShadow() -> some View { shadow(color: .black.opacity(0.45), radius: 12, y: 8) }
+}
+
+/// The shape of a Magic card.
+enum CardShape {
+    static func height(_ width: CGFloat) -> CGFloat { (width * 88 / 63).rounded() }
+    static func corner(_ width: CGFloat) -> CGFloat { width * 0.046 }
 }
 
 /// The screen the pages lie on.

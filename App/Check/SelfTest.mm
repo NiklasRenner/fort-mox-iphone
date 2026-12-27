@@ -1,5 +1,7 @@
 #import "SelfTest.h"
 
+#if TARGET_OS_SIMULATOR
+
 #include "scan_steps.h"
 
 #include <exception>
@@ -21,3 +23,5 @@
 }
 
 @end
+
+#endif

@@ -1,3 +1,6 @@
+#include <TargetConditionals.h>
+
+#if TARGET_OS_SIMULATOR
 #include "scan_steps.h"
 
 #include "recognition/models.h"
@@ -89,3 +92,5 @@ std::string timeScanSteps(const std::string& folder, int threads) {
     report << "Title read: " << title << "\n";
     return report.str();
 }
+
+#endif

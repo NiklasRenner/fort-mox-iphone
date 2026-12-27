@@ -23,8 +23,6 @@ Ort::Session open(const std::string& path, int threads) {
     return Ort::Session(environment(), path.c_str(), options);
 }
 
-constexpr float MEAN[] = {.485f, .456f, .406f}, DEVIATION[] = {.229f, .224f, .225f};
-
 }  // namespace
 
 Model::Model(const std::string& path, int threads) : session(open(path, threads)) {

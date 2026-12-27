@@ -1,4 +1,4 @@
-/** What the app around the screens does for them (App/Shell.swift), next to answering the database. */
+/** What the app around the screens does for them (App/Web/WebPages.swift), next to answering the database. */
 import type { Backup, Status, UpdateState } from '../api/types'
 import { first, type Bridge } from './db'
 

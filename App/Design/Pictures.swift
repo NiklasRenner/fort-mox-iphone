@@ -80,8 +80,8 @@ struct CardPicture: View {
             .overlay {
                 if address == nil { Text(name).font(.geist(13)).foregroundStyle(Color.quiet).multilineTextAlignment(.center).padding(8) } else { Picture(address: address, width: width) }
             }
-            .frame(width: width, height: (width * 88 / 63).rounded())
-            .clipShape(.rect(cornerRadius: width * 0.046))
+            .frame(width: width, height: CardShape.height(width))
+            .clipShape(.rect(cornerRadius: CardShape.corner(width)))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name)
             .accessibilityAddTraits(.isImage)
@@ -101,7 +101,7 @@ struct Turning: View {
     var body: some View {
         ZStack {
             CardPicture(address: front, width: width, name: name)
-                .overlay { if let sharp, sharp != front { Picture(address: sharp, width: width).clipShape(.rect(cornerRadius: width * 0.046)) } }
+                .overlay { if let sharp, sharp != front { Picture(address: sharp, width: width).clipShape(.rect(cornerRadius: CardShape.corner(width))) } }
                 .modifier(Side(angle: turned ? 180 : 0))
             if let back { CardPicture(address: back, width: width, name: "\(name), back").modifier(Side(angle: turned ? 0 : -180)) }
         }

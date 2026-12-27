@@ -173,7 +173,7 @@ struct Fact: View {
 struct FieldLook: ViewModifier {
     var height: CGFloat = 52
     func body(content: Content) -> some View {
-        content.frame(height: height).background { Capsule().fill(Color.floating).strokeBorder(Color.hairline).shadow(color: .black.opacity(0.45), radius: 12, y: 8) }
+        content.frame(height: height).background { Capsule().fill(Color.floating).strokeBorder(Color.hairline).floatingShadow() }
     }
 }
 
@@ -253,7 +253,7 @@ struct FieldName: View {
 extension View {
     /// The line around the card that is chosen, just outside it, so that it shows on every colour of border.
     func ringed(_ on: Bool, width: CGFloat) -> some View {
-        overlay { if on { RoundedRectangle(cornerRadius: width * 0.046 + 3).strokeBorder(Color.ink, lineWidth: 2).padding(-3) } }
+        overlay { if on { RoundedRectangle(cornerRadius: CardShape.corner(width) + 3).strokeBorder(Color.ink, lineWidth: 2).padding(-3) } }
     }
 }
 

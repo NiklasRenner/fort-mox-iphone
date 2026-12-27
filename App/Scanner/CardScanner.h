@@ -30,7 +30,6 @@ typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 /// The C++ scanner for Swift. `look:` and what belongs to it on one queue, `recognize:` on another.
 @interface CardScanner : NSObject
 - (nullable instancetype)initWithModels:(NSString *)models cardList:(NSString *)list pictures:(NSString *)pictures error:(NSError **)error;
-@property(readonly) NSInteger printings, fingerprints;
 /// The part of the camera picture the card should be in, as fractions.
 @property(class, readonly) CGRect guide;
 
@@ -46,8 +45,10 @@ typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 /// Which card is in this photo (a JPEG)? Takes about a second. `outline` saves some of that.
 - (nullable ScanResult *)recognize:(NSData *)photo outline:(nullable CardOutline *)outline error:(NSError **)error;
 
-/// A camera picture of an empty table, or with this card's Scryfall picture lying on it. For the simulator, which has no camera.
+#if TARGET_OS_SIMULATOR
+/// A camera picture of an empty table, or with this card's Scryfall picture lying on it. The simulator has no camera.
 - (nullable CVPixelBufferRef)drawnTableWith:(nullable NSString *)set number:(nullable NSString *)number CF_RETURNS_RETAINED;
+#endif
 @end
 
 NS_ASSUME_NONNULL_END

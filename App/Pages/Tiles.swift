@@ -44,11 +44,11 @@ struct CardTile: View {
                 if tile.imageBack != nil, actions?.selected == nil {
                     // at the height of the art, so that it hides no words
                     Button { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } } label: {
-                        Icon.turn.view(17).foregroundStyle(Color.ink).frame(width: 34, height: 34).background(Color(hex: 0x1B1410, opacity: 0.85), in: .circle)
+                        Icon.turn.view(17).foregroundStyle(Color.ink).frame(width: 34, height: 34).background(Color.overPicture, in: .circle)
                             .frame(width: 44, height: 44).contentShape(.rect)
                     }
                     .accessibilityLabel(turned ? "Show the front" : "Show the back")
-                    .padding(.top, width * 88 / 63 * 0.38 - 22)
+                    .padding(.top, CardShape.height(width) * 0.38 - 22)
                 }
             }
     }
@@ -62,7 +62,7 @@ private struct TileView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Turning(front: tile.image, back: tile.imageBack, turned: turned, name: tile.name, width: width)
-                .overlay { if selected { RoundedRectangle(cornerRadius: width * 0.046 + 3).strokeBorder(Color.ink, lineWidth: 3).padding(-3) } }
+                .overlay { if selected { RoundedRectangle(cornerRadius: CardShape.corner(width) + 3).strokeBorder(Color.ink, lineWidth: 3).padding(-3) } }
                 .overlay(alignment: .topLeading) { if let doubt = tile.doubt { Badge(text: doubt).padding(6) } }
                 .overlay(alignment: .bottomTrailing) { if counts || tile.copies > 1, tile.copies > 0 { Badge(text: counts ? "Have \(tile.copies)" : "×\(tile.copies)").padding(6) } }
             HStack(spacing: 5) {
@@ -186,6 +186,6 @@ struct TileShelf: View {
             }
         }
         .scrollIndicators(.hidden).contentMargins(.horizontal, Screen.margin, for: .scrollContent)
-        .frame(height: (Self.width * 88 / 63).rounded())
+        .frame(height: CardShape.height(Self.width))
     }
 }

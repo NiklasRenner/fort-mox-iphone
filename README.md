@@ -24,11 +24,11 @@ FORT_MOX_DB="../build/tools/bridge <catalog.db> <mine.db> ../Core/catalog/sql" n
 
 ## From web pages to native ones
 
-Home, Cards, card, Decks, deck, Market and the scanner are native (`App/Pages`, `App/ScanView.swift`; how they look: `App/Design`).
+Home, Cards, card, Decks, deck, Market and the scanner are native (`App/Pages`, `App/Scanner`; how they look: `App/Design`).
 Settings, and adding scans to a deck, are still web pages.
 
 - `Navigator` says which page is open: four tabs with a stack each, and one `Cover` over everything (the scanner or a web page).
-- A tab has the bar with the tabs; a page you enter has its own (it says what that holds with `.pageBar`; `App/Pages/FlowBar.swift` draws one bar over all pages, which flows from one shape into the next). Collections, lists and adding cards use the Cards page
+- A tab has the bar with the tabs; a page you enter has its own (it says what that holds with `.pageBar`; `App/Bar` draws one bar over all pages, which flows from one shape into the next). Collections, lists and adding cards use the Cards page
   (`CardsScreen`), and `Navigator.target` is where + adds to. A change that can be taken back gives its reverse steps, for `rules.undo`.
 - What a page shows is worked out in TypeScript (`web/src/native/pages.ts`), so that Swift only draws it. The Swift types and functions are made
   from `web/src/native/rules.ts` at every build.
@@ -42,7 +42,7 @@ Settings, and adding scans to a deck, are still web pages.
 GitHub builds the app. Mac minutes cost money (0.062 USD each after the free ones), so a push only does what it says:
 
 - to `main`: the tests that run on Linux, then the app goes to TestFlight, about 3 minutes;
-- to `main` with `[full]` in the commit message: before that, the whole app is checked in a simulator (`App/SimulatorCheck.swift`) with today's cards, about 8 minutes. For new pages, and for changes to the scanner, the data or iOS settings;
+- to `main` with `[full]` in the commit message: before that, the whole app is checked in a simulator (`App/Check/SimulatorCheck.swift`) with today's cards, about 8 minutes. For new pages, and for changes to the scanner, the data or iOS settings;
 - to another branch: only the tests on Linux. `[types]` also checks that the Swift code compiles, 1 minute (`types.yml`); `[pages]` opens every page in the simulator and puts pictures of them in the log, about 7 minutes;
 - to another branch with `[touch]`: a test uses the app with a finger (`Touch/TouchCheck.swift`), and a film of it goes in the log, for how things move;
 - `[skip ci]` does nothing. GitHub reads the message of the last commit in the push.

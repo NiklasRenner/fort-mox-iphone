@@ -1,4 +1,4 @@
-/** Scanned cards that wait to be added to the collection. The scanner makes them and says what it saw (App/ScanModel.swift);
+/** Scanned cards that wait to be added to the collection. The scanner makes them and says what it saw (App/Scanner/ScanModel.swift);
  * whatever happens to one after that is here. */
 import type { Finish, ScanCard, ScanDeckTarget, ScanImportOutcome, ScanSession, ScanToAdd } from '../api/types'
 import { isFoil, likelyFinish } from '../lib/finish'

@@ -214,11 +214,11 @@ private struct Reading<ID: Equatable>: ViewModifier {
                 do {
                     try await read()
                     (last, problem) = (asked, nil)
-                    shell.reads += 1
+                    shell.onRead?(nil)
                 } catch {
                     if !Task.isCancelled, !(error is CancellationError) {
                         problem = error.localizedDescription
-                        shell.problems.append(error.localizedDescription)
+                        shell.onRead?(error.localizedDescription)
                     }
                 }
             }

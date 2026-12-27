@@ -29,7 +29,7 @@ function onAComputer(): Plugin {
       })
       server.middlewares.use('/image', (req, res) => {
         const url = new URL(req.url!, 'http://localhost').searchParams.get('url')!
-        fetch(url, { headers: { 'User-Agent': 'FortMox/0.1', Accept: '*/*' } }).then(async (r) => { res.setHeader('Content-Type', r.headers.get('content-type')!); res.end(Buffer.from(await r.arrayBuffer())) },
+        fetch(url, { headers: { 'User-Agent': 'FortMox/dev', Accept: '*/*' } }).then(async (r) => { res.setHeader('Content-Type', r.headers.get('content-type')!); res.end(Buffer.from(await r.arrayBuffer())) },
           () => { res.statusCode = 502; res.end() })
       })
     },

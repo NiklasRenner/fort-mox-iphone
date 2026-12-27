@@ -1,5 +1,5 @@
 #!/bin/bash
-# <app> [--self-test | --pages]: starts the built app in a simulator and fails unless its check passes (App/SimulatorCheck.swift).
+# <app> [--self-test | --pages]: starts the built app in a simulator and fails unless its check passes (App/Check/SimulatorCheck.swift).
 # Not while something else runs: GitHub's Mac is too small to start a simulator and build at once.
 set -euo pipefail
 app=$1 check=${2:---self-test}
