@@ -45,7 +45,8 @@ export function makePhone(printings: Printing[], listings: { id: number; printin
   own.exec(readFileSync(join(sql, 'mine.sql'), 'utf8'))
   own.close()
   return {
-    start: () => startBridge(program, [catalog, mine, sql]),
+    /** with a key, it can also reach a repository */
+    start: (key?: string) => startBridge(program, [catalog, mine, sql, ...(key ? [join(folder, 'cloud.git'), key] : [])]),
     /** rows of your own file, read past the app */
     rows: (query: string): Row[] => {
       const file = new DatabaseSync(mine)

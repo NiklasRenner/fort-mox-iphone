@@ -74,12 +74,34 @@ CREATE TABLE IF NOT EXISTS order_line (
 );
 CREATE INDEX IF NOT EXISTS order_line_product ON order_line(id_product);
 
+-- Which bought card a copy is. `key` says so without telling where or when you bought it: it stands in the cloud backup, the orders
+-- don't. So the same order read on two phones, or again later, gives the same cards and not new ones, also after you removed them.
+-- `status` is that of the order, for a phone that doesn't have it.
+CREATE TABLE IF NOT EXISTS copy_order (
+    copy_no INTEGER PRIMARY KEY REFERENCES copy(no) ON DELETE CASCADE,
+    key     TEXT NOT NULL UNIQUE,
+    status  TEXT
+);
+CREATE TRIGGER IF NOT EXISTS order_tells_copies AFTER UPDATE OF status ON purchase_order
+BEGIN UPDATE copy_order SET status = NEW.status WHERE copy_no IN (SELECT c.no FROM copy c JOIN order_line l ON l.id = c.source_order_line WHERE l.order_id = NEW.order_id); END;
+
+-- Every single card you bought, with its key. Made only of what Cardmarket will always say of an order, and a number for equal ones.
+-- Never change this: keys that are in a backup would no longer fit. sha256 is in Core/catalog/sha256.h.
+CREATE VIEW IF NOT EXISTS bought_copy AS
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < (SELECT MAX(quantity) FROM order_line))
+SELECT l.id AS order_line, l.order_id, n.i AS nr,
+       SUBSTR(sha256(l.order_id || '|' || l.id_product || '|' || l.foil || '|' || COALESCE(l.condition, '') || '|' || l.unit_price_cents || '|'
+           || ROW_NUMBER() OVER (PARTITION BY l.order_id, l.id_product, l.foil, l.condition, l.unit_price_cents ORDER BY l.line_no, n.i)), 1, 32) AS key
+FROM order_line l JOIN n ON n.i <= l.quantity WHERE l.kind = 'SINGLE';
+
 -- What you own: the collection without the cards of refunded orders and orders that never came.
-CREATE VIEW IF NOT EXISTS owned_item AS
+DROP VIEW IF EXISTS owned_item;
+CREATE VIEW owned_item AS
 SELECT ci.* FROM collection_item ci
-WHERE ci.source_order_line IS NULL
+WHERE NOT EXISTS (SELECT 1 FROM copy_order k WHERE k.copy_no = ci.id AND k.status IS NOT NULL)
+  AND (ci.source_order_line IS NULL
    OR NOT EXISTS (SELECT 1 FROM order_line l JOIN purchase_order o ON o.order_id = l.order_id
-                  WHERE l.id = ci.source_order_line AND o.status IS NOT NULL);
+                  WHERE l.id = ci.source_order_line AND o.status IS NOT NULL));
 
 -- Your collections: every card is in exactly one of them. A card without a row in copy_place is in the first, so there is always
 -- one. `cover` is the card whose art lies behind its page.
@@ -136,6 +158,14 @@ CREATE TABLE IF NOT EXISTS deck_card (
     UNIQUE (deck_id, board, scryfall_id, finish)
 );
 CREATE INDEX IF NOT EXISTS deck_card_deck ON deck_card(deck_id);
+
+-- A name for a deck that is the same on all your phones, as collections and lists have in `uid`.
+CREATE TABLE IF NOT EXISTS deck_uid (
+    deck_id INTEGER PRIMARY KEY REFERENCES deck(id) ON DELETE CASCADE,
+    uid     TEXT    NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(10))))
+);
+CREATE TRIGGER IF NOT EXISTS deck_gets_uid AFTER INSERT ON deck BEGIN INSERT INTO deck_uid (deck_id) VALUES (NEW.id); END;
+INSERT INTO deck_uid (deck_id) SELECT id FROM deck WHERE id NOT IN (SELECT deck_id FROM deck_uid);
 
 -- The printings you picked for a listing yourself.
 CREATE TABLE IF NOT EXISTS link_override (
@@ -197,6 +227,13 @@ CREATE TABLE IF NOT EXISTS done_change (
     id      TEXT PRIMARY KEY,
     done_at TEXT NOT NULL,
     result  TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The cloud backup of this phone: `place` and `server`, see web/src/phone/cloud. `base` is the commit that both sides last had in common, `sent`
+-- one on its way. Not in a backup file, and restoring one forgets base and sent: then nobody knows any more who changed what.
+CREATE TABLE IF NOT EXISTS cloud (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 ) WITHOUT ROWID;
 
 -- What you own, with the collection each copy is in.

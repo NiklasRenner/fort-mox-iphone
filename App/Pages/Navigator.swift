@@ -41,6 +41,8 @@ enum Route: Hashable {
     case place(PlaceKey)
     /// The cards there are, to add some of them to a place.
     case adding(PlaceKey?)
+    /// The cloud backup.
+    case cloud
 
     /// The collection, list or deck it is about.
     var place: PlaceKey? {
@@ -48,7 +50,7 @@ enum Route: Hashable {
         case .place(let place): place
         case .deck(let id): PlaceKey(kind: .deck, id: id)
         case .adding(let place): place
-        case .card, .cards: nil
+        case .card, .cards, .cloud: nil
         }
     }
 }
@@ -148,7 +150,7 @@ final class Navigator {
     func push(_ route: Route) {
         switch route {
         case .place, .deck: choseLast = false
-        case .card, .cards, .adding: break
+        case .card, .cards, .adding, .cloud: break
         }
         paths[tab, default: []].append(route)
     }
@@ -174,6 +176,7 @@ final class Navigator {
             guard let id = parts.dropFirst().first.flatMap(Int.init) else { return false }
             push(.card(id, foil: false))
         case "decks": show(.decks, parts.dropFirst().first.flatMap(Int.init).map { [.deck($0)] } ?? [])
+        case "cloud": show(.home, [.cloud])
         case "market": show(.market, [])
         case "scan" where parts.count == 1:
             cover = .scanner

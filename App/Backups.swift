@@ -62,13 +62,23 @@ final class Backups {
         guard let chosen else { throw Problem("Choose a file first.") }
         let vault = vault
         try await Task.detached {
-            try Files.make(Files.backups)
-            let time = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits)", timeZone: .current, calendar: .init(identifier: .gregorian)))
-            try Self.write(vault, to: Files.backups.appending(path: "Fort Mox before restoring \(time).\(Self.type)"))
+            try Self.keep(vault, before: "restoring")
             try vault.restore(chosen.path)
         }.value
         self.chosen = nil
         try? FileManager.default.removeItem(at: chosen)
+    }
+
+    /// A copy of what the phone has, before something else takes its place.
+    func keep(before what: String) async throws {
+        let vault = vault
+        try await Task.detached { try Self.keep(vault, before: what) }.value
+    }
+
+    private nonisolated static func keep(_ vault: Vault, before what: String) throws {
+        try Files.make(Files.backups)
+        let time = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits)", timeZone: .current, calendar: .init(identifier: .gregorian)))
+        try write(vault, to: Files.backups.appending(path: "Fort Mox before \(what) \(time).\(type)"))
     }
 
     private nonisolated static var day: String { Date.now.formatted(.iso8601.year().month().day()) }

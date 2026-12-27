@@ -1,4 +1,5 @@
 #import "CardScanner.h"
+#import "../Cpp.h"
 
 #include "cards/card_list.h"
 #include "recognition/picture_check.h"
@@ -19,8 +20,6 @@ namespace {
 constexpr int THREADS = 2, AT_ONCE = 12;
 constexpr NSTimeInterval LONGEST_WAIT = 8;
 const fortmox::Guide GUIDE{.2, .2656, .6, .4686};
-
-NSString *text(const std::string &s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
 
 NSError *failure(const std::exception &e) {
     return [NSError errorWithDomain:@"Scanner" code:1 userInfo:@{NSLocalizedDescriptionKey: text(e.what())}];

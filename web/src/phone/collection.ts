@@ -1,6 +1,7 @@
 /** Your cards. Every physical copy is a row of its own; the screens show equal copies as one item with a quantity. */
 import type { CardSummary, CollectionEntry, CollectionItem, CollectionSummary, PendingView, ValuePoint } from '../api/types'
 import { copyValue, copyValuePrev, copyValueSql } from '../lib/value'
+import { keySteps } from './bought'
 import { summaries } from './catalog'
 import { change, now, query, today, type Step, type StepRow } from './db'
 import { dates, fillGaps } from './prices'
@@ -139,12 +140,15 @@ const PENDING = `
   WHERE l.kind = 'SINGLE' AND l.collection_status IS NULL AND o.status IS NULL
     AND (:files IS NULL OR o.source_file_id IN (SELECT value FROM json_each(:files)))`
 
+/** How many cards of a line aren't there yet: some can have come from the cloud backup before the order. */
+const MISSING = `(SELECT order_line, COUNT(*) AS cards FROM bought_copy WHERE key NOT IN (SELECT key FROM copy_order) GROUP BY order_line)`
+
 const filesParam = (ids?: number[]) => ({ files: ids?.length ? ids : null })
 
 export async function pending(sourceFileIds?: number[]): Promise<PendingView> {
   const lines = await query<PendingView['preview'][number]>(`
-    SELECT l.id, l.id_product, l.name, l.expansion, l.quantity, l.foil, l.unit_price_cents, o.purchased_at
-    ${PENDING} ORDER BY o.purchased_at DESC, l.line_no`, filesParam(sourceFileIds))
+    SELECT l.id, l.id_product, l.name, l.expansion, m.cards AS quantity, l.foil, l.unit_price_cents, o.purchased_at
+    ${PENDING.replace('FROM order_line l', `FROM ${MISSING} m CROSS JOIN order_line l ON l.id = m.order_line`)} ORDER BY o.purchased_at DESC, l.line_no`, filesParam(sourceFileIds))
   return {
     lines: lines.length,
     cards: lines.reduce((n, l) => n + l.quantity, 0),
@@ -154,16 +158,18 @@ export async function pending(sourceFileIds?: number[]): Promise<PendingView> {
 
 export async function acceptPending(sourceFileIds?: number[]): Promise<{ added: number }> {
   const files = filesParam(sourceFileIds)
-  const [, lines] = await change([
+  const done = await change([
+    ...keySteps,
     {
       sql: `INSERT INTO copy (id_product, foil, condition, language, unit_price_cents, acquired_on, source_order_line, added_at)
             SELECT l.id_product, l.foil, COALESCE(l.condition, '${DEFAULT_CONDITION}'), l.language, l.unit_price_cents,
-                   SUBSTR(o.purchased_at, 1, 10), l.id, :now ${PENDING.replace('FROM order_line l', `FROM order_line l JOIN ${REPEAT} ON i <= l.quantity`)}`,
+                   SUBSTR(o.purchased_at, 1, 10), l.id, :now ${PENDING.replace('FROM order_line l', `FROM ${MISSING} m CROSS JOIN order_line l ON l.id = m.order_line JOIN ${REPEAT} ON i <= m.cards`)}`,
       params: { ...files, now: now() },
     },
+    ...keySteps,
     { sql: `UPDATE order_line SET collection_status = 'ADDED' WHERE id IN (SELECT l.id ${PENDING})`, params: files },
   ])
-  return { added: lines.count }
+  return { added: done.at(-1)!.count }
 }
 
 export async function declinePending(sourceFileIds?: number[]): Promise<{ declined: number }> {

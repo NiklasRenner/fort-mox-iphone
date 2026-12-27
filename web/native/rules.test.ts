@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
@@ -14,10 +15,10 @@ const anyCard = {
 const model = readRules(join(import.meta.dirname, '../src/native/rules.ts'))
 
 /** The rules as the app has them: their script alone in an engine without a web page. */
-async function startRules(bridge: Bridge) {
+async function startRules(bridge: Bridge & { git: (r: string) => Promise<string> }, repository: string) {
   const built = await build({ configFile: join(import.meta.dirname, 'vite.config.ts'), logLevel: 'silent', build: { write: false } }) as unknown as { output: { code: string }[] }[]
   const pass = (ask: (r: string) => Promise<string>) => (r: string, done: (s: string) => void, failed: (s: string) => void) => { ask(r).then(done, (e: Error) => failed(e.message)) }
-  const engine = createContext({ phone: { query: pass(bridge.query), change: pass(bridge.change), random: () => Math.floor(Math.random() * 2 ** 32) } })
+  const engine = createContext({ phone: { query: pass(bridge.query), change: pass(bridge.change), git: pass((r) => bridge.git(r.replace('git@github.com:you/cards.git', repository))), random: () => Math.floor(Math.random() * 2 ** 32) } })
   runInContext(`delete globalThis.console; ${built[0].output[0].code}`, engine)
   return (what: string, ...values: unknown[]) => new Promise<unknown>((done, failed) => {
     engine.ask(what, JSON.stringify(values.map((v) => v ?? null)), (text: string) => done(JSON.parse(text)), (why: string) => failed(new Error(why)))
@@ -43,7 +44,10 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     { id: 'ring', oracle: 'o-ring', name: 'Sol Ring', set: 'cmm', number: '410' },
     { id: 'gix', oracle: 'o-gix', name: 'Gix, Yawgmoth Praetor', set: 'bro', number: '95', type: 'Legendary Creature — Phyrexian Praetor' },
   ], [{ id: 1, printing: 'ring' }, { id: 3, printing: 'gix' }])
-  const bridge = p.start()
+  const key = p.file('key'), repository = p.file('cards.git')
+  execFileSync(program, ['key', key])
+  execFileSync('git', ['init', '-q', '--bare', repository])
+  const bridge = p.start(key)
   let run: Awaited<ReturnType<typeof startRules>>
   const asked = new Set<string>()
   /** Asks a rule, and refuses an answer that Swift couldn't read. */
@@ -53,7 +57,7 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     expect(misfit(model, model.rules.find((r) => r.name === what)!.answer, answer), what).toBeUndefined()
     return answer as never
   }
-  beforeAll(async () => { run = await startRules(bridge) })
+  beforeAll(async () => { run = await startRules(bridge, repository) })
   afterAll(() => {
     bridge.stop()
     p.remove()
@@ -130,6 +134,18 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     expect(await ask('scanPlan', [a], false, true)).toEqual({ add: [a], skip: [], remove: [] })
     expect(await ask('acceptScans', [a], [], { newName: 'Scanned' })).toMatchObject({ added: 1, deckCards: 1 })
     await ask('removeScans')
+
+    expect(await ask('cloudAt', 'cards')).toBeNull()
+    expect(await ask('cloudAt', 'github.com/you/cards')).toMatchObject({ name: 'github.com/you/cards' })
+    expect(await ask('cloudConnect', 'github.com/you/cards')).toMatchObject({ step: 'done' })
+    expect(await ask('cloud')).toMatchObject({ state: 'on' })
+    await ask('addCards', 'collection', 1, [some])
+    expect(await ask('cloudWaits')).toBe(true)
+    await ask('cloudSync')
+    expect(await ask('cloudWaits')).toBe(false)
+    await ask('cloudLeave')
+    expect(await ask('cloudConnect', 'github.com/you/cards')).toMatchObject({ step: 'choose' })
+    await ask('cloudChoose', 'both')
     expect(model.rules.map((r) => r.name).filter((name) => !asked.has(name))).toEqual([])
   })
 

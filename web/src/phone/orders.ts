@@ -1,6 +1,7 @@
 /** What you bought on Cardmarket. The seller is left out: the phone doesn't keep other people's names. */
 import type { Imported, OrderDetail, OrderLine, OrderStatus, OrderSummary, SourceFile } from '../api/types'
 import { plural } from '../lib/format'
+import { keySteps, linkSteps } from './bought'
 import { Refused, change, now, query, type Step } from './db'
 import { isOrderCsv, parseOrders, type Order } from './orderCsv'
 
@@ -60,6 +61,7 @@ export async function importOrders(fileName: string, text: string): Promise<Impo
       params: { print: `orders:${fresh.map((o) => o.orderId).join()}`, name: fileName, kind: 'ORDER_CSV', size: bytes(text), now: now(), summary: message },
     },
     ...fresh.flatMap(orderSteps),
+    ...keySteps, ...linkSteps.map((s) => ({ ...s, params: { now: now() } })),
   ])
   return { fileId: file.row, added: fresh.length, duplicates, message }
 }

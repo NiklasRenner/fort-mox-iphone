@@ -15,11 +15,13 @@ final class Rules: @unchecked Sendable {
     private typealias Asked = @convention(block) (String, JSValue, JSValue) -> Void
 
     private let vault: Vault
+    /// Asks the repository of the cloud backup; only App/Cloud.swift has one.
+    private let git: ((String) throws -> String)?
     /// Everything in `engine` happens here; the database works elsewhere meanwhile.
     private let queue = DispatchQueue(label: "rules", qos: .userInitiated)
     private lazy var engine = makeEngine()
 
-    init(vault: Vault) { self.vault = vault }
+    init(vault: Vault, git: ((String) throws -> String)? = nil) { (self.vault, self.git) = (vault, git) }
 
     /// See main.ts for the other side.
     private func makeEngine() -> JSContext {
@@ -32,8 +34,14 @@ final class Rules: @unchecked Sendable {
                 return answer
             }
         }
+        let git: Asked = { [weak self] request, done, failed in
+            self?.work(done, failed) { [weak self] _ in
+                guard let git = self?.git else { throw Problem("There is no repository here.") }
+                return try git(request)
+            }
+        }
         let random: @convention(block) () -> Double = { Double(UInt32.random(in: .min ... .max)) }
-        for (name, block) in [("query", Self.object(query)), ("change", Self.object(change)), ("random", Self.object(random))] {
+        for (name, block) in [("query", Self.object(query)), ("change", Self.object(change)), ("git", Self.object(git)), ("random", Self.object(random))] {
             phone.setObject(block, forKeyedSubscript: name as NSString)
         }
         engine.setObject(phone, forKeyedSubscript: "phone" as NSString)

@@ -8,8 +8,8 @@
 namespace backup {
 namespace {
 
-/// Every table of yours, those that others point to first. done_change stays out: it is about this phone's last days, not your cards.
-const char* const TABLES[] = {"source_file", "purchase_order", "order_line", "collection", "copy", "copy_place", "card_list", "list_card", "deck", "deck_card", "link_override", "price_history", "scan_session", "scan"};
+/// Every table of yours, those that others point to first. done_change and cloud stay out: they are about this phone, not your cards.
+const char* const TABLES[] = {"source_file", "purchase_order", "order_line", "collection", "copy", "copy_place", "copy_order", "card_list", "list_card", "deck", "deck_uid", "deck_card", "link_override", "price_history", "scan_session", "scan"};
 /// Without these it isn't a copy of a collection.
 const char* const NEEDED[] = {"copy", "deck", "deck_card", "purchase_order", "order_line"};
 
@@ -58,7 +58,7 @@ void save(Database& mine, const std::string& file) {
     std::remove(file.c_str());
     mine.run("VACUUM main INTO " + quoted(file));
     Database copy(file);
-    copy.run("DELETE FROM done_change; PRAGMA journal_mode = DELETE;");
+    copy.run("DELETE FROM done_change; DELETE FROM cloud; PRAGMA journal_mode = DELETE;");
 }
 
 Contents look(const std::string& file) {
@@ -78,8 +78,10 @@ void restore(Database& mine, const std::string& file) {
             std::string both;
             for (auto& column : columns(mine, "main", table))
                 if (std::find(theirs.begin(), theirs.end(), column) != theirs.end()) both += (both.empty() ? "" : ",") + column;
-            if (!both.empty()) mine.run("INSERT INTO main." + table + " (" + both + ") SELECT " + both + " FROM old." + table);
+            // replace: a deck has got a uid by itself already
+            if (!both.empty()) mine.run("INSERT OR REPLACE INTO main." + table + " (" + both + ") SELECT " + both + " FROM old." + table);
         }
+        mine.run("DELETE FROM cloud WHERE key IN ('base', 'sent')");
         // a copy from before there were collections (as mine.sql does for a phone from then)
         mine.run("INSERT INTO collection (name, created_at) SELECT 'My collection', strftime('%Y-%m-%dT%H:%M:%SZ') WHERE NOT EXISTS (SELECT 1 FROM collection)");
     });

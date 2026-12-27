@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { Bridge } from '../src/phone/db.ts'
 
-/** The app's own database code on a computer (tools/bridge.cpp), over its standard input and output. */
-export function startBridge(program: string, files: string[]): Bridge & { save(file: string): Promise<string>; restore(file: string): Promise<string>; stop(): void; kill(): void } {
+/** The app's own database and git code on a computer (tools/bridge.cpp), over its standard input and output. */
+export function startBridge(program: string, files: string[]): Bridge & { save(file: string): Promise<string>; restore(file: string): Promise<string>; git(request: string): Promise<string>; stop(): void; kill(): void } {
   const child = spawn(program, files, { stdio: ['pipe', 'pipe', 'inherit'] })
   const waiting: { done: (s: string) => void; failed: (e: Error) => void }[] = []
   createInterface({ input: child.stdout }).on('line', (line) => {
@@ -18,5 +18,5 @@ export function startBridge(program: string, files: string[]): Bridge & { save(f
     waiting.push({ done, failed })
     child.stdin.write(`${kind} ${request}\n`)
   })
-  return { query: ask('query'), change: ask('change'), save: ask('save'), restore: ask('restore'), stop: () => child.kill(), kill: () => child.kill('SIGKILL') }
+  return { query: ask('query'), change: ask('change'), save: ask('save'), restore: ask('restore'), git: ask('git'), stop: () => child.kill(), kill: () => child.kill('SIGKILL') }
 }

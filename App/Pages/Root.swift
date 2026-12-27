@@ -47,7 +47,13 @@ struct RootView: View {
             .environment(shell).environment(navigator).environment(\.screen, screen).dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
         .task(id: shell.revision) { empty = (try? await shell.rules.status()).map { $0.products == 0 } ?? empty ?? false }
-        .onChange(of: phase, initial: true) { if phase == .active { shell.opened() } }
+        .onChange(of: phase, initial: true) {
+            switch phase {
+            case .active: shell.opened()
+            case .background: shell.left()
+            default: break  // on its way to one of these
+            }
+        }
     }
 
     private func pages(_ navigator: Navigator) -> some View {
@@ -59,6 +65,7 @@ struct RootView: View {
                         switch route {
                         case .card(let id, let foil, let list): CardScreen(id: id, foil: foil, list: list)
                         case .deck(let id): DeckScreen(id: id)
+                        case .cloud: CloudScreen(cloud: shell.cloud)
                         case .cards(let asked): CardsScreen(asked: asked, kind: .search)
                         case .place(let place): CardsScreen(asked: .of(place), kind: .place(place))
                         case .adding(let place?) where place.kind == .deck: DeckFindScreen(deck: place.id)

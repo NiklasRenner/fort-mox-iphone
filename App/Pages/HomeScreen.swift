@@ -71,7 +71,9 @@ struct HomeScreen: View {
         case .lists:
             if home.lists.isEmpty { Text("No lists yet. A list holds cards you want, and doesn't count as yours.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 26) }
             ForEach(home.lists) { shelf($0, .list) }
-        case .cloud: Text("Your friends' collections will be here. That needs the backup to GitHub first, which isn't built yet.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 26)
+        case .cloud:
+            CloudRow(cloud: shell.cloud).padding(.top, 18)
+            Text("Your friends' collections will be here later.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 14)
         }
     }
 

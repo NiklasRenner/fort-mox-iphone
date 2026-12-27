@@ -8,6 +8,8 @@ enum Files {
     /// Downloads and pictures: the phone may clear these when it runs out of space.
     static let downloads = URL.cachesDirectory.appending(path: "downloads", directoryHint: .isDirectory)
     static let pictures = URL.cachesDirectory.appending(path: "images", directoryHint: .isDirectory)
+    /// A copy of the cloud backup's repository. It is fetched again when it is gone.
+    static let repository = URL.cachesDirectory.appending(path: "cloud.git", directoryHint: .isDirectory)
     /// In Documents, so they show in the Files app.
     static let backups = URL.documentsDirectory.appending(path: "Backups", directoryHint: .isDirectory)
     static let scans = URL.documentsDirectory.appending(path: "scans", directoryHint: .isDirectory)

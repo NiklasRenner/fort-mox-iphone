@@ -40,7 +40,7 @@ struct SimulatorCheck {
         do { try await importPrices() } catch { Self.failed.append(error.localizedDescription) }
         // each of these is done even if another fails: a run is too dear to learn only one thing from it
         var wrong: [String] = []
-        for part in [screens, scan, webPages] + (everything ? [killPages, backup] : []) {
+        for part in [screens, cloud, scan, webPages] + (everything ? [killPages, backup] : []) {
             do { try await part() } catch { wrong.append(error.localizedDescription) }
         }
         try check(wrong.isEmpty, wrong.joined(separator: "; "))
@@ -366,6 +366,50 @@ struct SimulatorCheck {
         print("Page stopped 20 times, 10 while saving: \(saved) changes saved, \(odd) of them not exactly once")
         try check(saved > 0 && odd == 0, "changes were lost or doubled")
         try shell.vault.change([("DELETE FROM copy WHERE note LIKE 'kill%'", [:])])
+    }
+
+    // MARK: cloud backup
+
+    /// With the git server that scripts/run-in-simulator.sh starts: the real key, server check, first choice and saving.
+    private func cloud() async throws {
+        let cloud = shell.cloud, surroundings = ProcessInfo.processInfo.environment
+        guard let address = surroundings["GIT_SERVER"], let keys = surroundings["GIT_KEYS"] else { throw Problem("no git server to try") }
+        shell.navigator.show(.home, [.cloud])
+        try await wait("the cloud page is read") { cloud.stage != nil }
+        try await Task.sleep(for: .seconds(1))
+        try photograph("18-cloud-off")
+        await cloud.connect(address)
+        guard case .trust(_, let print) = cloud.stage else { throw Problem("the server wasn't new: \(cloud.trouble ?? "")") }
+        try await Task.sleep(for: .seconds(1))
+        try photograph("18-cloud-trust")
+        await cloud.connect(address, trusted: print)
+        try check(cloud.trouble?.contains("doesn't know this phone's key") == true, "let in without a key: \(cloud.trouble ?? "")")
+        try Data(try await cloud.key().utf8).write(to: URL(filePath: keys))
+        let start = Date.now
+        await cloud.connect(address, trusted: print)
+        guard case .on = cloud.stage, cloud.trouble == nil else { throw Problem("no backup was made: \(cloud.trouble ?? "")") }
+        Swift.print("Cloud backup, first: \(Self.seconds(start))")
+        try await Task.sleep(for: .seconds(1))
+        try photograph("18-cloud-on")
+        let again = Date.now
+        await cloud.sync()
+        try check(cloud.trouble == nil, cloud.trouble ?? "")
+        Swift.print("Cloud backup, nothing new: \(Self.seconds(again))")
+
+        let cards = try number("SELECT COUNT(*) FROM owned_item")
+        await cloud.leave()
+        await cloud.connect(address, trusted: print)
+        guard case .choosing(_, let found?) = cloud.stage else { throw Problem("it doesn't ask what to do with the backup: \(cloud.trouble ?? "")") }
+        try check(found.cards == cards, "\(found.cards) of \(cards) cards in the backup")
+        try await Task.sleep(for: .seconds(1))
+        try photograph("18-cloud-choosing")
+        await cloud.choose(.both)
+        try check(cloud.trouble == nil, cloud.trouble ?? "")
+        try check(try number("SELECT COUNT(*) FROM owned_item") == cards, "cards were counted twice")
+        UserDefaults.standard.set("cloud", forKey: "home.shows")
+        try await look("18-home-cloud") { shell.navigator.show(.home, []) }
+        UserDefaults.standard.set("collections", forKey: "home.shows")
+        await cloud.leave()
     }
 
     // MARK: scanner

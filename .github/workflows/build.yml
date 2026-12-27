@@ -18,13 +18,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
-      - name: The app's database code
+      - uses: actions/cache@v4
+        id: git
+        with:
+          path: Frameworks/git-linux
+          key: git-linux-${{ hashFiles('scripts/get-git.sh') }}
+      - name: What the app talks to git servers with
+        if: steps.git.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y -q ninja-build libssl-dev >/dev/null
+          scripts/get-git.sh here
+      - name: The app's database and git code
         run: |
           mkdir -p Frameworks/simdjson
           for file in simdjson.h simdjson.cpp; do
             curl -fsSL --retry 5 "https://raw.githubusercontent.com/simdjson/simdjson/v3.12.3/singleheader/$file" -o "Frameworks/simdjson/$file"
           done
-          sudo apt-get install -y -q libsqlite3-dev zlib1g-dev >/dev/null
+          sudo apt-get install -y -q libsqlite3-dev zlib1g-dev libssl-dev openssh-server >/dev/null
           make -C tools -j4
       - run: npm ci
         working-directory: web
@@ -55,6 +65,14 @@ jobs:
         with:
           path: Frameworks
           key: libraries-${{ hashFiles('scripts/get-libraries.sh') }}
+      # apart, as the others take much longer to make
+      - uses: actions/cache/restore@v4
+        id: git
+        with:
+          path: |
+            Frameworks/git-iphoneos
+            Frameworks/git-iphonesimulator
+          key: git-${{ hashFiles('scripts/get-git.sh') }}
       - name: Libraries
         if: steps.libraries.outputs.cache-hit != 'true'
         run: scripts/get-libraries.sh
@@ -63,6 +81,16 @@ jobs:
         with:
           path: Frameworks
           key: ${{ steps.libraries.outputs.cache-primary-key }}
+      - name: What it talks to git servers with
+        if: steps.git.outputs.cache-hit != 'true'
+        run: scripts/get-git.sh
+      - uses: actions/cache/save@v4
+        if: steps.git.outputs.cache-hit != 'true'
+        with:
+          path: |
+            Frameworks/git-iphoneos
+            Frameworks/git-iphonesimulator
+          key: ${{ steps.git.outputs.cache-primary-key }}
       - name: Screens
         run: npm ci --no-audit --no-fund && npm run build
         working-directory: web

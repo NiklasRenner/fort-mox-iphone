@@ -66,7 +66,7 @@ struct BarLook: Equatable {
     /// Until the page has said it itself, which is when it is built: the bar already moves then. Where this guesses wrong, it jumps.
     init(_ route: Route?) {
         switch route {
-        case nil: break
+        case nil, .cloud: break
         case .card(let id, let foil, let list): (middle, adds) = (.among(list, at: list?.place(of: id, foil: foil)), true)
         case .deck: (middle, adds) = (.search("", filters: nil), true)
         case .cards(let asked): (middle, adds) = (.search(asked.q, filters: asked.active), true)

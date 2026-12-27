@@ -1,16 +1,19 @@
 /** Where App/Rules.swift comes in. The app runs this in a bare JavaScript engine: no window, no crypto, no timers. */
+import { connectGit } from '../phone/cloud/cloud'
 import { connectDatabase } from '../phone/db'
 import { rules } from './rules'
 
 type Answered = (text: string) => void
 /** What the app gives us. */
-declare const phone: { query(request: string, done: Answered, failed: Answered): void; change(request: string, done: Answered, failed: Answered): void; random(): number }
+type Asked = (request: string, done: Answered, failed: Answered) => void
+declare const phone: { query: Asked; change: Asked; git: Asked; random(): number }
 
 globalThis.crypto ??= { getRandomValues: (list: Uint32Array) => list.map(() => phone.random()) } as unknown as Crypto
 
-const promised = (ask: (request: string, done: Answered, failed: Answered) => void) => (request: string) =>
+const promised = (ask: Asked) => (request: string) =>
   new Promise<string>((done, failed) => { ask(request, done, (why) => { failed(new Error(why)) }) })
 connectDatabase({ query: promised(phone.query), change: promised(phone.change) })
+connectGit(promised(phone.git))
 
 /** `values` is a JSON list; null stands for "not given" where a value may be left out. */
 Object.assign(globalThis, {

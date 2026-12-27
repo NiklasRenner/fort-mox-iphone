@@ -10,6 +10,8 @@ import type { GroupBy, SortBy } from '../lib/deck'
 import { SEARCH_SYNTAX, type SyntaxRow } from '../lib/searchSyntax'
 import * as catalog from '../phone/catalog'
 import type { Search } from '../phone/catalog'
+import * as clouds from '../phone/cloud/cloud'
+import type { CloudChoice, CloudStep, CloudView } from '../phone/cloud/cloud'
 import * as decks from '../phone/decks'
 import type { DeckCardChange } from '../phone/decks'
 import * as places from '../phone/places'
@@ -92,6 +94,18 @@ export interface Rules {
   exportDeck(id: number): Promise<string>
   changeDeckCard(deckId: number, cardId: number, to: DeckCardChange): Promise<void>
   deckPrintings(oracleId: string): Promise<DeckPrinting[]>
+
+  /** The cloud backup. Only App/Cloud.swift asks these: they wait for each other, and that only works within one engine. */
+  cloud(): Promise<CloudView>
+  /** What an address leads to, or null while it isn't one. */
+  cloudAt(address: string): Promise<CloudView | null>
+  /** `trusted`: the fingerprint you said yes to, after the step "trust". */
+  cloudConnect(address: string, trusted?: string): Promise<CloudStep>
+  cloudChoose(choice: CloudChoice): Promise<CloudStep>
+  cloudSync(): Promise<CloudStep>
+  /** Something changed since the last time. */
+  cloudWaits(): Promise<boolean>
+  cloudLeave(): Promise<void>
 }
 
 export const rules: Rules = {
@@ -129,4 +143,12 @@ export const rules: Rules = {
   exportDeck: decks.exportDeck,
   changeDeckCard: decks.changeDeckCard,
   deckPrintings: decks.deckPrintings,
+
+  cloud: clouds.cloud,
+  cloudAt: clouds.cloudAt,
+  cloudConnect: clouds.cloudConnect,
+  cloudChoose: clouds.cloudChoose,
+  cloudSync: clouds.cloudSync,
+  cloudWaits: clouds.cloudWaits,
+  cloudLeave: clouds.cloudLeave,
 }

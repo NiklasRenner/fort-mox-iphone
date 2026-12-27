@@ -1,29 +1,12 @@
 #import "Vault.h"
+#import "Cpp.h"
 
 #include "catalog/catalog.h"
 #include "catalog/screens.h"
 
-#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
-
-namespace {
-
-NSString *text(const std::string &s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
-std::string plain(NSString *s) { return s ? s.UTF8String : ""; }
-
-/// Does the work; a C++ exception becomes an NSError and nil.
-template <class Work> auto attempt(NSError **error, Work work) -> decltype(work()) {
-    try {
-        return work();
-    } catch (const std::exception &e) {
-        if (error) *error = [NSError errorWithDomain:@"Vault" code:1 userInfo:@{NSLocalizedDescriptionKey: text(e.what())}];
-        return {};
-    }
-}
-
-}  // namespace
 
 @implementation CardFiles
 @end

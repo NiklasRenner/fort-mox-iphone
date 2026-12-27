@@ -1,6 +1,8 @@
 #include "screens.h"
 
+#include "json.h"
 #include "names.h"
+#include "sha256.h"
 #include "simdjson.h"
 
 #include <fstream>
@@ -16,19 +18,6 @@ struct Done {
     int64_t row;
     int count;
 };
-
-void quote(std::string& out, std::string_view text) {
-    out += '"';
-    for (unsigned char c : text)
-        if (c == '"' || c == '\\') out += '\\', out += (char)c;
-        else if (c == '\n') out += "\\n";
-        else if (c < 0x20) {
-            char code[8];
-            snprintf(code, sizeof code, "\\u%04x", c);
-            out += code;
-        } else out += (char)c;
-    out += '"';
-}
 
 /// Not called bind: with a vector among its arguments, std::bind would be picked instead.
 void bindValues(Statement& s, const Json& request, const std::vector<Done>& done = {}) {
@@ -71,6 +60,8 @@ Screens::Screens(const std::string& catalogFile, const std::string& mineFile, co
     views << in.rdbuf();
     reader.attach(mineFile, "mine");
     names::addTo(reader);
+    sha256::addTo(reader);
+    sha256::addTo(writer);
     reader.run(views.str());
     reader.run("PRAGMA query_only = ON");
     writer.run("PRAGMA synchronous = FULL");
