@@ -204,7 +204,12 @@ private struct Blobs: View, Animatable {
             Button { navigator.bar.selecting(front)?.onAll() } label: { Pill(title: "Select all") }
         }
         .animation(.snappy(duration: 0.2), value: count)
-        .frame(width: total, height: 44).offset(y: -54)
+        .frame(width: total, height: 44)
+        .background {  // the words of a card under it would mix with these
+            LinearGradient(colors: [.ground.opacity(0), .ground.opacity(0.9), .ground.opacity(0.9), .ground.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .padding(.horizontal, -Screen.margin).padding(.top, -22).padding(.bottom, -10).allowsHitTesting(false)
+        }
+        .offset(y: -54)
         .opacity(pieces.first?.shown ?? 1)
         .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.15)), removal: .opacity.animation(.easeOut(duration: 0.12))))
     }
