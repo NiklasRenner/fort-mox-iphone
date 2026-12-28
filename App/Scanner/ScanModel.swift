@@ -3,7 +3,7 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// The scanner. A card counts the moment its photo is taken: it is saved, shown, and you can lay down the next one. Which card
-/// it is follows a little later, one photo after the other, also after the scanner has been closed.
+/// it is follows a little later, first one photo of every card, then the others of the unclear ones, also after the scanner has been closed.
 ///
 /// A scan is a row in the database: this makes it (`new`) and says once what it saw (`pending`). Everything after that, and also
 /// removing one that is still `new`, goes through the rules (web/src/phone/scans.ts). So look there for how a scan is now.
@@ -42,6 +42,12 @@ final class ScanModel {
         let id: UUID
         var photos: [CardPhoto]
         let since = Date.now
+        /// How many of the photos were looked at.
+        var tried = 0
+        /// The best answer so far, and the photo it came from.
+        var best: (result: ScanResult, photo: CardPhoto)?
+
+        var isDone: Bool { best?.result.isClear == true || tried >= photos.count }
     }
 
     init(vault: Vault) {
@@ -172,14 +178,18 @@ final class ScanModel {
         Task {
             defer { recognizing = false }
             guard let scanner = try? await scanner() else { return }  // they stay `new`, and are tried again the next time
-            while let next = work.first {
+            // an unclear card doesn't keep the others waiting
+            while let next = work.first(where: { $0.tried == 0 }) ?? work.first {
                 guard waits(next.id) else {
-                    work.removeFirst()
+                    work.removeAll { $0.id == next.id }
                     continue
                 }
-                let found = await recognize(next.id, SendableScanner(value: scanner))
-                let done = work.removeFirst()  // it may have got more photos meanwhile
-                settle(done.id, found.result, found.card, done.photos.first, after: Date.now.timeIntervalSince(done.since) * 1000)
+                await lookAtNextPhoto(of: next, SendableScanner(value: scanner))
+                guard let i = work.firstIndex(where: { $0.id == next.id }), work[i].isDone else { continue }
+                let done = work[i]  // it stays in the list until it is saved, so that it isn't taken up twice
+                let card = await cutOut(done.best)
+                settle(done.id, done.best?.result, card, done.photos.first, after: Date.now.timeIntervalSince(done.since) * 1000)
+                work.removeAll { $0.id == done.id }
             }
         }
     }
@@ -187,18 +197,20 @@ final class ScanModel {
     /// You haven't removed it.
     private func waits(_ id: UUID) -> Bool { (try? vault.rows("SELECT 1 FROM scan WHERE uuid = :uuid AND state = 'new'", ["uuid": id.uuidString]))?.isEmpty == false }
 
-    /// Looks at the photos of a card until one is clear, else takes the best answer.
-    private func recognize(_ id: UUID, _ scanner: SendableScanner) async -> Recognized {
-        var best: ScanResult?, seenIn: CardPhoto?, tried = 0
-        while let photo = work.first(where: { $0.id == id })?.photos.dropFirst(tried).first {
-            tried += 1
-            let found = await Task.detached(priority: .userInitiated) { Recognized(result: try? scanner.value.recognize(photo.jpeg, outline: photo.outline)) }.value
-            guard let result = found.result else { continue }
-            if best.map({ result.isBetter(than: $0) }) ?? true { (best, seenIn) = (result, photo) }
-            if best!.isClear { break }
-        }
-        let answer = Recognized(result: best)
-        return await Task.detached(priority: .userInitiated) { [seenIn] in Recognized(result: answer.result, card: seenIn.flatMap { answer.result?.cardAlone(in: $0.jpeg) }) }.value
+    private func lookAtNextPhoto(of card: Work, _ scanner: SendableScanner) async {
+        let photo = card.photos.dropFirst(card.tried).first
+        let found = await Task.detached(priority: .userInitiated) { Recognized(result: photo.flatMap { try? scanner.value.recognize($0.jpeg, outline: $0.outline) }) }.value
+        guard let i = work.firstIndex(where: { $0.id == card.id }) else { return }
+        work[i].tried += 1
+        guard let photo, let result = found.result else { return }
+        if work[i].best.map({ result.isBetter(than: $0.result) }) ?? true { work[i].best = (result, photo) }
+    }
+
+    /// The card cut out of the photo, as a JPEG.
+    private func cutOut(_ best: (result: ScanResult, photo: CardPhoto)?) async -> Data? {
+        guard let best else { return nil }
+        let answer = Recognized(result: best.result), jpeg = best.photo.jpeg
+        return await Task.detached(priority: .userInitiated) { answer.result?.cardAlone(in: jpeg) }.value
     }
 
     /// Nothing happens when you removed the card meanwhile.
@@ -271,8 +283,6 @@ struct SendableScanner: @unchecked Sendable {
 
 private struct Recognized: @unchecked Sendable {
     let result: ScanResult?
-    /// The card cut out of the photo, as a JPEG.
-    var card: Data?
 }
 
 private extension ScanResult {
