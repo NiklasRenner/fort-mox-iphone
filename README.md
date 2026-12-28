@@ -67,3 +67,10 @@ GitHub builds the app. Mac minutes cost money (0.062 USD each after the free one
 - `[skip ci]` does nothing. GitHub reads the message of the last commit in the push.
 
 Secrets: `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (an App Store Connect team key) and `APPLE_TEAM_ID`.
+
+## Licence
+
+The code is under the MIT licence (`LICENSE`). Fonts, scanner models and libraries are other people's, each with its own licence: see `THIRD-PARTY.md`.
+
+Fort Mox is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are
+property of Wizards of the Coast. ©Wizards of the Coast LLC.
