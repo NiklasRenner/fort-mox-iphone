@@ -109,6 +109,8 @@ export interface CardDetails {
   /** A single-faced card's printed back (the Magic back, or e.g. Collector's Edition's own). */
   cardBack?: string
   finishes?: string
+  /** Scryfall's word for how the card is laid out: "normal", "split", "transform" ... */
+  layout?: string
   frameEffects?: string
   promo?: number
   fullArt?: number
@@ -167,9 +169,22 @@ export interface CollectionItem {
   nos: number[]
 }
 
+/** What one side or part of a card says; card_face in Core/catalog/sql/catalog.sql. */
+export interface CardFace {
+  name: string | null
+  flavorName: string | null
+  manaCost: string | null
+  typeLine: string | null
+  stats: string | null
+  oracleText: string | null
+  flavorText: string | null
+}
+
 export interface CardDetail {
   card: CardSummary
   details: CardDetails
+  /** Each side or part, for a card with more than one; else empty. */
+  faces: CardFace[]
   /** Every Cardmarket listing of this card's printing, itself included (usually just one). */
   listings: CardSummary[]
   printings: CardSummary[]

@@ -139,3 +139,18 @@ CREATE INDEX IF NOT EXISTS idx_scry_name ON scryfall_card(name COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_scry_oracle ON scryfall_card(oracle_id);
 CREATE INDEX IF NOT EXISTS idx_scry_set_number ON scryfall_card(set_code, collector_number);
 CREATE INDEX IF NOT EXISTS idx_scryfall_match_name ON scryfall_card(match_name);
+-- What each side or part of a card says, for cards with more than one: two sides, two halves, a creature with a spell.
+CREATE TABLE IF NOT EXISTS card_face (
+    card_id     TEXT NOT NULL,
+    place       INTEGER NOT NULL,
+    name        TEXT,
+    flavor_name TEXT,
+    mana_cost   TEXT,
+    type_line   TEXT,
+    stats       TEXT,
+    oracle_text TEXT,
+    flavor_text TEXT,
+    PRIMARY KEY (card_id, place)
+) WITHOUT ROWID;
+-- a phone from before this table reads Scryfall's cards once more, the next time it looks for new ones
+DELETE FROM app_state WHERE key = 'cards.made' AND NOT EXISTS (SELECT 1 FROM card_face);

@@ -10,6 +10,8 @@ struct CardScreen: View {
     @State private var middle: String?
     @State private var view: CardView?
     @State private var turned = false
+    /// Counts the times you turned the card from below its picture, which then comes in sight again.
+    @State private var turnedBelow = 0
     @State private var showFoil = false
     @State private var sheet: Sheet?
     @State private var act = Act()
@@ -34,17 +36,21 @@ struct CardScreen: View {
     }
 
     var body: some View {
-        Page(art: Art(tile?.art ?? view?.art), credit: false) {
+        Page(art: Art(tile?.art ?? view?.art), credit: false, top: turnedBelow) {
             pictures.zIndex(1)  // while it turns, the near side is larger than the card
             if let view {
                 VStack(alignment: .leading, spacing: 0) {
-                    CardText(view: view, onPick: { sheet = .pickPrinting })
+                    CardText(view: view, back: turned && view.idProduct == id, onTurn: {
+                        turn()
+                        turnedBelow += 1
+                    }, onPick: { sheet = .pickPrinting })
                     CardPrices(view: view, foil: $showFoil)
                     if view.printings.count > 1 { printings(view) }
                     if !view.listings.isEmpty { listings(view) }
                     CardCopies(view: view, act: act)
                 }
                 .opacity(view.idProduct == id ? 1 : 0.35)
+                .animation(nil, value: turned)  // only the picture turns
             }
         }
         .pageBar(BarLook(place, right: .add), onAdd: { if view?.idProduct == id { sheet = .add } })
@@ -98,17 +104,19 @@ struct CardScreen: View {
             if let list, let middle {
                 Carousel(tiles: list.tiles, middle: $middle, start: middle, width: Self.width, gap: Self.gap) { tile in
                     picture(tile).onTapGesture {
-                        if tile.id != middle { withAnimation(.snappy) { self.middle = tile.id } } else if back != nil { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } }
+                        if tile.id != middle { withAnimation(.snappy) { self.middle = tile.id } } else if back != nil { turn() }
                     }
                 }
             } else {
                 Turning(front: view?.image, back: view?.back, turned: turned, name: view?.name ?? "", width: Self.width)
-                    .onTapGesture { if view?.back != nil { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } } }
+                    .onTapGesture { if view?.back != nil { turn() } }
                     .frame(maxWidth: .infinity)
             }
         }
         .frame(height: Self.height)
     }
+
+    private func turn() { withAnimation(.easeInOut(duration: 0.45)) { turned.toggle() } }
 
     private var back: String? { view?.idProduct == id ? view?.back : nil }
 
@@ -250,14 +258,19 @@ struct OutLink: View {
 
 private struct CardText: View {
     let view: CardView
+    /// Its back is in sight. For most cards that says nothing, so the text stays that of the front.
+    let back: Bool
+    let onTurn: () -> Void
     let onPick: () -> Void
     @Environment(Navigator.self) private var navigator
 
+    private var side: CardSide { view.sides[back && view.sides.count > 1 ? 1 : 0] }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(view.name).font(.grenze(34)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            if let cost = view.manaCost { ManaCost(cost: cost, size: 21).padding(.top, 6) }
-            if let other = view.printedAs { Text("Printed as “\(other)”").foregroundStyle(Color.quiet).padding(.top, 8) }
+            Text(side.title).font(.grenze(34)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            if let first = side.parts.first, first.heading == nil, let cost = first.manaCost { ManaCost(cost: cost, size: 21).padding(.top, 6) }
+            if let other = side.printedAs { Text("Printed as “\(other)”").foregroundStyle(Color.quiet).padding(.top, 8) }
             Wrapping(spacing: 0) {
                 if let set = view.setName {
                     Button { if let query = view.setQuery { navigator.search(query) } } label: { Text(set).underline(view.setQuery != nil, color: .quiet.opacity(0.5)).padding(.vertical, 6).contentShape(.rect) }.disabled(view.setQuery == nil)
@@ -270,20 +283,9 @@ private struct CardText: View {
                 }
             }
             .font(.geist(14)).foregroundStyle(Color.quiet).padding(.top, 8)
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(view.faces.enumerated()), id: \.offset) { _, face in
-                    Text("\(face.type)  \(Text(face.stats ?? "").font(.geist(17, .semibold)))").font(.geist(15, .medium))
-                }
-            }
-            .padding(.top, 10)
-            if let rules = view.text {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(rules.split(separator: "\n").enumerated()), id: \.offset) { _, line in Symbols.shared.text(String(line), size: 16).lineSpacing(3) }
-                }
-                .font(.geist(16)).padding(.top, 12)
-            }
-            if let flavor = view.flavor { Text(flavor).italic().foregroundStyle(Color.quiet).padding(.top, 12) }
+            ForEach(Array(side.parts.enumerated()), id: \.offset) { _, part in said(part) }
             VStack(alignment: .leading, spacing: 0) {
+                if view.sides.count > 1 { otherSide(view.sides[back ? 0 : 1]) }
                 if !view.tags.isEmpty {
                     row("Tags") { ForEach(view.tags, id: \.self) { tag in Button { navigator.search("otag:\(tag)") } label: { Chip(text: tag) } } }
                 }
@@ -308,6 +310,45 @@ private struct CardText: View {
         }
         .padding(.horizontal, Screen.margin).padding(.top, 30)
         .textSelection(.enabled)
+    }
+
+    /// Its type, stats and text; with its own name and cost above them when the title is another's.
+    private func said(_ part: CardPart) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let heading = part.heading {
+                Hairline().padding(.vertical, 18)
+                HStack(spacing: 12) {
+                    Text(heading).font(.grenze(24)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+                    ManaCost(cost: part.manaCost, size: 19)
+                }
+            }
+            if !part.type.isEmpty { Text("\(part.type)  \(Text(part.stats ?? "").font(.geist(17, .semibold)))").font(.geist(15, .medium)).padding(.top, part.heading == nil ? 10 : 6) }
+            if let rules = part.text {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(rules.split(separator: "\n").enumerated()), id: \.offset) { _, line in Symbols.shared.text(String(line), size: 16).lineSpacing(3) }
+                }
+                .font(.geist(16)).padding(.top, 12)
+            }
+            if let flavor = part.flavor { Text(flavor).italic().foregroundStyle(Color.quiet).padding(.top, 12) }
+        }
+    }
+
+    /// Says what is on the side you don't see, and turns the card to it.
+    private func otherSide(_ other: CardSide) -> some View {
+        Button(action: onTurn) {
+            HStack(spacing: 14) {
+                Icon.turn.view(22, line: 1.8).foregroundStyle(Color.ember)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(other.title).font(.geist(15, .medium))
+                    Text("\(back ? "Front" : "Back")  ·  \(other.parts.first?.type ?? "")").font(.geist(13)).foregroundStyle(Color.quiet)
+                }
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                ManaCost(cost: other.parts.first?.manaCost, size: 17)
+            }
+            .frame(height: 70).contentShape(.rect)
+        }
+        .overlay(alignment: .top) { Hairline() }.overlay(alignment: .bottom) { Hairline() }
+        .accessibilityHint("Turns the card")
     }
 
     private func row(_ name: String, @ViewBuilder _ content: () -> some View) -> some View {

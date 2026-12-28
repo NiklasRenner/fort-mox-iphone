@@ -11,7 +11,7 @@ export const program = process.env.FORT_MOX_BRIDGE ?? join(root, 'build/tools/br
 const sql = join(root, 'Core/catalog/sql')
 
 type Row = Record<string, string | number | null>
-export interface Printing { id: string; oracle: string; name: string; set: string; number: string; finishes?: string; type?: string; text?: string }
+export interface Printing { id: string; oracle: string; name: string; set: string; number: string; finishes?: string; type?: string; text?: string; layout?: string; back?: string; faces?: Row[] }
 
 /** A phone with a handful of cards, for tests: real files, answered by the app's own database code. */
 export function makePhone(printings: Printing[], listings: { id: number; printing: string; finish?: string }[]) {
@@ -25,7 +25,9 @@ export function makePhone(printings: Printing[], listings: { id: number; printin
     add('scryfall_card', {
       id: p.id, cardmarket_id: listings.find((l) => l.printing === p.id)?.id ?? null, oracle_id: p.oracle, name: p.name, set_code: p.set, set_name: p.set.toUpperCase(), collector_number: p.number, released_at: '2024-01-01',
       type_line: p.type ?? 'Artifact', oracle_text: p.text ?? '', finishes: p.finishes ?? 'nonfoil,foil', kind: 'CARD', image_normal: 'https://x',
+      layout: p.layout ?? 'normal', image_back: p.back ?? null,
     })
+    p.faces?.forEach((face, place) => add('card_face', { card_id: p.id, place, ...face }))
   }
   for (const l of listings) {
     const p = printings.find((x) => x.id === l.printing)!

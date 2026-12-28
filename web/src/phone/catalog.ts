@@ -1,5 +1,5 @@
 /** Cards: search, the card page, tags, and how Cardmarket's listings are tied to Scryfall's printings. */
-import type { CardDataOverview, CardDetail, CardDetails, CardSummary, CardTag, LinkCandidate, LinkMethod, OwnedMatches, SearchResult, SearchSort } from '../api/types'
+import type { CardDataOverview, CardDetail, CardDetails, CardFace, CardSummary, CardTag, LinkCandidate, LinkMethod, OwnedMatches, SearchResult, SearchSort } from '../api/types'
 import { itemsForProduct, ownedByPrinting } from './collection'
 import { MULTI, WUBRG, parseQuery, required, terms, type Field, type Node, type Term } from './cardQuery'
 import { Refused, change, first, now, query, type Params } from './db'
@@ -193,12 +193,12 @@ function colorSql(column: string, t: Term): string {
 export async function card(idProduct: number): Promise<CardDetail> {
   const [found] = await summaryRows(' WHERE p.id_product = :id', { id: idProduct })
   if (!found) throw new Refused(`Unknown product ${idProduct}`)
-  const [details, printings, listings, purchases, owned, tags, ownedPrintings] = await Promise.all([
-    scryfallDetails(idProduct), printingsOf(found.oracleId), listingsOf(found.printingId), linesForProduct(idProduct), itemsForProduct(idProduct),
+  const [details, faces, printings, listings, purchases, owned, tags, ownedPrintings] = await Promise.all([
+    scryfallDetails(idProduct), facesOf(idProduct), printingsOf(found.oracleId), listingsOf(found.printingId), linesForProduct(idProduct), itemsForProduct(idProduct),
     tagsOf(found.oracleId), ownedByPrinting(found.oracleId),
   ])
   return {
-    card: found, details, listings: listings.length ? listings : [found], printings: printings.length ? printings : [found], purchases, owned, tags,
+    card: found, details, faces, listings: listings.length ? listings : [found], printings: printings.length ? printings : [found], purchases, owned, tags,
     ownedPrintings,
   }
 }
@@ -224,7 +224,7 @@ async function listingsOf(printingId: string | null): Promise<CardSummary[]> {
 
 async function scryfallDetails(idProduct: number): Promise<CardDetails> {
   return await first<CardDetails>(`
-    SELECT mana_cost, type_line, oracle_text, flavor_text, flavor_name, stats, artist, image_large, image_back, finishes, frame_effects,
+    SELECT mana_cost, type_line, oracle_text, flavor_text, flavor_name, stats, artist, image_large, image_back, finishes, layout, frame_effects,
            promo, full_art, scryfall_uri, cardmarket_uri, set_name, collector_number, legalities, COALESCE(game_changer, 0) AS game_changer,
            -- a single-faced card's printed back
            CASE WHEN image_back IS NULL AND card_back_id IS NOT NULL
@@ -232,6 +232,10 @@ async function scryfallDetails(idProduct: number): Promise<CardDetails> {
            END AS card_back
     FROM scryfall_card WHERE id = (SELECT scryfall_id FROM product WHERE id_product = :id)`, { id: idProduct }) ?? {}
 }
+
+const facesOf = (idProduct: number) => query<CardFace>(`
+  SELECT name, flavor_name, mana_cost, type_line, stats, oracle_text, flavor_text FROM card_face
+  WHERE card_id = (SELECT scryfall_id FROM product WHERE id_product = :id) ORDER BY place`, { id: idProduct })
 
 /** What cards do, in the order of card-tags.txt. */
 const labels = async () => ((await first<{ value: string }>("SELECT value FROM app_state WHERE key = 'tags.labels'"))?.value ?? '').split(',').filter(Boolean)

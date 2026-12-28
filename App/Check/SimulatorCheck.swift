@@ -230,6 +230,13 @@ struct SimulatorCheck {
         let first = found.cards[0], only = CardList("One card", [first])
         try await look("05-first-card") { navigator.show(.cards, [.card(first.idProduct, foil: first.foil, in: list)]) }
         try await look("05-only-card") { navigator.show(.cards, [.card(first.idProduct, foil: first.foil, in: only)]) }
+        // two sides, two halves, and a creature with a spell
+        for (name, sides, parts) in [("Valki, God of Lies", 2, 1), ("Fire // Ice", 1, 2), ("Bonecrusher Giant", 1, 2)] {
+            guard let card = try await shell.rules.search(Search(q: name, unique: true, sort: .price, limit: 1)).cards.first else { throw Problem("no \(name)") }
+            let said = try await shell.rules.cardView(card.idProduct).sides
+            try check(said.count == sides && said.allSatisfy { $0.parts.count == parts }, "\(name) says \(said)")
+            try await look("05-card-\(name.prefix(5).filter(\.isLetter))", also: 430) { navigator.show(.cards, [.card(card.idProduct, foil: false)]) }
+        }
         try await look("06-decks") { navigator.show(.decks, []) }
         // as when the scanner needed the memory: a deck that changed then still has its picture
         Pictures.forget()

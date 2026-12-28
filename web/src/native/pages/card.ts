@@ -1,5 +1,5 @@
 /** The page of one card. */
-import type { CardDetail, CardSummary, CollectionItem, Finish } from '../../api/types'
+import type { CardDetail, CardFace, CardSummary, CollectionItem, Finish } from '../../api/types'
 import { finishName, isFoil } from '../../lib/finish'
 import { formatRows, playable } from '../../lib/formats'
 import { linkMethodInfo } from '../../lib/linkMethod'
@@ -13,7 +13,25 @@ import { byIds, listingKey, listings as sellers } from '../../phone/printings'
 import { listed } from './lists'
 import { setLabel, tile, type Tile } from './tiles'
 
-export interface CardFace { type: string; stats: string | null }
+/** One thing a card can be: all of an ordinary card, a half of a split card, the spell of an adventure. */
+export interface CardPart {
+  /** Its name, when that isn't the title of its side. */
+  heading: string | null
+  manaCost: string | null
+  type: string
+  stats: string | null
+  text: string | null
+  flavor: string | null
+}
+
+/** What there is to read on one side of a card. */
+export interface CardSide {
+  title: string
+  /** The other name a crossover printing carries. */
+  printedAs: string | null
+  parts: CardPart[]
+}
+
 export interface LegalFormat { name: string; gameChanger: boolean }
 
 /** Cardmarket's prices of one finish of a card. */
@@ -52,8 +70,6 @@ export interface CopyRow {
 export interface CardView {
   idProduct: number
   name: string
-  /** The other name a crossover printing carries. */
-  printedAs: string | null
   setName: string | null
   /** Finds the set's cards. */
   setQuery: string | null
@@ -64,10 +80,8 @@ export interface CardView {
   back: string | null
   art: string | null
   artist: string | null
-  manaCost: string | null
-  faces: CardFace[]
-  text: string | null
-  flavor: string | null
+  /** Two when its back is a card too, else one, also when that holds several parts. */
+  sides: CardSide[]
   tags: string[]
   /** null: not known */
   legal: LegalFormat[] | null
@@ -96,16 +110,14 @@ export async function cardView(idProduct: number): Promise<CardView> {
   const foiled = listingFor(card, listings, true), info = linkMethodInfo[card.linkMethod] ?? linkMethodInfo.NONE
   const legal = formatRows(details.legalities, details.gameChanger === 1, card.name)
   const has = (p: CardSummary) => d.ownedPrintings[printingKey(p)] ?? 0
-  const stats = details.stats?.split(' // ') ?? []
   return {
-    idProduct, name: card.name, printedAs: details.flavorName ?? null, setName: card.setName ?? card.setCode,
+    idProduct, name: card.name, setName: card.setName ?? card.setCode,
     setQuery: card.setCode ? `s:${card.setCode}` : card.setName && `s="${card.setName}"`,
     facts: [card.collectorNumber && `#${card.collectorNumber}`, card.rarity && card.rarity[0].toUpperCase() + card.rarity.slice(1), card.releasedAt?.slice(0, 4)]
       .filter((f): f is string => !!f),
     treatment: treatmentName(foiled), image: details.imageLarge ?? card.imageNormal,
     back: details.imageBack ?? (card.imageNormal ? details.cardBack ?? null : null), art: card.imageArtCrop, artist: details.artist ?? card.artist,
-    manaCost: details.manaCost || null, faces: (details.typeLine ?? '').split(' // ').filter(Boolean).map((type, i) => ({ type, stats: statsOf(type, stats[i]) })),
-    text: details.oracleText || null, flavor: details.flavorText || null, tags: d.tags,
+    sides: sidesOf(d), tags: d.tags,
     legal: legal.length ? legal.filter((r) => playable(r.legality)).map((r) => ({
       name: r.label + ({ restricted: ' (restricted)', commanderBan: ' (banned commander)', companionBan: ' (banned companion)' }[r.legality as string] ?? ''),
       gameChanger: r.legality === 'gameChanger',
@@ -129,8 +141,23 @@ export async function cardView(idProduct: number): Promise<CardView> {
   }
 }
 
+/** The page says what the picture shows: a back is a side of its own, everything on one side is read together. */
+function sidesOf({ card, details, faces }: CardDetail): CardSide[] {
+  const part = (f: Partial<CardFace>, heading: string | null = null): CardPart => ({
+    heading, manaCost: f.manaCost || null, type: f.typeLine ?? '', stats: statsOf(f.typeLine ?? '', f.stats), text: f.oracleText || null, flavor: f.flavorText || null,
+  })
+  const printedAs = details.flavorName ?? null
+  // an art card, or the same card on both sides, still has its name twice: "Exhume // Exhume"
+  const once = (text: string) => { const [one, other, ...more] = text.split(' // '); return one === other && !more.length ? one : text }
+  if (!faces.length) return [{ title: once(card.name), printedAs, parts: [part({ ...details, typeLine: details.typeLine && once(details.typeLine) })] }]
+  if (details.imageBack) return faces.map((f) => ({ title: f.name ?? card.name, printedAs: f.flavorName, parts: [part(f)] }))
+  // the halves of a split card are equals; elsewhere the first part is the card, and the rest comes with it
+  const title = details.layout === 'split' ? card.name : faces[0].name ?? card.name
+  return [{ title, printedAs, parts: faces.map((f) => part(f, f.name === title ? null : f.name)) }]
+}
+
 /** Power and toughness speak for themselves, a lone number doesn't. */
-const statsOf = (type: string, stats: string | undefined) =>
+const statsOf = (type: string, stats: string | null | undefined) =>
   (!stats ? null : stats.includes('/') ? stats : /Planeswalker/.test(type) ? `Loyalty ${stats}` : /Battle/.test(type) ? `Defense ${stats}` : stats)
 
 function pricesOf({ card, listings, owned }: CardDetail, foil: boolean): FinishPrices {

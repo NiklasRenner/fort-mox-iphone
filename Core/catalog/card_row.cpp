@@ -10,6 +10,7 @@ const char* const CARD_COLUMNS =
     "full_art, scryfall_uri, cardmarket_uri, layout, digital, border_color, promo_types, card_back_id, match_name, kind, "
     "foil_treatment, cmc, colors, game_changer, legalities, color_identity, flavor_name, stats, image_jpeg, image_back_jpeg, "
     "illustration_id, illustration_back_id";
+const char* const FACE_COLUMNS = "card_id, place, name, flavor_name, mana_cost, type_line, stats, oracle_text, flavor_text";
 
 namespace {
 
@@ -114,6 +115,19 @@ Text legalities(const Json& card) {
     return "{" + out + "}";
 }
 
+Faces facesOf(const Json& card) {
+    Faces out;
+    simdjson::dom::array listed;
+    if (card["card_faces"].get(listed) == simdjson::SUCCESS)
+        for (auto face : listed) out.push_back(face);
+    return out;
+}
+
+/// The same card printed on both sides: only its faces have a type, rules and a mana value.
+bool sameOnBoth(const Json& card, const Faces& faces) {
+    return faces.size() > 1 && text(card, "layout") == "reversible_card" && text(faces[0], "oracle_id") == text(faces[1], "oracle_id");
+}
+
 Text rules(const Json& card, const Faces& faces, bool sameOnBothSides) {
     auto own = text(card, "oracle_text");
     if (!own && sameOnBothSides) own = text(faces[0], "oracle_text");
@@ -151,17 +165,13 @@ Value value(bool flag) { return int64_t(flag); }
 }  // namespace
 
 std::vector<Value> cardRow(const Json& card) {
-    Faces faces;
-    simdjson::dom::array listed;
-    if (card["card_faces"].get(listed) == simdjson::SUCCESS)
-        for (auto face : listed) faces.push_back(face);
+    const Faces faces = facesOf(card);
     const Json& front = faces.empty() ? card : faces[0];
     std::optional<Json> back = faces.size() > 1 ? std::optional(faces[1]) : std::nullopt;
     Json ignored;
     bool backHasPicture = back && (*back)["image_uris"].get(ignored) == simdjson::SUCCESS;
     const Json& pictured = given(card, "image_uris") ? card : front;
-    // the same card printed on both sides: only its faces have a type, rules and a mana value
-    bool sameOnBothSides = back && text(card, "layout") == "reversible_card" && text(front, "oracle_id") == text(*back, "oracle_id");
+    bool sameOnBothSides = sameOnBoth(card, faces);
 
     Value cardmarket = nullptr, manaValue = nullptr;
     int64_t id;
@@ -187,4 +197,15 @@ std::vector<Value> cardRow(const Json& card) {
         value(picture(back, JPEG)), value(either(card, front, "illustration_id")),
         value(backHasPicture ? text(*back, "illustration_id") : std::nullopt),
     };
+}
+
+std::vector<std::vector<Value>> faceRows(const Json& card) {
+    std::vector<std::vector<Value>> out;
+    const Faces faces = facesOf(card);
+    // an art card has a picture and a signature, and says nothing
+    if (faces.size() < 2 || sameOnBoth(card, faces) || text(card, "layout") == "art_series") return out;
+    for (auto& face : faces)
+        out.push_back({value(text(card, "id")), int64_t(out.size()), value(text(face, "name")), value(text(face, "flavor_name")), value(text(face, "mana_cost")),
+                       value(text(face, "type_line")), value(stats(face)), value(text(face, "oracle_text")), value(text(face, "flavor_text"))});
+    return out;
 }

@@ -20,8 +20,7 @@ uint64_t hash(std::string_view text, uint64_t from = 0xcbf29ce484222325) {
     return from;
 }
 
-uint64_t hash(const std::vector<Value>& row, size_t columns) {
-    uint64_t out = 0xcbf29ce484222325;
+uint64_t hash(const std::vector<Value>& row, size_t columns, uint64_t out = 0xcbf29ce484222325) {
     for (size_t i = 0; i < columns; i++) {
         out = hash(std::string_view("\0123456" + row[i].index(), 1), out);
         if (auto* text = std::get_if<std::string>(&row[i])) out = hash(*text, out);
@@ -118,29 +117,40 @@ void Catalog::importCards(const std::string& file) {
     std::unordered_map<std::string, int64_t> before;
     for (auto known = db.prepare("SELECT id, row_hash FROM scryfall_card"); known.step();) before[known.text(0)] = known.integer(1);
 
-    std::string marks = "?";
-    size_t columns = std::count(CARD_COLUMNS, CARD_COLUMNS + strlen(CARD_COLUMNS), ',') + 1;
-    for (size_t i = 0; i < columns; i++) marks += ",?";
-    auto write = db.prepare(std::string("INSERT OR REPLACE INTO scryfall_card (") + CARD_COLUMNS + ", row_hash) VALUES (" + marks + ")");
+    auto writer = [&](const std::string& table, const std::string& columns) {
+        std::string marks = "?";
+        for (auto i = std::count(columns.begin(), columns.end(), ','); i > 0; i--) marks += ",?";
+        return db.prepare("INSERT OR REPLACE INTO " + table + " (" + columns + ") VALUES (" + marks + ")");
+    };
+    auto put = [](auto& write, const std::vector<Value>& row) {
+        int at = 0;
+        for (auto& value : row) std::visit([&](auto& v) { write.bind(++at, v); }, value);
+        write.step();
+        write.reset();
+    };
+    auto write = writer("scryfall_card", std::string(CARD_COLUMNS) + ", row_hash"), writeFace = writer("card_face", FACE_COLUMNS);
+    const char* const withoutFaces = "DELETE FROM card_face WHERE card_id = ?";
     uint64_t deciding = 0;
     size_t count = 0;
     readLines(file, [&](const Json& card) {
         auto row = cardRow(card);
         deciding += hash(row, LINK_COLUMNS);  // a sum: the order of the file doesn't matter
-        auto now = (int64_t)hash(row, row.size());
+        auto faces = faceRows(card);
+        auto whole = hash(row, row.size());
+        for (auto& face : faces) whole = hash(face, face.size(), whole);
+        auto now = (int64_t)whole;
         count++;
         auto old = before.find(std::get<std::string>(row[0]));
         bool same = old != before.end() && old->second == now;
         if (old != before.end()) before.erase(old);
         if (same) return;
-        int at = 0;
-        for (auto& value : row) std::visit([&](auto& v) { write.bind(++at, v); }, value);
-        write.bind(++at, now);
-        write.step();
-        write.reset();
+        if (old != before.end()) db.change(withoutFaces, std::get<std::string>(row[0]));
+        for (auto& face : faces) put(writeFace, face);
+        row.push_back(now);
+        put(write, row);
     });
     if (count < 50'000) throw std::runtime_error("Scryfall's file holds only " + std::to_string(count) + " cards");
-    for (auto& [id, unused] : before) db.change("DELETE FROM scryfall_card WHERE id = ?", id);
+    for (auto& [id, unused] : before) db.change("DELETE FROM scryfall_card WHERE id = ?", id), db.change(withoutFaces, id);
     remember("cards.count", std::to_string(count));
     remember("cards.deciding", std::to_string(deciding));
 }
