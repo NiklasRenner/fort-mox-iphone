@@ -171,7 +171,7 @@ private struct SyntaxSheet: View {
                 .padding(.horizontal, Screen.margin)
                 if !tags.isEmpty {
                     Heading(title: "Tags")
-                    Wrapping(spacing: 8) { ForEach(tags, id: \.self) { tag in Button { pick("tag:\(tag.name)") } label: { Chip(text: tag.name) } } }.padding(.horizontal, Screen.margin)
+                    Wrapping(spacing: 8) { ForEach(tags, id: \.self) { tag in Button { pick("otag:\(tag.name)") } label: { Chip(text: tag.name) } } }.padding(.horizontal, Screen.margin)
                 }
             }
             .padding(.bottom, 30)

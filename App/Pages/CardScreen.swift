@@ -285,7 +285,7 @@ private struct CardText: View {
             if let flavor = view.flavor { Text(flavor).italic().foregroundStyle(Color.quiet).padding(.top, 12) }
             VStack(alignment: .leading, spacing: 0) {
                 if !view.tags.isEmpty {
-                    row("Tags") { ForEach(view.tags, id: \.self) { tag in Button { navigator.search("tag:\(tag)") } label: { Chip(text: tag) } } }
+                    row("Tags") { ForEach(view.tags, id: \.self) { tag in Button { navigator.search("otag:\(tag)") } label: { Chip(text: tag) } } }
                 }
                 if let legal = view.legal {
                     row("Legal in") {

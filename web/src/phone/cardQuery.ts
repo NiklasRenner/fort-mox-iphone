@@ -1,6 +1,6 @@
 /**
  * The search box's small query language, a subset of Scryfall's: bolt, t:goblin, o:"draw a card", s:mh3, r:m, mv<=2,
- * p:1-10, y:2010-2015, c:rg, i:wub, f:modern, tag:removal, is:owned, deck:kefka, !t:creature, (a | b) ...
+ * p:1-10, y:2010-2015, c:rg, i:wub, f:modern, otag:removal, is:owned, deck:kefka, !t:creature, (a | b) ...
  * lib/searchSyntax lists it all. Search runs as you type, so half-typed queries are read kindly: a missing ")" is
  * closed, a stray ")" or a trailing "or" is ignored.
  */
@@ -126,7 +126,7 @@ function term(g: Record<string, string>): Term | undefined {
     throw new Refused(`is: knows is:owned, is:ownedcard and is:gamechanger (or is:gc), not "is:${value}"`)
   }
   const field = KEYS[key]
-  if (!field) throw new Refused(`Unknown filter "${typed}". Use n: t: o: s: r: mv: c: i: p: y: own: tag: f: banned: restricted: deck: or is:`)
+  if (!field) throw new Refused(`Unknown filter "${typed}". Use n: t: o: s: r: mv: c: i: p: y: own: otag: f: banned: restricted: deck: or is:`)
   // o:y / o:n / o:a meant owned before o: became rules text (as on Scryfall); old links keep working
   if (key === 'o' && plain && !quoted) {
     if (lower === 'y' || lower === 'n') return make('owned', '=', lower)
@@ -149,7 +149,7 @@ function term(g: Record<string, string>): Term | undefined {
   switch (field) {
     case 'set': return make(field, op, lower.trim())
     case 'deck': return make(field, '=', lower.trim())
-    // tag:"card advantage" and tag:card_advantage mean tag:card-advantage
+    // otag:"card advantage" and otag:card_advantage mean otag:card-advantage
     case 'function': return make(field, '=', lower.trim().replace(/[\s_]+/g, '-'))
     case 'rarity': {
       const rarity = RARITIES[lower] ?? (Object.values(RARITIES).includes(lower) ? lower : undefined)
@@ -159,7 +159,7 @@ function term(g: Record<string, string>): Term | undefined {
     case 'legal': case 'banned': case 'restricted': {
       const f = formatKey(value)
       if (!isFormat(f)) {
-        throw new Refused(`Unknown format "${value}". Use ${FORMATS.map(([key]) => key).join(', ')}${key === 'f' ? `. For what a card does, use tag:${value}` : ''}`)
+        throw new Refused(`Unknown format "${value}". Use ${FORMATS.map(([key]) => key).join(', ')}${key === 'f' ? `. For what a card does, use otag:${value}` : ''}`)
       }
       return make(field, '=', f)
     }
