@@ -58,13 +58,15 @@ When they are native too, `App/Web` can go, and all of `web/` but `src/phone`, `
 
 ## Builds
 
-GitHub builds the app. Mac minutes cost money (0.062 USD each after the free ones), so a push only does what it says:
+GitHub builds the app. That is free as long as the repository is public and the build runs on `xcode-27`, but it takes a while, so a push only does what it says:
 
 - to `main`: the tests that run on Linux, then the app goes to TestFlight, about 3 minutes;
 - to `main` with `[full]` in the commit message: before that, the whole app is checked in a simulator (`App/Check/SimulatorCheck.swift`) with today's cards, about 8 minutes. For new pages, and for changes to the scanner, the data or iOS settings;
 - to another branch: only the tests on Linux. `[types]` also checks that the Swift code compiles, 1 minute (`types.yml`); `[pages]` opens every page in the simulator and puts pictures of them in the log, about 7 minutes;
 - to another branch with `[touch]`: a test uses the app with a finger (`Touch/TouchCheck.swift`), and a film of it goes in the log, for how things move. `[pages] [touch]` does both with one build, about 10 minutes;
 - `[skip ci]` does nothing. GitHub reads the message of the last commit in the push.
+
+Anyone can read the logs, with their pictures and films, so only made-up data goes in there.
 
 Secrets: `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (an App Store Connect team key) and `APPLE_TEAM_ID`.
 

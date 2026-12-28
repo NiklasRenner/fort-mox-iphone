@@ -1,12 +1,12 @@
 # Working on this app
 
-Read `README.md` first: what belongs where, and what a build costs.
+Read `README.md` first: what belongs where, and what a build does.
 
 ## Checking
 
-- Everything that runs on Linux is free, so do it there: `cd web && npx tsc -b && npx oxlint && npm test && npm run build:native`, after `scripts/get-git.sh here` (once) and `make -C tools`
+- Everything that runs on Linux is quickest there: `cd web && npx tsc -b && npx oxlint && npm test && npm run build:native`, after `scripts/get-git.sh here` (once) and `make -C tools`
   (see README). Swift can at least be parsed: `swiftc -frontend -parse -enable-bare-slash-regex $(find App Touch -name '*.swift')`.
-- Mac minutes cost money. Collect changes, and ask for a Mac once, with the smallest flag that answers the question. Never push to `main`
+- A build on a Mac takes a while: ask for the smallest flag that answers the question. Never push to `main`
   without being asked to release: it goes to TestFlight.
 - `App/Bar/BarMotion.swift` is the movement as it was approved. To change the code but not the movement, compare the numbers of old and new for every
   pair of bars: the file needs no SwiftUI, so it compiles on Linux.

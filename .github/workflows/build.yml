@@ -41,7 +41,7 @@ jobs:
       - run: npx tsc -b && npx oxlint && npm test
         working-directory: web
   build:
-    # Mac minutes cost money, so another branch only gets a Mac when its commit message asks for one
+    # a Mac takes a while, so another branch only gets one when its commit message asks for it
     if: >
       github.event_name == 'workflow_dispatch' || (!contains(github.event.head_commit.message, '[types]') &&
       (github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[pages]') || contains(github.event.head_commit.message, '[touch]')))
