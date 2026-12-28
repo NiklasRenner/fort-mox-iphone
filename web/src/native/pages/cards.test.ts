@@ -13,6 +13,10 @@ describe('The filters as search text', () => {
     expect(text).toBe('c:wb (t:creature | t:land) (r:mythic) p:1.5- y:-2015 (bolt')
     expect(terms(parseQuery(text)).map((t) => t.field)).toEqual(['color', 'type', 'type', 'rarity', 'price', 'year', 'name'])
   })
+  it('takes tag: and otag: for the same', () => {
+    expect(parseQuery('tag:"card advantage" -tag:ramp')).toEqual(parseQuery('otag:card-advantage -otag:ramp'))
+  })
+
   it('keeps the filters whatever is typed', () => {
     for (const q of ['goblin or elf', 'o:"draw a', '(t:elf', 'elf)']) {
       const root = parseQuery(searchText({ ...nothing, rarities: ['rare'], q }))

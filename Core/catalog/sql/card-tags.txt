@@ -1,4 +1,4 @@
-# What cards do, for the search box's otag: filter.
+# What cards do, for the search box's tag: filter.
 # Each line: <our label> = <Scryfall oracle tags>. A card gets the label if it has any of the tags.
 # Tags come from Scryfall Tagger (community-made); see https://scryfall.com/docs/tagger-tags.
 
