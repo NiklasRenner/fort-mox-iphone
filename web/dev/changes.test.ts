@@ -65,7 +65,7 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
 
   describe('collections and lists', () => {
     const where = async () => (await places()).map((p) => `${p.kind} ${p.name} ${p.cards}`)
-    const asked: CardsAsked = { mine: true, q: '', reversed: false, colors: '', types: [], rarities: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60 }
+    const asked: CardsAsked = { mine: true, q: '', reversed: false, colors: '', colorWay: 'has', types: [], rarities: [], sets: [], tags: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60 }
 
     it('has every card in one collection, the first unless told otherwise', async () => {
       await own(1, 3)

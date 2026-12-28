@@ -145,7 +145,7 @@ struct SimulatorCheck {
         let owned = try await timed("your cards") { try await rules.cards(.usual).cards }
         try check(owned.map(\.copies).reduce(0, +) == 2500 && owned.allSatisfy { ($0.value ?? 0) > 0 }, "the collection is wrong")
         _ = try await timed("your cards again") { try await rules.cards(.usual) }
-        let found = try await timed("search") { try await rules.search(Search(q: "t:goblin", unique: true, sort: .priceDesc, limit: 60)) }
+        let found = try await timed("search") { try await rules.search(Search(q: "t:goblin", unique: true, sort: .price, limit: 60)) }
         try check(found.cards.count == 60 && found.count > 400, "\(found.count) goblins")
         let card = try await timed("card") { try await rules.cardView(owned[0].idProduct) }
         try check(card.idProduct == owned[0].idProduct, "the card page has another card")
@@ -251,7 +251,13 @@ struct SimulatorCheck {
         try await look("08-market", also: 500) { navigator.show(.market, []) }
         let page = try await rules.deckPage(1, by: .type, sort: .name)
         try await look("09-deck-stats", over: ScrollView { DeckStats(page: page) }.sheetLook())
-        try await look("09-filters", over: FilterSheet(asked: .constant(asked), table: .constant(false), count: 3, sort: .value))
+        var narrow = CardsAsked.all
+        (narrow.colors, narrow.types, narrow.fromMana, narrow.toMana) = ("B", ["Creature", "Enchantment"], 2, 4)
+        let narrowed = try await rules.cards(narrow)
+        try check(narrowed.count > 1000 && (try await rules.cardSets()).count > 500, "\(narrowed.count) black creatures and enchantments for 2 to 4 mana")
+        try await look("09-filtered") { navigator.show(.cards, [.cards(narrow)]) }
+        try await look("09-filters", over: FilterSheet(asked: .constant(narrow), table: .constant(false), count: narrowed.count, sort: .newest, sorts: narrowed.sorts))
+        try await look("09-filters-yours", over: FilterSheet(asked: .constant(.usual), table: .constant(false), count: 3, sort: .value, sorts: found.sorts))
         try await look("10-deck-card", over: DeckCardSheet(deckId: 1, page: page, cardId: page.sections[0].rows[0].id))
         try await look("12-deck-import", over: DeckImportSheet(into: nil))
         for (i, place) in [binder, wants, PlaceKey(kind: .deck, id: 1)].enumerated() {

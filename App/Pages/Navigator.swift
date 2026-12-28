@@ -206,7 +206,7 @@ final class Navigator {
             var asked = CardsAsked.usual
             asked.q = values.first { $0.name == "q" }?.value ?? ""
             asked.mine = values.first { $0.name == "scope" }?.value != "all"
-            show(.cards, asked == .usual ? [] : [.cards(asked)])
+            show(.cards, asked == .all ? [] : [.cards(asked)])
         case "card":
             guard let id = parts.dropFirst().first.flatMap(Int.init) else { return false }
             push(.card(id, foil: false))
@@ -223,7 +223,7 @@ final class Navigator {
 
 extension CardsAsked {
     /// Your cards, without a search or filters.
-    static let usual = CardsAsked(mine: true, q: "", reversed: false, colors: "", types: [], rarities: [], finish: .all, gain: .all, bought: .any, everyPrinting: false, table: false, limit: firstCards)
+    static let usual = CardsAsked(mine: true, q: "", reversed: false, colors: "", colorWay: .has, types: [], rarities: [], sets: [], tags: [], finish: .all, gain: .all, bought: .any, everyPrinting: false, table: false, limit: firstCards)
     /// Every card there is.
     static var all: CardsAsked {
         var asked = usual

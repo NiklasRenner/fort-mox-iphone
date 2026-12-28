@@ -21,7 +21,6 @@ final class TouchCheck: XCTestCase {
         XCTAssert(tab("Scan cards").waitForExistence(timeout: 30), "no tabs")
 
         step("to cards") { tab("Cards").tap() }
-        tab("All cards").tap()
         let field = app.textFields.firstMatch
         step("tap beside the words of the field") { field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 23)).tap() }
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 3) && !tab("Back").isHittable, "a tap at the edge of the field opens the card under it")

@@ -337,7 +337,7 @@ export interface OrderSummary {
   collectionCards: number
 }
 
-export type SearchSort = 'NAME' | 'PRICE_DESC' | 'PRICE_ASC' | 'NEWEST' | 'SET'
+export type SearchSort = 'NAME' | 'PRICE' | 'NEWEST' | 'SET'
 
 /** One page, and how many rows the search finds in all */
 export interface SearchResult {

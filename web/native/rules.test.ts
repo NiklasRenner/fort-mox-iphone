@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
 import { build } from 'vite'
@@ -10,7 +10,7 @@ import { misfit, readRules, toSwift } from './swift.ts'
 
 /** The Cards page with nothing filled in. */
 const anyCard = {
-  mine: true, q: '', reversed: false, colors: '', types: [], rarities: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60,
+  mine: true, q: '', reversed: false, colors: '', colorWay: 'has', types: [], rarities: [], sets: [], tags: [], finish: 'all', gain: 'all', bought: 'ANY', everyPrinting: false, table: false, limit: 60,
 }
 const model = readRules(join(import.meta.dirname, '../src/native/rules.ts'))
 
@@ -30,7 +30,7 @@ describe('The Swift side', () => {
   it('has whole numbers, fractions, choices and what may be missing', () => {
     expect(swift).toContain('    var changePct: Double\n')
     expect(swift).toContain('    var trend: Int?\n')
-    expect(swift).toContain('    case priceDesc = "PRICE_DESC"\n')
+    expect(swift).toContain('    case last30Days = "LAST_30_DAYS"\n')
     expect(swift).toContain('func movers(_ asked: MoversAsked) async throws -> MoversView { try await ask("movers", asked) }')
   })
   it('lets you leave out only what the rule lets you leave out', () => {
@@ -65,8 +65,8 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
 
   it('answers everything in the types it promised', async () => {
     await ask('addCards', 'collection', 1, [{ idProduct: 1, finish: 'nonfoil', quantity: 3, anyPrinting: false, condition: 'NM', unitPriceCents: 80 }])
-    for (const what of ['home', 'searchSyntax', 'status', 'cardTags']) await ask(what)
-    await ask('search', { q: 'ring', sort: 'PRICE_DESC' })
+    for (const what of ['home', 'searchSyntax', 'status', 'cardTags', 'cardSets']) await ask(what)
+    await ask('search', { q: 'ring', sort: 'PRICE' })
     await ask('linkCandidates', 1)
     await ask('pinLink', 1, 'ring', 'mine')
     expect(p.rows('SELECT scryfall_id FROM link_override')).toEqual([{ scryfall_id: 'ring' }])
@@ -75,6 +75,15 @@ describe.skipIf(!existsSync(program))('The rules without a web page', () => {
     await ask('history', 1)
     expect(await ask('cards', anyCard)).toMatchObject({ count: 1, sort: 'value', cards: [{ name: 'Sol Ring', copies: 3, value: 100, total: 300, paid: 240, gain: 60 }] })
     expect(await ask('cards', { ...anyCard, mine: false, reversed: true, sort: 'value', types: ['Creature', 'Artifact'] })).toMatchObject({ count: 2 })
+    // every order there is for all cards can be turned round
+    const inOrder = async (sort: string, reversed: boolean) => (await ask('cards', { ...anyCard, mine: false, sort, reversed }) as { cards: { name: string }[] }).cards.map((c) => c.name)
+    for (const sort of ['name', 'set']) expect(await inOrder(sort, true), sort).toEqual((await inOrder(sort, false)).reverse())
+    expect(await inOrder('name', true)).toEqual(['Sol Ring', 'Gix, Yawgmoth Praetor'])
+    // only your own cards have a gain, so all cards come in their usual order instead, the usual way round
+    expect(await ask('cards', { ...anyCard, mine: false, sort: 'gain', reversed: true })).toMatchObject({ sort: 'newest', sorts: ['newest', 'value', 'name', 'set'] })
+    expect(await ask('cards', { ...anyCard, mine: false, sets: [{ code: 'bro', name: 'The Brothers\' War', year: '2022' }] })).toMatchObject({ count: 1, cards: [{ name: 'Gix, Yawgmoth Praetor' }] })
+    const tags = readFileSync(join(import.meta.dirname, '../../Core/catalog/sql/card-tags.txt'), 'utf8').split('\n').map((line) => line.split(' = ')[0])
+    for (const { value } of (await ask('filterTags') as { tags: { value: string }[] }[]).flatMap((g) => g.tags)) expect(tags).toContain(value)
     expect(await ask('cards', { ...anyCard, types: ['Creature'] })).toMatchObject({ count: 0 })
     expect(await ask('cardView', 1)).toMatchObject({
       facts: ['#410'], prices: [{ foil: false, paid: 80 }, { foil: true, paid: null }], inCollections: [{ quantity: 3, gain: 60, value: 300, place: 'My collection', line: 'Normal · NM' }], onLists: [], inDecks: [],

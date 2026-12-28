@@ -6,6 +6,7 @@ import {
 } from '../../lib/deck'
 import { plural } from '../../lib/format'
 import { formatLabel, hasCommander } from '../../lib/formats'
+import type { CardsSort } from '../../lib/cardsView'
 import { query } from '../../phone/db'
 import * as decks from '../../phone/decks'
 import { cards, type CardsAsked } from './cards'
@@ -84,14 +85,14 @@ export async function deckPage(id: number, by: GroupBy, sort: SortBy): Promise<D
 
 /** A card you could add to a deck. */
 export interface DeckFind { tile: Tile; cost: string | null; inDeck: number }
-export interface DeckFinds { cards: DeckFind[]; count: number }
+export interface DeckFinds { cards: DeckFind[]; count: number; sort: CardsSort; sorts: CardsSort[] }
 
 export async function deckFinds(deck: number, asked: CardsAsked): Promise<DeckFinds> {
-  const { cards: tiles, count } = await cards(asked), ids = tiles.map((t) => t.idProduct)
+  const { cards: tiles, count, sort, sorts } = await cards(asked), ids = tiles.map((t) => t.idProduct)
   const known = new Map((await query<{ id: number; manaCost: string | null; copies: number }>(`
     SELECT p.id_product AS id, sc.mana_cost, (
       SELECT COALESCE(SUM(dc.quantity), 0) FROM deck_card dc JOIN scryfall_card c ON c.id = dc.scryfall_id
       WHERE dc.deck_id = :deck AND dc.board <> 'maybe' AND c.oracle_id = p.oracle_id) AS copies
     FROM product p LEFT JOIN scryfall_card sc ON sc.id = p.scryfall_id WHERE p.id_product IN (SELECT value FROM json_each(:ids))`, { deck, ids })).map((k) => [k.id, k]))
-  return { count, cards: tiles.map((tile) => ({ tile, cost: known.get(tile.idProduct)?.manaCost?.split(' // ')[0] || null, inDeck: known.get(tile.idProduct)?.copies ?? 0 })) }
+  return { count, sort, sorts, cards: tiles.map((tile) => ({ tile, cost: known.get(tile.idProduct)?.manaCost?.split(' // ')[0] || null, inDeck: known.get(tile.idProduct)?.copies ?? 0 })) }
 }

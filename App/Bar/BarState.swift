@@ -91,7 +91,7 @@ struct BarLook: Equatable {
         case .cloud: break
         case .card(let id, let foil, let list): (middle, right) = (.among(list, at: list?.place(of: id, foil: foil)), .add)
         case .deck: right = .add
-        case .cards(let asked): (middle, right) = (.search(asked.q, filters: asked.active), .add)
+        case .cards(let asked): (middle, right) = (.search(asked.q, filters: asked.filters.count), .add)
         case .place: (middle, right) = (.search("", filters: 0), .add)
         case .adding: middle = .search("", filters: 0)
         case .session(_, let ready): middle = .session(ready: ready)

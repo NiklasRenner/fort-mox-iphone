@@ -6,7 +6,11 @@ import { copyValue } from './value'
 /** What the Cards page can sort by. Your cards are sorted here; the whole catalogue by the database, which only knows some of them. */
 export type CardsSort = 'value' | 'name' | 'newest' | 'set' | 'gain' | 'gainPct' | 'change' | 'copies' | 'added'
 
-const FOR_ALL_CARDS: Partial<Record<CardsSort, SearchSort>> = { value: 'PRICE_DESC', name: 'NAME', newest: 'NEWEST', set: 'SET' }
+const FOR_ALL_CARDS: Partial<Record<CardsSort, SearchSort>> = { value: 'PRICE', name: 'NAME', newest: 'NEWEST', set: 'SET' }
+
+/** The ones a view can sort by, in the order you choose them from. */
+export const sortsFor = (owned: boolean): CardsSort[] =>
+  (['newest', 'value', 'name', 'set', 'added', 'change', 'gain', 'gainPct', 'copies'] as const).filter((s) => owned || FOR_ALL_CARDS[s])
 
 /** The sort for a view: the one asked for if that view has it, else the view's default. */
 export function sortFor(asked: CardsSort | undefined, owned: boolean, query: string): CardsSort {

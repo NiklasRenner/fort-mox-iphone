@@ -101,7 +101,7 @@ struct RootView: View {
     @ViewBuilder private func first(_ tab: Tab) -> some View {
         switch tab {
         case .home: HomeScreen()
-        case .cards: CardsScreen(asked: .usual, kind: .tab)
+        case .cards: CardsScreen(asked: .all, kind: .tab)
         case .decks: DecksScreen()
         case .market: MarketScreen()
         }

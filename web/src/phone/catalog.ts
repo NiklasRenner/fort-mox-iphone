@@ -35,7 +35,7 @@ const REPRESENTATIVE = 'f.has_image DESC, f.released_at DESC, f.link_certain DES
  */
 const CARD_FIELDS: Field[] = ['type', 'text', 'manaValue', 'color', 'identity', 'function', 'legal', 'banned', 'restricted', 'gameChanger', 'ownedCard']
 
-export interface Search { q?: string; unique?: boolean; sort?: SearchSort; limit?: number; offset?: number }
+export interface Search { q?: string; unique?: boolean; sort?: SearchSort; reversed?: boolean; limit?: number; offset?: number }
 
 /**
  * Listings of the same printing collapse to one row; `unique` collapses further to one row per card (for price sorts the
@@ -59,18 +59,19 @@ function searchSql(s: Search, params: Params): { rows: string; order: string } {
   const all = terms(root)
   const uses = (field: Field) => all.some((t) => t.field === field)
   const sort = s.sort ?? 'NAME'
-  const byPrice = sort === 'PRICE_ASC' || sort === 'PRICE_DESC'
+  const byPrice = sort === 'PRICE'
   const perListing = byPrice || uses('price') || uses('owned') || uses('copies')
   // best match first: the exact name, then names starting with the words, then a word in the name starting so
   const name = required(root, 'name').join(' ')
   if (name) params.bestName = name
   const bestMatch = name ? "lower(name) = :bestName DESC, lower(name) LIKE :bestName || '%' DESC, lower(name) LIKE '% ' || :bestName || '%' DESC, " : ''
+  // what isn't known comes last, whichever way round
+  const [up, down] = s.reversed ? ['DESC', 'ASC'] : ['ASC', 'DESC']
   const order = {
-    NAME: `${bestMatch}name COLLATE NOCASE, released_at DESC`,
-    PRICE_DESC: 'price DESC',
-    PRICE_ASC: 'price ASC',
-    NEWEST: 'released_at IS NULL, released_at DESC',
-    SET: 'set_name IS NULL, set_name COLLATE NOCASE, name COLLATE NOCASE',
+    NAME: `${s.reversed ? '' : bestMatch}name COLLATE NOCASE ${up}, released_at DESC`,
+    PRICE: `price ${down}`,
+    NEWEST: `released_at IS NULL, released_at ${down}`,
+    SET: `set_name IS NULL, set_name COLLATE NOCASE ${up}, name COLLATE NOCASE`,
   }[sort]
   const filtered = `SELECT p.id_product, p.printing_key, p.listing_rank, p.oracle_id, p.name, p.released_at, p.has_image, p.link_certain, p.set_name, p.price
       FROM card_search p WHERE ${nodeSql(root, params)}${byPrice ? ' AND p.price IS NOT NULL' : ''}${perListing ? '' : ' AND p.listing_rank = 1'}`
@@ -244,6 +245,17 @@ async function tagsOf(oracleId: string | null): Promise<string[]> {
 export async function cardTags(): Promise<CardTag[]> {
   const [order, counts] = await Promise.all([labels(), query<{ tag: string; n: number }>('SELECT tag, COUNT(*) AS n FROM card_tag GROUP BY tag')])
   return order.map((name) => ({ name, cards: counts.find((c) => c.tag === name)?.n ?? 0 }))
+}
+
+/** A value to filter by, and its name for people. */
+export interface Named { value: string; name: string }
+export interface CardSet { code: string; name: string; year: string }
+
+/** Every set there are cards of, newest first. */
+export async function cardSets(): Promise<CardSet[]> {
+  return query<CardSet>(`
+    SELECT set_code AS code, MAX(set_name) AS name, substr(MIN(released_at), 1, 4) AS year FROM card_search
+    WHERE set_code IS NOT NULL AND set_name IS NOT NULL AND released_at IS NOT NULL GROUP BY set_code ORDER BY MIN(released_at) DESC, name`)
 }
 
 // ----- links -----

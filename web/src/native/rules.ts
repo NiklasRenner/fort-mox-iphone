@@ -9,7 +9,7 @@ import type {
 import type { GroupBy, SortBy } from '../lib/deck'
 import { SEARCH_SYNTAX, type SyntaxRow } from '../lib/searchSyntax'
 import * as catalog from '../phone/catalog'
-import type { Search } from '../phone/catalog'
+import type { CardSet, Search } from '../phone/catalog'
 import * as clouds from '../phone/cloud/cloud'
 import type { CloudChoice, CloudStep, CloudView } from '../phone/cloud/cloud'
 import * as decks from '../phone/decks'
@@ -23,7 +23,7 @@ import type { ScanPlan, ScansAdded, ScansDeck, ScansHow, ScansInto } from '../ph
 import { status } from '../phone/shell'
 import { addView, type AddView } from './pages/add'
 import { cardView, type CardView } from './pages/card'
-import { cards, setOf, type CardsAsked, type CardsFound } from './pages/cards'
+import { cards, filterTags, setOf, type CardsAsked, type CardsFound, type TagGroup } from './pages/cards'
 import { deckFinds, deckPage, deckTiles, type DeckFinds, type DeckPage, type DeckTile } from './pages/decks'
 import { home, type HomeView } from './pages/home'
 import { placeView, type PlaceView } from './pages/lists'
@@ -79,6 +79,9 @@ export interface Rules {
 
   search(asked: Search): Promise<SearchResult>
   cardTags(): Promise<CardTag[]>
+  /** What the filters can choose from. */
+  cardSets(): Promise<CardSet[]>
+  filterTags(): Promise<TagGroup[]>
   linkCandidates(idProduct: number): Promise<LinkCandidate[]>
   /** Cards and prices must be matched again after this: Updates.start(.links). */
   pinLink(idProduct: number, scryfallId: string | null, note?: string): Promise<void>
@@ -138,6 +141,8 @@ export const rules: Rules = {
 
   search: catalog.search,
   cardTags: catalog.cardTags,
+  cardSets: catalog.cardSets,
+  filterTags,
   linkCandidates: catalog.linkCandidates,
   pinLink: catalog.pinLink,
   history: prices.history,

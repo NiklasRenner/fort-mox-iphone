@@ -61,16 +61,17 @@ struct CardsScreen: View {
         Page(art: art, room: Screen.barRoom + (kind == .tab ? 68 : 0) + (selected == nil ? 0 : 54), top: look) {
             if place != nil { placeHead } else {
                 TitleRow(title: found.map { Format.plural($0.count, "card") } ?? " ") {
-                    Choice(name: "Which cards", value: $asked.mine, options: [(true, "Mine"), (false, "All cards")])
+                    Choice(name: "Which cards", value: $asked.mine, options: [(false, "All"), (true, "Collected")])
                 }
             }
+            FilterChips(asked: $asked)
             Group {
                 if let found, found.count == 0 { nothing } else if table { TileTable(list: list, actions: actions, onEnd: more) } else { TileGrid(list: list, counts: !asked.mine && place == nil, actions: actions, onEnd: more) }
             }
-            .padding(.top, place == nil ? 42 : 22)
+            .padding(.top, !asked.filters.isEmpty ? 14 : place == nil ? 42 : 22)
         }
         .scrollDismissesKeyboard(.immediately)
-        .pageBar(BarLook(.search(asked.q, filters: asked.active), right: kind != .tab && !adding ? .add : .nothing), text: $asked.q, onFilter: { sheet = .filters }, onAdd: add, selecting: selected.map { cards in
+        .pageBar(BarLook(.search(asked.q, filters: asked.filters.count), right: kind != .tab && !adding ? .add : .nothing), text: $asked.q, onFilter: { sheet = .filters }, onAdd: add, selecting: selected.map { cards in
             Selecting(count: cards.count, actions: selectActions, onAll: { selected = Dictionary(list.tiles.map { ($0.id, $0) }) { a, _ in a } }, onClose: { withAnimation(.snappy(duration: 0.2)) { selected = nil } })
         })
         .reading(asked) {
@@ -79,7 +80,7 @@ struct CardsScreen: View {
             let now = asked, read = try await shell.rules.cards(now)
             if let place { view = try await shell.rules.placeView(place.kind, id: place.id) }
             try Task.checkCancellation()
-            let from = view?.name ?? (!now.q.isEmpty || now.active > 0 ? "Your search" : now.mine ? "Your cards" : "All cards")
+            let from = view?.name ?? (!now.q.isEmpty || !now.filters.isEmpty ? "Your search" : now.mine ? "Your cards" : "All cards")
             if list.tiles != read.cards || list.name != from { list = CardList(from, read.cards) }
             withAnimation(.snappy(duration: 0.2)) { found = read }
         }
@@ -165,7 +166,7 @@ struct CardsScreen: View {
 
     @ViewBuilder private func open(_ sheet: Sheet) -> some View {
         switch sheet {
-        case .filters: FilterSheet(asked: $asked, table: $table, count: found?.count, sort: found?.sort ?? .value)
+        case .filters: FilterSheet(asked: $asked, table: $table, count: found?.count, sort: found?.sort ?? .value, sorts: found?.sorts ?? [])
         case .add(let tile): AddSheet(idProduct: tile.idProduct, foil: tile.foil, into: into) { selected = nil }
         case .got(let tile): AddSheet(idProduct: tile.idProduct, foil: tile.foil, got: tile.nos) { selected = nil }
         case .addMany(let tiles, let got): AddManySheet(picks: tiles.map { Pick($0, asOnList: got) }, into: into, got: got ? tiles.flatMap(\.nos) : []) { selected = nil }
@@ -190,11 +191,11 @@ struct CardsScreen: View {
 
     private var nothing: some View {
         VStack(alignment: .leading, spacing: 14) {
-            let narrowed = !asked.q.isEmpty || asked.active > 0
+            let narrowed = !asked.q.isEmpty || !asked.filters.isEmpty
             Text(place != nil && !narrowed ? "No cards yet. Add some with +." : asked.mine || place != nil ? "None of your cards match." : "No card matches.").foregroundStyle(Color.quiet)
             HStack(spacing: 10) {
                 if asked.mine, place == nil, narrowed { Button { asked.mine = false } label: { Pill(title: "Look in all cards") } }
-                if asked.active > 0 { Button { asked.clear() } label: { Pill(title: "Clear the filters") } }
+                if !asked.filters.isEmpty { Button { asked.clear() } label: { Pill(title: "Clear the filters") } }
             }
         }
         .padding(.horizontal, Screen.margin)
@@ -263,12 +264,6 @@ extension CardsAsked {
 
     /// While you type, the last letter is the one that counts.
     static func pause() async throws { try await Task.sleep(for: .milliseconds(120)) }
-
-    /// How many filters narrow it down. The order and the look don't.
-    var active: Int {
-        [!colors.isEmpty, !types.isEmpty, !rarities.isEmpty, minCents != nil || maxCents != nil, fromYear != nil || toYear != nil,
-         mine && finish != .all, mine && gain != .all, mine && bought != .any].count { $0 }
-    }
 
     /// Without its filters; the search text, the order and the look stay.
     mutating func clear() {

@@ -13,7 +13,7 @@ export const SEARCH_SYNTAX: SyntaxRow[] = ([
   ['r:', 'Rarity: c, u, r, m, s, b or the full word', 'r:mythic'],
   ['p:', 'Value in euro, as a range: p:-1 is up to 1 €, p:50- is 50 € and up', 'p:1-10'],
   ['y:', 'Release year, or a range of years', 'y:2010-2015'],
-  ['is:owned', 'In your collection (Mine adds it for you); !is:owned for cards you lack', '!is:owned l:edh'],
+  ['is:owned', 'In your collection (Collected adds it for you); !is:owned for cards you lack', '!is:owned l:edh'],
   ['is:ownedcard', 'You own the card in some printing, maybe not this one; !is:ownedcard for cards you have in no printing', '!is:ownedcard f:edh'],
   ['own:', 'Copies of this listing you own (own:0 none)', 'own>=4'],
   ['deck:', 'In that deck (its name or id), commander and main board, each card shown in the deck\'s printing', 'deck:kefka !is:ownedcard'],
