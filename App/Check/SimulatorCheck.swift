@@ -323,7 +323,7 @@ struct SimulatorCheck {
     }
 
     private func webPages() async throws {
-        for (text, path, name) in [("Cards and prices", "/settings/data", "31-data"), ("Save a copy", "/settings/backup", "32-backup")] {
+        for (text, path, name) in [("Cards and prices", "/settings/data", "31-data"), ("Save a copy", "/settings/backup", "32-backup"), ("Card scanner", "/settings/licences", "33-licences")] {
             try await waitFor(text, at: path, name)
         }
         shell.navigator.cover = nil

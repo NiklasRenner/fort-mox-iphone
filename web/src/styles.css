@@ -348,6 +348,14 @@ tr.struck td:nth-child(n+3) { text-decoration: line-through; }
   .side-nav a { padding: var(--space-2); white-space: nowrap; font-size: var(--text-sm); }
 }
 
+/* --- licences: a row for each work, its texts under it --- */
+.licence { border-bottom: 1px solid var(--line); }
+.licence summary { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) 0; cursor: pointer; list-style: none; }
+.licence summary::-webkit-details-marker { display: none; }
+.licence pre { margin: 0 0 var(--space-4); font-family: inherit; font-size: var(--text-xs); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.licence-note { margin-top: var(--space-3); }
+.licence-note a { color: var(--accent); }
+
 /* ========== 5. features ========== */
 
 /* --- card images --- */

@@ -1,6 +1,7 @@
 # What others made
 
 Fort Mox's own code is under the MIT licence in `LICENSE`. That licence does not cover what is listed here. The full texts are in `licences/`.
+The app shows them too, under Settings, Licences (`web/src/lib/licences.ts`): what you add here goes there as well.
 
 ## In this repository
 
@@ -21,13 +22,13 @@ non-commercial only. Keep that in mind before you use them for anything that isn
 
 | What | Licence |
 | --- | --- |
-| [ONNX Runtime](https://github.com/microsoft/onnxruntime), Microsoft | MIT, `onnxruntime-MIT.txt`; [what it contains itself](https://github.com/microsoft/onnxruntime/blob/v1.31.1/ThirdPartyNotices.txt) |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime), Microsoft | MIT, `onnxruntime-MIT.txt`; what it contains itself: `onnxruntime-notices.txt` |
 | [OpenCV](https://github.com/opencv/opencv) | Apache 2.0, `Apache-2.0.txt` |
 | [simdjson](https://github.com/simdjson/simdjson), 2018-2025 The simdjson authors | Apache 2.0 or MIT, `Apache-2.0.txt` |
 | [libgit2](https://github.com/libgit2/libgit2) | GPL 2 with an exception that lets any program link to it, `libgit2-GPL-2.0-linking-exception.txt` |
 | [libssh2](https://github.com/libssh2/libssh2) | BSD 3-clause, `libssh2-BSD-3.txt` |
 | [OpenSSL](https://github.com/openssl/openssl) | Apache 2.0, `Apache-2.0.txt` |
-| React, React Router, TanStack Query and what they need | MIT, listed in `web/package-lock.json` |
+| React, React Router, TanStack Query and what they need | MIT, `web-MIT.txt` |
 
 ## Cards, pictures and prices
 

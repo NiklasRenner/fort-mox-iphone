@@ -8,6 +8,7 @@ const settingsSections = [
   { to: 'orders', label: 'Orders' },
   { to: 'backup', label: 'Backup' },
   { to: 'card-data', label: 'Matching' },
+  { to: 'licences', label: 'Licences' },
 ] as const
 
 export default function SettingsLayout() {

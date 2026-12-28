@@ -6,6 +6,7 @@ import { startBridge } from './dev/bridge.ts'
 export default defineConfig({
   plugins: [react(), onAComputer()],
   build: { target: 'safari17', outDir: '../build/web', emptyOutDir: true },
+  server: { fs: { allow: ['..'] } },
   test: { environment: 'node' },
 })
 
