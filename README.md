@@ -58,7 +58,7 @@ When they are native too, `App/Web` can go, and all of `web/` but `src/phone`, `
 
 ## Builds
 
-GitHub builds the app. That is free as long as the repository is public and the build runs on `xcode-27`, but it takes a while, so a push only does what it says:
+GitHub builds the app. A push only does what it says:
 
 - to `main`: the tests that run on Linux, then the app goes to TestFlight, about 3 minutes;
 - to `main` with `[full]` in the commit message: before that, the whole app is checked in a simulator (`App/Check/SimulatorCheck.swift`) with today's cards, about 8 minutes. For new pages, and for changes to the scanner, the data or iOS settings;
