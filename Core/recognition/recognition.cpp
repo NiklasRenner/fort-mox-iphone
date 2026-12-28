@@ -38,6 +38,7 @@ constexpr float CARD_SCORE = 1.5f;       // below this the corner model sees no 
 constexpr size_t PER_CROP = 8;
 constexpr double LEAD = 1.5;             // over the best different card
 constexpr double NAME_READ = .9, NAME_AGREES = .8;
+constexpr float ALIKE = .5f;              // 78 of 100 real photos look at least this much like a picture, upside-down ones hardly ever
 constexpr double CLEARLY = 1.5;          // times `sure`: no need to check the rest
 const cv::Size TITLE_CARD(976, 1360);    // the card flattened large enough to read its title
 constexpr int TITLE_HEIGHT = 224;
@@ -67,6 +68,8 @@ std::vector<cv::Point2f> scaled(const std::vector<cv::Point2f>& corners, float b
     for (auto& c : corners) out.push_back(middle + (c - middle) * by);
     return out;
 }
+
+std::vector<cv::Point2f> turnedRound(const std::vector<cv::Point2f>& corners) { return {corners[2], corners[3], corners[0], corners[1]}; }
 
 /// Runs work(0) to work(count - 1), some of them at the same time.
 template <class Work> void sideBySide(size_t count, Work&& work) {
@@ -245,25 +248,40 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& usual, const
     // 2. which cards look like it?
     std::vector<std::string> shortlist;
     std::map<std::string, float> similarity;
-    timed("fingerprint", [&] {
-        std::vector<cv::Mat> crops{photo(pixels(photo, guide))};
-        if (set.pcCrops) crops.push_back(photo(pixels(photo, grow(guide, .1))));
-        if (!r.outline.empty())
-            for (float by : set.pcCrops ? std::vector<float>{1} : std::vector<float>{1, 1.04f, .96f})
-                crops.push_back(flatten(photo, {320, 448}, scaled(r.outline, by)));
-        r.fingerprints = fingerprints(my.fingerprintModel, crops);
-    });
-    timed("search", [&] {
-        for (auto& f : r.fingerprints)
-            for (auto& hit : my.index.nearest(f, PER_CROP, my.hidden)) {
-                auto& key = my.index.key(hit.row);
-                if (!my.card(key)) continue;
-                auto [it, fresh] = similarity.emplace(key, hit.similarity);
-                if (fresh) shortlist.push_back(key);
-                else it->second = std::max(it->second, hit.similarity);
-            }
-        std::stable_sort(shortlist.begin(), shortlist.end(), [&](auto& a, auto& b) { return similarity[a] > similarity[b]; });
-    });
+    /// Adds what looks like these pictures, and says how much the likest does.
+    auto search = [&](const std::vector<cv::Mat>& crops) {
+        std::vector<std::vector<float>> found;
+        float likest = 0;
+        timed("fingerprint", [&] { found = fingerprints(my.fingerprintModel, crops); });
+        timed("search", [&] {
+            for (auto& f : found)
+                for (auto& hit : my.index.nearest(f, PER_CROP, my.hidden)) {
+                    auto& key = my.index.key(hit.row);
+                    if (!my.card(key)) continue;
+                    auto [it, fresh] = similarity.emplace(key, hit.similarity);
+                    if (fresh) shortlist.push_back(key);
+                    else it->second = std::max(it->second, hit.similarity);
+                    likest = std::max(likest, hit.similarity);
+                }
+        });
+        r.fingerprints.insert(r.fingerprints.end(), found.begin(), found.end());
+        return likest;
+    };
+    auto flat = [&](const std::vector<cv::Point2f>& corners, float by) { return flatten(photo, {320, 448}, scaled(corners, by)); };
+
+    std::vector<cv::Mat> crops{photo(pixels(photo, guide))};
+    if (set.pcCrops) crops.push_back(photo(pixels(photo, grow(guide, .1))));
+    if (!r.outline.empty())
+        for (float by : set.pcCrops ? std::vector<float>{1} : std::vector<float>{1, 1.04f, .96f}) crops.push_back(flat(r.outline, by));
+    float likest = search(crops);
+
+    bool upsideDown = false;
+    auto turnRound = [&] { r.outline = turnedRound(r.outline), upsideDown = !upsideDown; };
+    if (set.bothWaysUp && !r.outline.empty() && likest < ALIKE && search({flat(turnedRound(r.outline), 1)}) > likest) {
+        turnRound();
+        search({flat(r.outline, 1.04f), flat(r.outline, .96f)});
+    }
+    std::stable_sort(shortlist.begin(), shortlist.end(), [&](auto& a, auto& b) { return similarity[a] > similarity[b]; });
 
     my.cards.soon(shortlist);
 
@@ -319,7 +337,11 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& usual, const
     auto readNames = [&] {
         if (read) return;
         read = true;
-        timed("text", [&] { r.names = my.names.match(my.text.read(photo(pixels(photo, grow(guide, .1))))); });
+        timed("text", [&] {
+            cv::Mat card = photo(pixels(photo, grow(guide, .1)));
+            if (upsideDown) cv::rotate(card, card, cv::ROTATE_180);
+            r.names = my.names.match(my.text.read(card));
+        });
     };
     auto readTitle = [&](const std::vector<cv::Point2f>& corners) {
         std::vector<ReadName> names;
@@ -330,8 +352,13 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& usual, const
         check(shortlist);
         // the title alone is read much quicker than everything on the card
         if (!set.pcCrops && !r.outline.empty()) {
+            auto wellRead = [](auto& names) { return std::any_of(names.begin(), names.end(), [](auto& n) { return n.score >= NAME_READ; }); };
             auto names = readTitle(r.outline);
-            if (std::any_of(names.begin(), names.end(), [](auto& n) { return n.score >= NAME_READ; })) r.names = names, read = true;
+            if (set.bothWaysUp && !wellRead(names)) {
+                names = readTitle(turnedRound(r.outline));
+                if (wellRead(names)) turnRound();
+            }
+            if (wellRead(names)) r.names = names, read = true;
         }
         readNames();
         std::vector<std::string> named;
@@ -370,6 +397,11 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& usual, const
     }
 
     if (r.verdict != Verdict::Sure) r.closest = my.closest(r);
+    // the picture that matched knows best which way up the card lies
+    if (set.bothWaysUp && !r.versions.empty() && !r.outline.empty()) {
+        auto& top = r.versions[0].corners;
+        if (!top.empty() && cv::norm(top[0] - r.outline[2]) < cv::norm(top[0] - r.outline[0])) turnRound();
+    }
 
     // 5. which version of the card?
     timed("version", [&] {
