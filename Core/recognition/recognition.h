@@ -43,6 +43,7 @@ public:
 struct Settings {
     int photoSide = 1600, photoPoints = 6000;
     int referencePoints = 1000;
+    bool bothWaysUp = true;   // look again with the card turned round when nothing looks much like it
     bool guided = true;       // use the card's corners to say where each detail should be
     bool stopEarly = true;    // stop checking once one card is clearly found
     bool allSameArt = true;   // also check printings with the winner's art that the shortlist missed
@@ -57,7 +58,7 @@ struct Settings {
     static Settings desktop() {
         Settings s;
         s.referencePoints = 2500;
-        s.guided = s.stopEarly = s.allSameArt = s.nameMustAgree = s.versionRule = false;
+        s.bothWaysUp = s.guided = s.stopEarly = s.allSameArt = s.nameMustAgree = s.versionRule = false;
         s.pcCrops = true;
         s.sameArt = .7;
         s.sure = 100, s.maybe = 50, s.readMaybe = 25;
@@ -98,7 +99,7 @@ struct Result {
     std::vector<std::string> closest;  // when it isn't sure: the printings it could best be, to choose from
     std::vector<ReadName> names;
     std::vector<Candidate> checked;
-    std::vector<cv::Point2f> outline;
+    std::vector<cv::Point2f> outline;  // the card's own top left first, as far as is known
     std::vector<std::vector<float>> fingerprints;
     std::map<std::string, double> millis;
 };
@@ -106,7 +107,7 @@ struct Result {
 /// Where a card is in a photo; no corners when there is none.
 struct Outline {
     float score = 0;
-    std::vector<cv::Point2f> corners;  // top left first, clockwise
+    std::vector<cv::Point2f> corners;  // top left in the photo first, clockwise: an upside-down card starts at its own bottom right
 };
 
 /// recognize() may run on one thread while another uses the rest.
