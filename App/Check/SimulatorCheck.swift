@@ -204,6 +204,10 @@ struct SimulatorCheck {
         UserDefaults.standard.set("collections", forKey: "home.shows")
         try await look("01-collection", also: 500) { navigator.push(.place(binder)) }
         try check(navigator.target == binder, "adding doesn't start on the collection you are in")
+        navigator.bar.typing(true, in: navigator.barInFront)
+        try await Task.sleep(for: .seconds(1.5))
+        try photograph("01-collection-typing")
+        navigator.bar.endTyping()
         try await look("01-list") { navigator.show(.home, [.place(wants)]) }
         try await look("01-adding") { navigator.show(.home, [.place(wants), .adding(wants)]) }
         navigator.notice = Notice(text: "Added to Wishlist", action: .undo("[]"))
