@@ -103,7 +103,7 @@ struct DeckImportSheet: View {
             PasteButton(payloadType: String.self) { texts in Task { @MainActor in text = texts.first ?? text } }.buttonBorderShape(.capsule).tint(.chosen)
         }
         VStack(alignment: .leading, spacing: Screen.fieldGap) {
-            Text("In Moxfield: More, Export, Copy plain text. The first card becomes the commander, the sideboard the maybeboard.").font(.geist(14)).foregroundStyle(Color.quiet)
+            Text("In Moxfield: More, Export, Copy plain text. The first card becomes the commander.").font(.geist(14)).foregroundStyle(Color.quiet)
             if into == nil {
                 HStack(alignment: .top, spacing: 14) {
                     SheetField("Name") { TextField("Name", text: $name, prompt: Text(guessed).foregroundStyle(Color.quiet)).padding(.horizontal, 15).frame(height: 44).background(Color.field, in: .capsule) }

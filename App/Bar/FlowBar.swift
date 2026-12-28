@@ -123,22 +123,23 @@ private struct Blobs: View, Animatable {
             guard shape.resting else { return }  // half-way it goes on, or back, the way it came
             way = BarWay(from: old.tab, to: new.tab, field: shape.up > 0)
         }
+        .onChange(of: typing) { if tabs, shape.resting { way = .lift } }
         .onChange(of: look.ready, initial: true) { if let now = look.ready, now > 0 { withAnimation(.snappy(duration: 0.2)) { ready = now } } }
         .onChange(of: look.right, initial: true) { if look.right != .nothing { next = look.right == .next } }
         .onChange(of: swiping) { if swiping, shape.resting { way = .straight } }
     }
 
     private var row: some View {
-        let parts = parts, middle = parts.middle, left = parts.left, sticky = parts.sticky
+        let parts = parts, middle = parts.middle, left = parts.left, sticky = parts.sticky, out = parts.comingOut
         return ZStack(alignment: .topLeading) {
             blob(middle, sticky).opacity(parts.apart)
-            blob(left, sticky).modifier(Gone(hidden: hidden))
+            blob(left, sticky).modifier(Gone(hidden: hidden, part: out?.blob))
             if sticky > 0.02 || !warm { necks([left, middle], sticky).opacity(warm ? 1 : 0.02) }
             // what is on its way out no longer follows the middle, so it is cut off here
             contents(parts, middle).frame(width: total, height: 60, alignment: .topLeading).mask { Blob(box: middle) }
-            tabRow(left.width).modifier(Gone(hidden: hidden))
+            tabRow(left.width).modifier(Gone(hidden: hidden, part: out?.icons))
             back(left.width)
-            button.modifier(Gone(hidden: hidden))
+            button.scaleEffect(out?.size ?? 1, anchor: UnitPoint(x: 1 - 30 / total, y: 0.5)).modifier(Gone(hidden: hidden, part: out?.icons))
             if let count = look.selected { head(count) }
         }
         .frame(width: total, height: 60, alignment: .topLeading)
@@ -303,7 +304,11 @@ private struct Blob: InsettableShape {
 
 private struct Gone: ViewModifier {
     let hidden: Bool
-    func body(content: Content) -> some View { content.opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).animation(.easeOut(duration: hidden ? 0.08 : 0.25), value: hidden) }
+    /// How much of it there is on the way, where the shape of the bar says that; otherwise it just fades.
+    let part: Double?
+    func body(content: Content) -> some View {
+        content.opacity(part ?? (hidden ? 0 : 1)).allowsHitTesting(!hidden).animation(part == nil ? .easeOut(duration: hidden ? 0.08 : 0.25) : nil, value: hidden)
+    }
 }
 
 /// What the scanner says: what to do, or the last card, which opens the list of all.

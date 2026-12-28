@@ -57,7 +57,7 @@ struct DeckCardSheet: View {
             if let i { choose(printings[i], card) }
         }
         SheetField("Goes in") {
-            Choice(name: "Goes in", value: Binding { card.board } set: { change(DeckCardChange(board: $0)) }, options: DeckBoard.choices(commander: card.canBeCommander || card.board == .commander), wide: true)
+            Choice(name: "Goes in", value: Binding { card.board } set: { change(DeckCardChange(board: $0)) }, options: DeckBoard.choices(commander: card.canBeCommander && page?.led == true || card.board == .commander), wide: true)
         }
         .padding(.horizontal, Screen.margin)
         HStack(alignment: .top, spacing: 14) {

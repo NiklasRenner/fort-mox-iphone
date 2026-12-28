@@ -5,7 +5,7 @@ import {
   type GroupBy, type SortBy,
 } from '../../lib/deck'
 import { plural } from '../../lib/format'
-import { formatLabel } from '../../lib/formats'
+import { formatLabel, hasCommander } from '../../lib/formats'
 import { query } from '../../phone/db'
 import * as decks from '../../phone/decks'
 import { cards, type CardsAsked } from './cards'
@@ -42,6 +42,8 @@ export interface TypeBar { name: string; count: number; withBacks: number }
 export interface DeckPage {
   deck: Deck
   formatName: string
+  /** The format has a commander. */
+  led: boolean
   summary: DeckSummary
   /** How many cards it should have, when that is fixed. */
   size: number | null
@@ -70,7 +72,7 @@ export async function deckPage(id: number, by: GroupBy, sort: SortBy): Promise<D
   })
   const own = ownership(cards)
   return {
-    deck, formatName: formatLabel(deck.format), summary, size: deckSize(deck.format), colors: identityCost(summary.colorIdentity),
+    deck, formatName: formatLabel(deck.format), led: hasCommander(deck.format), summary, size: deckSize(deck.format), colors: identityCost(summary.colorIdentity),
     commanders: summary.commanders.map(frontName).join(' & '), averageMana: averageManaValue(cards),
     sections: grouped(cards, by, sort).map((g) => ({ name: g.group, count: g.count, valueCents: groupValue(g.cards), rows: g.cards.map(row) })),
     curve: manaCurve(cards), types: typeCounts(cards).map(({ group, count, withBacks }) => ({ name: group, count, withBacks })),

@@ -142,7 +142,7 @@ function pricesOf({ card, listings, owned }: CardDetail, foil: boolean): FinishP
   }
 }
 
-const boardName: Record<string, string> = { commander: 'Commander', main: 'Main deck', maybe: 'Maybe' }
+const boardName: Record<string, string> = { commander: 'Commander', main: 'Main deck', maybe: 'Sideboard' }
 
 /** The copies of a card in any printing, this one first. */
 async function whereItIs(card: CardSummary, owned: CollectionItem[]): Promise<Pick<CardView, 'inCollections' | 'onLists' | 'inDecks'>> {

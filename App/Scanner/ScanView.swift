@@ -22,15 +22,14 @@ struct ScanView: View {
     var body: some View {
         ZStack(alignment: .top) {
             camera
-            Around(hole: guide).fill(Color.ground.opacity(0.5), style: FillStyle(eoFill: true))
             Group {
                 switch model.stage {
-                case .failed(let why): Text(why).multilineTextAlignment(.center)
-                case .closed, .preparing: Guide(taken: 0).overlay { ProgressView() }
-                case .ready: Guide(taken: model.items.count)
+                case .failed(let why): Text(why).multilineTextAlignment(.center).padding(.horizontal, 50)
+                case .closed, .preparing: ProgressView()
+                case .ready: EmptyView()
                 }
             }
-            .frame(width: guide.width, height: guide.height).padding(.top, guide.minY)
+            .frame(maxHeight: .infinity)
             if let advice { words(advice) }
             if choosing { Color.black.opacity(0.35).contentShape(.rect).onTapGesture { choosing = false }.accessibilityHidden(true).transition(.opacity) }
             VStack(alignment: .leading, spacing: 10) {
@@ -51,7 +50,7 @@ struct ScanView: View {
                 }
             }
             .padding(.horizontal, Screen.margin).padding(.top, screen.top + 3).animation(.snappy(duration: 0.22), value: choosing)
-            ForEach(flying) { item in FlyingCard(item: item, from: guide, to: inBar) { flying.removeAll { $0.id == item.id } } }
+            ForEach(flying) { item in FlyingCard(item: item, from: onScreen(item.place), to: inBar) { flying.removeAll { $0.id == item.id } } }
             if listing { list.transition(still ? AnyTransition.opacity : .move(edge: .bottom)) }
         }
         .foregroundStyle(Color.ink).font(.geist(15)).tint(.ember).buttonStyle(Pressed())
@@ -105,27 +104,26 @@ struct ScanView: View {
 
     // MARK: the camera
 
-    /// The picture is as high as the screen, and moved up so far that the place for the card has room under it.
+    /// The picture is as high as the screen, and a bit wider.
     private var camera: some View {
         Color.black
-            .overlay(alignment: .top) { CameraView(session: model.camera.session).frame(width: screen.height * 9 / 16, height: screen.height).offset(y: -lift) }
-            .overlay(alignment: .bottom) { LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom).frame(height: 220).padding(.bottom, lift) }
+            .overlay(alignment: .top) { CameraView(session: model.camera.session).frame(width: screen.height * 9 / 16, height: screen.height) }
+            .overlay(alignment: .bottom) { LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom).frame(height: 220) }
             .clipped()  // what sticks out at the top would stay in sight for a moment when the scanner has slid away
     }
-    private var guide: CGRect {
-        let width = CardScanner.guide.width * screen.height * 9 / 16
-        return CGRect(x: (screen.width - width) / 2, y: screen.top + 78, width: width, height: CardScanner.guide.height * screen.height)
+    private func onScreen(_ place: CGRect) -> CGRect {
+        let width = screen.height * 9 / 16
+        return CGRect(x: (screen.width - width) / 2 + place.minX * width, y: place.minY * screen.height, width: place.width * width, height: place.height * screen.height)
     }
-    private var lift: CGFloat { CardScanner.guide.minY * screen.height - guide.minY }
     /// Where the bar shows the last card.
     private var inBar: CGRect { CGRect(x: Screen.margin + BarShape.row + BarShape.gap + 14, y: screen.height - screen.underBar - 52, width: 32, height: 45) }
 
     /// The bar says what to do as long as it has no card to show.
-    private var advice: String? { model.trouble ?? (model.stage == .ready && model.seen == .outsideGuide && !cards.isEmpty ? model.hint : nil) }
+    private var advice: String? { model.trouble ?? (model.needsHelp && !cards.isEmpty ? model.hint : nil) }
 
     private func words(_ text: String) -> some View {
         Text(text).font(.geist(14, .medium)).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 7).background(Color.overPicture, in: .rect(cornerRadius: 16))
-            .padding(.horizontal, 60).padding(.bottom, 14).frame(height: guide.height, alignment: .bottom).padding(.top, guide.minY)
+            .padding(.horizontal, 60).padding(.bottom, screen.underBar + BarShape.row + 2 * BarShape.gap).frame(maxHeight: .infinity, alignment: .bottom)
     }
 
     // MARK: the cards of this session
@@ -133,40 +131,13 @@ struct ScanView: View {
     private var list: some View {
         VStack(spacing: 0) {
             Color.clear.contentShape(.rect).frame(height: screen.height * 0.34).onTapGesture { show(list: false) }.accessibilityHidden(true)
-            ScannedList(scanned: scanned, model: model) { opened = $0 }
+            ScannedList(scanned: scanned, model: model) { opened = $0 } onRename: { renaming = Naming(from: scanned?.session?.name ?? "") }
                 .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if $0.startLocation.y < 80, $0.translation.height > 60 { show(list: false) } })
         }
     }
 }
 
-/// Where the card goes: the line that is also around a card you chose. It lights up and closes around the card when that was taken.
-private struct Guide: View {
-    let taken: Int
-    static let round: CGFloat = 20
-
-    var body: some View {
-        let line = RoundedRectangle(cornerRadius: Self.round)
-        line.strokeBorder(Color.ink.opacity(0.7), lineWidth: 2)
-            .phaseAnimator([false, true], trigger: taken) { ring, got in
-                ring.overlay { line.strokeBorder(Color.ember, lineWidth: 3).shadow(color: .ember.opacity(0.7), radius: 10).opacity(got ? 1 : 0) }
-                    .scaleEffect(got ? 0.97 : 1)
-            } animation: { $0 ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.3).delay(0.45) }
-            .allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-/// Everything but the place for the card, which stays clear.
-private struct Around: Shape {
-    let hole: CGRect
-    func path(in all: CGRect) -> Path {
-        Path { path in
-            path.addRect(all)
-            path.addRoundedRect(in: hole, cornerSize: CGSize(width: Guide.round, height: Guide.round), style: .continuous)
-        }
-    }
-}
-
-/// The photo of a card on its way into the bar.
+/// The photo of a card that was taken, on its way into the bar. It starts on the card itself, so you see which one it was.
 private struct FlyingCard: View {
     let item: ScanModel.Item, from: CGRect, to: CGRect
     let onArrival: () -> Void
@@ -176,8 +147,9 @@ private struct FlyingCard: View {
         let place = arrived ? to : from
         if let photo = item.photo {
             Image(decorative: photo, scale: 1).resizable().scaledToFill().frame(width: place.width, height: place.height).clipShape(.rect(cornerRadius: arrived ? 3 : 14))
+                .overlay { RoundedRectangle(cornerRadius: arrived ? 3 : 14).strokeBorder(Color.ember, lineWidth: 3).opacity(arrived ? 0 : 1) }
                 .shadow(color: .black.opacity(0.5), radius: arrived ? 2 : 14).position(x: place.midX, y: place.midY).allowsHitTesting(false)
-                .onAppear { withAnimation(.smooth(duration: 0.45).delay(0.1)) { arrived = true } completion: { onArrival() } }
+                .onAppear { withAnimation(.smooth(duration: 0.45).delay(0.2)) { arrived = true } completion: { onArrival() } }
         }
     }
 }
@@ -271,14 +243,14 @@ private struct SessionList: View {
 private struct ScannedList: View {
     let scanned: Scanned?
     let model: ScanModel
-    let onOpen: (ScannedCard) -> Void
+    let onOpen: (ScannedCard) -> Void, onRename: () -> Void
     private static let ground = Color(hex: 0x1A1411)
 
     var body: some View {
         VStack(spacing: 0) {
             Capsule().fill(Color.quiet.opacity(0.4)).frame(width: 38, height: 5).padding(.top, 8).accessibilityHidden(true)
             HStack(spacing: 10) {
-                Text(scanned?.session?.name ?? " ").font(.grenze(26)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(scanned?.session?.name ?? " ").font(.grenze(26)).lineLimit(1).contentShape(.rect).onTapGesture(perform: onRename).accessibilityAddTraits([.isHeader, .isButton]).accessibilityHint("Changes the name")
                 if let value = scanned?.session?.valueCents, value > 0 { Text(Format.money(value)).foregroundStyle(Color.quiet).contentTransition(.numericText()) }
                 Spacer()
                 if let scanned, let session = scanned.session { SessionMenu(session: session, others: scanned.sessions.filter { $0.id != session.id }) {} }

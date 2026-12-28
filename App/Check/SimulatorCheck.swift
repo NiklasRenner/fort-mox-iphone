@@ -231,6 +231,11 @@ struct SimulatorCheck {
         try await look("05-first-card") { navigator.show(.cards, [.card(first.idProduct, foil: first.foil, in: list)]) }
         try await look("05-only-card") { navigator.show(.cards, [.card(first.idProduct, foil: first.foil, in: only)]) }
         try await look("06-decks") { navigator.show(.decks, []) }
+        // as when the scanner needed the memory: a deck that changed then still has its picture
+        Pictures.forget()
+        try shell.vault.change([("UPDATE deck SET name = name || ' 2' WHERE id = 1", [:])])
+        try await look("06-decks-changed") {}
+        try shell.vault.change([("UPDATE deck SET name = REPLACE(name, ' 2', '') WHERE id = 1", [:])])
         try await look("07-deck", also: 700) { navigator.push(.deck(1)) }
         try await look("07-deck-add") { navigator.push(.adding(PlaceKey(kind: .deck, id: 1))) }
         if let window, let field = Self.field(in: window) {

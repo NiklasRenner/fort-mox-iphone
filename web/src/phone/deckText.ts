@@ -61,7 +61,7 @@ export function parseDeckText(text: string): DeckList {
 
 export interface DeckEntry { board: DeckBoard; quantity: number; name: string; setCode: string | null; collectorNumber: string | null; finish: Finish }
 
-/** Commanders first, then the deck by name, then the maybeboard under "SIDEBOARD:", where Moxfield keeps it. */
+/** Commanders first, then the deck by name, then the sideboard. */
 export function formatDeck(cards: DeckEntry[]): string {
   let out = ''
   let maybe = false

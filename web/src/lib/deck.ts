@@ -6,10 +6,10 @@ export const deckSize = (format: string) => (hasCommander(format) ? 100 : null)
 
 /**
  * The groups a deck list is shown in, in this order. Grouped by type a card goes in the first type its front face has;
- * with no grouping the deck is one "Cards" group. Commander and Maybeboard are always their own groups.
+ * with no grouping the deck is one "Cards" group. Commander and Sideboard are always their own groups.
  */
 const GROUPS = ['Commander', 'Cards', 'Creatures', 'Planeswalkers', 'Battles', 'Instants', 'Sorceries', 'Artifacts',
-  'Enchantments', 'Lands', 'Other', 'Maybeboard'] as const
+  'Enchantments', 'Lands', 'Other', 'Sideboard'] as const
 export type Group = (typeof GROUPS)[number]
 /** The card types, in list order: the groups a face can belong to. */
 const TYPE_GROUPS: Group[] = ['Creatures', 'Planeswalkers', 'Battles', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Lands', 'Other']
@@ -31,7 +31,7 @@ function faceGroup(typeLine: string | undefined): Group {
 
 export function groupOf(card: Pick<DeckCard, 'board' | 'typeLine'>, by: GroupBy = 'type'): Group {
   if (card.board === 'commander') return 'Commander'
-  if (card.board === 'maybe') return 'Maybeboard'
+  if (card.board === 'maybe') return 'Sideboard'
   if (by === 'none') return 'Cards'
   return faceGroup((card.typeLine ?? '').split(' // ')[0])
 }
@@ -67,7 +67,7 @@ export function grouped(cards: DeckCard[], by: GroupBy = 'type', sort: SortBy = 
 export interface TypeCount { group: Group; count: number; withBacks: number }
 
 /**
- * Copies of each card type in the main deck (not the commander or the maybeboard). count goes by the front face, like
+ * Copies of each card type in the main deck (not the commander or the sideboard). count goes by the front face, like
  * the list; withBacks also counts cards whose other face is that type, such as a modal double-faced spell with a land
  * back ("Lands 34 (37)"). Types with neither are left out.
  */
@@ -87,7 +87,7 @@ export function typeCounts(cards: DeckCard[]): TypeCount[] {
     .map((g) => ({ group: g, count: front.get(g) ?? 0, withBacks: (front.get(g) ?? 0) + (back.get(g) ?? 0) }))
 }
 
-/** Copies per mana value 0..7+ (index 7 = 7 or more), lands and the maybeboard left out. */
+/** Copies per mana value 0..7+ (index 7 = 7 or more), lands and the sideboard left out. */
 export function manaCurve(cards: DeckCard[]): number[] {
   const curve = new Array(8).fill(0)
   for (const c of cards) {

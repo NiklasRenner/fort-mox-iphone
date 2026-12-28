@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { importOrders, orders, setOrderStatus } from '../src/phone/orders'
 import { acceptPending, declinePending, entries, itemsForProduct, pending } from '../src/phone/collection'
 import { change, connectDatabase, query } from '../src/phone/db'
-import { changeDeckCard, deck, exportDeck, importDeck, importIntoDeck } from '../src/phone/decks'
+import { changeDeckCard, deck, exportDeck, importDeck, importIntoDeck, setDeckFormat } from '../src/phone/decks'
 import { addCards, deletePlace, listRows, makePlace, moveCards, moveInDeck, places, removeCards, undo } from '../src/phone/places'
 import { cards, type CardsAsked } from '../src/native/pages/cards'
 import { home } from '../src/native/pages/home'
@@ -209,6 +209,22 @@ describe.skipIf(!existsSync(program))('Changes on the phone', () => {
       expect((await deck(id)).cards.map((c) => `${c.board} ${c.scryfallId}`)).toEqual(['commander ring', 'main gix'])
       await changeDeckCard(id, (await deck(id)).cards[0].id, { quantity: 2 }) // stays the commander
       expect((await deck(id)).cards.map((c) => `${c.board} ${c.quantity} ${c.scryfallId}`)).toEqual(['commander 2 ring', 'main 1 gix'])
+    })
+
+    it('has a commander only in a format with one: another format sends it back into the deck', async () => {
+      const { id } = await makePlace('deck', 'Gix'), cards = async () => (await deck(id)).cards.map((c) => `${c.board} ${c.quantity} ${c.scryfallId}`)
+      await addCards('deck', id, [card(3), card(3, { board: 'commander' })])
+      await setDeckFormat(id, 'duel')
+      expect(await cards()).toEqual(['commander 1 gix', 'main 1 gix'])
+      await setDeckFormat(id, 'modern')
+      expect(await cards()).toEqual(['main 2 gix'])
+      expect((await places()).at(-1)).toMatchObject({ name: 'Gix', led: false })
+      const row = (await deck(id)).cards[0].id
+      await changeDeckCard(id, row, { board: 'commander' })
+      await moveInDeck(id, [row], 'commander')
+      await addCards('deck', id, [card(1, { board: 'commander' })])
+      await importIntoDeck(id, 'Commander\n1 Gix, Yawgmoth Praetor (BRO) 95', false)
+      expect(await cards()).toEqual(['main 3 gix', 'main 1 ring'])
     })
 
     it('reads a list with a commander, says what it did not find, and gives the same list back', async () => {

@@ -33,6 +33,11 @@ enum Pictures {
     /// If it has been shown in this size before.
     static func known(_ address: String?, width: CGFloat) -> UIImage? { address.flatMap { ready.object(forKey: key($0, width)) } }
 
+    #if targetEnvironment(simulator)
+    /// What the phone does by itself when memory runs low.
+    static func forget() { ready.removeAllObjects() }
+    #endif
+
     /// Read in the size it is shown in, `width` points wide, which takes far less memory than the whole picture.
     static func image(_ address: String, width: CGFloat) async throws -> UIImage {
         if let known = known(address, width: width) { return known }
@@ -62,8 +67,11 @@ struct Picture: View {
             if let image { Image(uiImage: image).resizable().scaledToFill().transition(.opacity) }
         }
         .task(id: address) {
-            guard let address, Pictures.known(address, width: width) == nil, let image = try? await Pictures.image(address, width: width), !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.15)) { loaded = (address, image) }
+            guard let address else { return }
+            // also kept here when it is known: what is known is forgotten when memory runs low, as after scanning, and then it went blank
+            let fades = Pictures.known(address, width: width) == nil
+            guard let image = try? await Pictures.image(address, width: width), !Task.isCancelled else { return }
+            withAnimation(fades ? .easeOut(duration: 0.15) : nil) { loaded = (address, image) }
         }
     }
 }

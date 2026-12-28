@@ -3,7 +3,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NS_ENUM(NSInteger, Seen) { SeenNothing, SeenOutsideGuide, SeenMoving, SeenSameCard, SeenScan };
+typedef NS_ENUM(NSInteger, Seen) { SeenNothing, SeenTooFar, SeenAside, SeenMoving, SeenSameCard, SeenScan };
 typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 
 /// A printing the scan could be.
@@ -29,14 +29,13 @@ typedef NS_ENUM(NSInteger, Verdict) { VerdictNone, VerdictMaybe, VerdictSure };
 
 /// Where a card lies in a picture.
 @interface CardOutline : NSObject
+/// The box around it, as fractions of the picture. Empty when there is no card.
+@property(readonly) CGRect box;
 @end
 
 /// The C++ scanner for Swift. `look:` and what belongs to it on one queue, `recognize:` on another.
 @interface CardScanner : NSObject
 - (nullable instancetype)initWithModels:(NSString *)models cardList:(NSString *)list pictures:(NSString *)pictures error:(NSError **)error;
-/// The part of the camera picture the card should be in, as fractions.
-@property(class, readonly) CGRect guide;
-
 /// Looks at a camera picture (BGRA, upright). `SeenScan` means: this is a new card, lying still.
 - (Seen)look:(CVPixelBufferRef)picture;
 /// Of the picture last looked at.

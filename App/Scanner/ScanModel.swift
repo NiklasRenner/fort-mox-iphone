@@ -15,6 +15,8 @@ final class ScanModel {
     struct Item: Identifiable {
         let id: UUID
         let photo: CGImage?
+        /// Where the card lay, as fractions of the camera's picture.
+        let place: CGRect
     }
 
     private(set) var stage = Stage.closed
@@ -117,7 +119,7 @@ final class ScanModel {
              ["uuid": photo.id.uuidString, "now": now.ISO8601Format()]),
         ])
         if let lost { trouble = lost }
-        items.append(Item(id: photo.id, photo: photo.thumbnail))
+        items.append(Item(id: photo.id, photo: photo.thumbnail, place: photo.outline?.box ?? .zero))
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         AudioServicesPlaySystemSound(1057)
         work.append(Work(id: photo.id, photos: [photo]))
@@ -131,13 +133,17 @@ final class ScanModel {
 
     func scanAgain() { spotter?.scanAgain() }
 
+    /// It sees a card, but can't take it like this.
+    var needsHelp: Bool { stage == .ready && (seen == .tooFar || seen == .aside) }
+
     /// Asked many times a second, so the screen only hears of it when it is something else.
     private func saw(_ now: Seen) { if now != seen { seen = now } }
 
     var hint: String {
         switch seen {
-        case .nothing: "Put a card in the frame"
-        case .outsideGuide: "Fill the frame with the card"
+        case .nothing: "Point at a card"
+        case .tooFar: "Move closer"
+        case .aside: "Put the whole card in the middle"
         case .moving: "Hold still"
         case .sameCard, .scan: "Got it. Next card"
         @unknown default: ""

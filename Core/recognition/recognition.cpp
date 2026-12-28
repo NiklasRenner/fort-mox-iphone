@@ -56,6 +56,11 @@ cv::Rect pixels(const cv::Mat& photo, const Guide& g) {
     return {x0, y0, x1 - x0, y1 - y0};
 }
 
+Guide aroundCard(const cv::Mat& photo, const std::vector<cv::Point2f>& corners) {
+    auto box = cv::boundingRect(corners);
+    return {(double)box.x / photo.cols, (double)box.y / photo.rows, (double)box.width / photo.cols, (double)box.height / photo.rows};
+}
+
 std::vector<cv::Point2f> scaled(const std::vector<cv::Point2f>& corners, float by) {
     auto middle = (corners[0] + corners[1] + corners[2] + corners[3]) / 4;
     std::vector<cv::Point2f> out;
@@ -190,8 +195,17 @@ Recognizer::Recognizer(const Models& models, CardSource& cards, Settings setting
 Recognizer::~Recognizer() = default;
 
 Outline Recognizer::findCard(const cv::Mat& photo) {
-    auto found = findCorners(impl->cornerModel, photo);
-    return {found.score, found.score >= CARD_SCORE ? sortCorners(found.points) : std::vector<cv::Point2f>{}};
+    // the model only knows a card that is large: one that is further away is large in the middle of the photo
+    const cv::Rect whole({}, photo.size()), middle = pixels(photo, {.2, .19, .6, .6});
+    Outline best;
+    for (auto& part : {whole, middle}) {
+        auto found = findCorners(impl->cornerModel, photo(part));
+        best.score = std::max(best.score, found.score);
+        if (found.score < CARD_SCORE) continue;
+        for (auto& p : found.points) p += cv::Point2f(part.tl());
+        return {found.score, sortCorners(found.points)};
+    }
+    return best;
 }
 
 size_t Recognizer::knownPictures() const { return impl->index.size(); }
@@ -204,7 +218,7 @@ void Recognizer::hide(std::function<bool(const std::string&)> hides) {
     for (size_t i = 0; i < impl->index.size(); i++) impl->hidden[i] = impl->isHidden(impl->index.key(i));
 }
 
-Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide, const Outline* known) {
+Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& usual, const Outline* known) {
     auto& my = *impl;
     auto& set = my.set;
     Result r;
@@ -225,6 +239,8 @@ Result Recognizer::recognize(const cv::Mat& fullPhoto, const Guide& guide, const
         r.cornerScore = found.score;
         r.outline = found.corners;
     });
+
+    const Guide guide = r.outline.empty() ? usual : aroundCard(photo, r.outline);
 
     // 2. which cards look like it?
     std::vector<std::string> shortlist;

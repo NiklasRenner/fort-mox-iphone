@@ -67,7 +67,6 @@ struct WaitingSessions: View {
 struct SessionMenu<More: View>: View {
     let session: SessionRow, others: [SessionRow]
     @ViewBuilder let more: More
-    @State private var naming = Naming()
     @State private var clearing = false
     @State private var act = Act()
     @Environment(Shell.self) private var shell
@@ -75,7 +74,6 @@ struct SessionMenu<More: View>: View {
     var body: some View {
         Menu {
             more
-            Button("Rename") { naming = Naming(from: session.name) }
             if !others.isEmpty {
                 Menu("Join with") { ForEach(others, id: \.id) { other in Button(other.name) { act { try await shell.rules.joinScanSessions(session.id, into: other.id) } } } }
             }
@@ -84,7 +82,6 @@ struct SessionMenu<More: View>: View {
             Button("Remove all", role: .destructive) { clearing = true }
         } label: { RoundIcon(icon: .more) }
         .accessibilityLabel("More")
-        .renamesSession(session.id, $naming)
         .confirmationDialog("Remove the \(Format.plural(session.cards, "scanned card")) of \(session.name)?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Remove all", role: .destructive) { act { try await shell.rules.removeScanSession(session.id) } }
         }
@@ -131,7 +128,7 @@ struct SessionScreen: View {
 
     var body: some View {
         Page(art: Art(page?.art, artist: page?.artist), room: Screen.barRoom + (selected == nil ? 0 : 54)) {
-            TitleRow(title: page?.session.name ?? " ") {
+            TitleRow(title: page?.session.name ?? " ", onRename: { name in act { try await shell.rules.renameScanSession(id, name: name) } }) {
                 if let page { SessionMenu(session: page.session, others: page.others) { Button("Select") { selected = [] }.disabled(cards.isEmpty) } }
             }
             if let page {

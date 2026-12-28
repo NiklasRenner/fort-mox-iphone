@@ -12,7 +12,7 @@ const card = (p: Partial<DeckCard>): DeckCard => ({
 describe('deck groups', () => {
   it('sorts cards by board, then front-face type', () => {
     expect(groupOf(card({ board: 'commander', typeLine: 'Legendary Creature — Human' }))).toBe('Commander')
-    expect(groupOf(card({ board: 'maybe', typeLine: 'Land' }))).toBe('Maybeboard')
+    expect(groupOf(card({ board: 'maybe', typeLine: 'Land' }))).toBe('Sideboard')
     expect(groupOf(card({ typeLine: 'Artifact Creature — Golem' }))).toBe('Creatures')
     expect(groupOf(card({ typeLine: 'Land Creature — Forest Dryad' }))).toBe('Lands')
     expect(groupOf(card({ typeLine: 'Enchantment — Room // Enchantment — Room' }))).toBe('Enchantments')
@@ -67,8 +67,8 @@ describe('grouping and sorting', () => {
     card({ id: 5, name: 'Maybe', board: 'maybe', typeLine: 'Sorcery' })]
   const names = (gs: CardGroup[]) => gs.map((g) => [g.group, g.cards.map((c) => c.name)])
 
-  it('with no grouping keeps only the commander and the maybeboard apart', () => {
-    expect(names(grouped(cards, 'none'))).toEqual([['Commander', ['Boss']], ['Cards', ['Angel', 'Bolt', 'Island']], ['Maybeboard', ['Maybe']]])
+  it('with no grouping keeps only the commander and the sideboard apart', () => {
+    expect(names(grouped(cards, 'none'))).toEqual([['Commander', ['Boss']], ['Cards', ['Angel', 'Bolt', 'Island']], ['Sideboard', ['Maybe']]])
   })
 
   it('sorts by mana value or by price, then name', () => {

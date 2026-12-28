@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Your own photo of a scanned card: the card alone where the scanner could cut that out, else what lay in the frame.
+/// Your own photo of a scanned card: the card alone where the scanner could cut that out, else the middle of the photo.
 struct ScanPhoto: View {
     /// The photo's name.
     let uuid: String
@@ -26,10 +26,7 @@ struct ScanPhoto: View {
                 return CGImageSourceCreateWithURL(file as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
             }
             if let card = small(ScanLog.card(uuid), width) { return UIImage(cgImage: card) }
-            let guide = CardScanner.guide
-            guard let whole = small(ScanLog.photo(uuid), width / guide.width) else { return nil }
-            let size = CGSize(width: whole.width, height: whole.height)
-            return whole.cropping(to: CGRect(x: guide.minX * size.width, y: guide.minY * size.height, width: guide.width * size.width, height: guide.height * size.height)).map { UIImage(cgImage: $0) }
+            return small(ScanLog.photo(uuid), width).map { UIImage(cgImage: $0) }
         }.value
     }
 }

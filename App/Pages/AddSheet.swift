@@ -55,7 +55,9 @@ struct AddSheet: View {
             if let view {
                 PrintingStrip(printings: view.printings.map { PrintingStrip.Option($0) }, any: kind == .list ? .some(view.cheapest) : nil, chosen: any ? nil : printing ?? 0) { (printing, untouched) = ($0, false) }
                 if kind == .deck {
-                    SheetField("Goes in") { Choice(name: "Goes in", value: $board, options: DeckBoard.choices(commander: view.canBeCommander), wide: true) }.padding(.horizontal, Screen.margin)
+                    let boards = DeckBoard.choices(commander: view.canBeCommander && destination.chosen?.led == true)
+                    SheetField("Goes in") { Choice(name: "Goes in", value: $board, options: boards, wide: true) }.padding(.horizontal, Screen.margin)
+                        .onChange(of: boards.count) { if !boards.contains(where: { $0.0 == board }) { board = .main } }
                 }
                 HStack(alignment: .top, spacing: 14) {
                     SheetField("Finish") { FinishChoiceField(finishes: finishes, chosen: chosen) { finish = $0 } }
@@ -162,7 +164,7 @@ extension PrintingStrip.Option {
 }
 
 extension DeckBoard {
-    static func choices(commander: Bool) -> [(DeckBoard, String)] { [(.main, "Main deck")] + (commander ? [(.commander, "Commander")] : []) + [(.maybe, "Maybe")] }
+    static func choices(commander: Bool) -> [(DeckBoard, String)] { [(.main, "Main deck")] + (commander ? [(.commander, "Commander")] : []) + [(.maybe, "Sideboard")] }
 }
 
 extension Finish {

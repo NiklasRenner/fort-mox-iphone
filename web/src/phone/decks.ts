@@ -135,7 +135,20 @@ async function requireDeck(id: number): Promise<Deck> {
 }
 
 export async function setDeckFormat(id: number, format: DeckFormat): Promise<void> {
-  await change([{ sql: 'UPDATE deck SET format = :format, updated_at = :now WHERE id = :id', params: { id, format, now: now() } }])
+  await change([
+    { sql: 'UPDATE deck SET format = :format, updated_at = :now WHERE id = :id', params: { id, format, now: now() } },
+    ...(hasCommander(format) ? [] : await commandersBack(id)),
+  ])
+}
+
+const boardIn = (format: string, board: DeckBoard): DeckBoard => (board === 'commander' && !hasCommander(format) ? 'main' : board)
+/** Where a card goes that is put there: only a deck of a format with a commander has that place, in others it is a card like the rest. */
+export const boardOf = async (deckId: number, board: DeckBoard): Promise<DeckBoard> => (board === 'commander' ? boardIn((await requireDeck(deckId)).format, board) : board)
+
+/** The commander becomes a card like the rest. */
+async function commandersBack(deckId: number): Promise<Step[]> {
+  const rows = await query<Row>("SELECT * FROM deck_card WHERE deck_id = :deckId AND board = 'commander'", { deckId })
+  return rows.flatMap((r) => [removeStep(deckId, r.id), addCardStep(deckId, 'main', r.scryfallId, r.finish, r.quantity)])
 }
 
 /** The printing and finish that a listing puts in a deck. Without a finish: the listing's own when Cardmarket sells it by finish, else the printing's first. */
@@ -157,13 +170,11 @@ export interface DeckCardChange { quantity?: number; board?: DeckBoard; scryfall
 export async function changeDeckCard(deckId: number, cardId: number, c: DeckCardChange): Promise<void> {
   const row = await first<Row>('SELECT * FROM deck_card WHERE deck_id = :deckId AND id = :cardId', { deckId, cardId })
   if (!row) throw new Refused('No such card in this deck')
-  const to = { quantity: c.quantity ?? row.quantity, board: c.board ?? row.board, scryfallId: c.scryfallId ?? row.scryfallId, finish: c.finish ?? row.finish }
+  const to = { quantity: c.quantity ?? row.quantity, board: await boardOf(deckId, c.board ?? row.board), scryfallId: c.scryfallId ?? row.scryfallId, finish: c.finish ?? row.finish }
   if (to.scryfallId !== row.scryfallId && !(await byIds([to.scryfallId])).size) throw new Refused(`Unknown printing ${to.scryfallId}`)
   const stays = to.board === row.board && to.scryfallId === row.scryfallId && to.finish === row.finish
-  const before = to.board === 'commander' && row.board !== 'commander'
-    ? await query<Row>("SELECT * FROM deck_card WHERE deck_id = :deckId AND board = 'commander'", { deckId }) : []
   await change([
-    ...before.flatMap((b) => [removeStep(deckId, b.id), addCardStep(deckId, 'main', b.scryfallId, b.finish, b.quantity)]),
+    ...(to.board === 'commander' && row.board !== 'commander' ? await commandersBack(deckId) : []),
     ...(to.quantity <= 0 ? [removeStep(deckId, cardId)]
       : stays ? [{ sql: 'UPDATE deck_card SET quantity = :quantity WHERE id = :cardId', params: { quantity: to.quantity, cardId } }]
       : [removeStep(deckId, cardId), addCardStep(deckId, to.board, to.scryfallId, to.finish, to.quantity)]),
@@ -221,7 +232,7 @@ async function read(text: string, format: string, deckId: number | StepRow): Pro
   const commanders = hasCommander(format) && !list.hasCommanderHeading ? guessCommanders(found) : 0
   const steps = found.map(({ line, printing }, i) => {
     if (i < commanders) notes.push({ lineNo: line.lineNo, raw: line.raw, message: 'Listed first, so taken as the commander' })
-    return addCardStep(deckId, i < commanders ? 'commander' : line.board ?? 'main', printing.id, line.finish, line.quantity)
+    return addCardStep(deckId, i < commanders ? 'commander' : boardIn(format, line.board ?? 'main'), printing.id, line.finish, line.quantity)
   })
   return { steps, cards: found.reduce((n, f) => n + f.line.quantity, 0), problems, notes }
 }

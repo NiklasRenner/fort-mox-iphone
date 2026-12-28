@@ -5,7 +5,6 @@ struct DeckScreen: View {
     @State private var page: DeckPage?
     @State private var stats = false
     @State private var sheet: Sheet?
-    @State private var renaming = Naming()
     @State private var deleting = false
     @State private var act = Act()
     /// The rows you selected; nil while you aren't selecting.
@@ -27,7 +26,7 @@ struct DeckScreen: View {
 
     var body: some View {
         Page(art: page.map { Art($0.summary.commanderArt, artist: $0.summary.commanderArtist, focus: 0.15) ?? .decks } ?? nil, room: Screen.barRoom + (selected == nil ? 0 : 54)) {
-            TitleRow(title: page?.deck.name ?? " ") { Menu { menu } label: { RoundIcon(icon: .more) }.accessibilityLabel("More") }
+            TitleRow(title: page?.deck.name ?? " ", onRename: { name in act { try await shell.rules.renamePlace(.deck, id: id, name: name) } }) { Menu { menu } label: { RoundIcon(icon: .more) }.accessibilityLabel("More") }
             if let page {
                 head(page)
                 Choice(name: "Show", value: $stats, options: [(false, "Cards \(page.summary.cards)"), (true, "Stats")], wide: true).padding(.horizontal, Screen.margin).padding(.top, 20)
@@ -48,7 +47,6 @@ struct DeckScreen: View {
             case .export: ExportSheet(deckId: id)
             }
         }
-        .renames("Name of the deck", $renaming) { name in act { try await shell.rules.renamePlace(.deck, id: id, name: name) } }
         .confirmationDialog("Delete \(page?.deck.name ?? "this deck")? Your cards stay in your collection.", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete the deck", role: .destructive) {
                 act {
@@ -58,7 +56,7 @@ struct DeckScreen: View {
             }
         }
         .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) {
-            ForEach(DeckBoard.choices(commander: true), id: \.0) { board, name in
+            ForEach(DeckBoard.choices(commander: page?.led == true), id: \.0) { board, name in
                 Button(name) { change("Moved") { try await shell.rules.moveInDeck(id, nos: Array(selected ?? []), board: board) } }
             }
         }
@@ -68,7 +66,6 @@ struct DeckScreen: View {
     @ViewBuilder private var menu: some View {
         if let page {
             Button("Select") { (stats, selected) = (false, []) }.disabled(page.summary.cards + page.summary.maybe == 0)
-            Button("Rename") { renaming = Naming(from: page.deck.name) }
             Picker("Format: \(page.formatName)", selection: Binding { DeckFormat(rawValue: page.deck.format) } set: { format in if let format { act { try await shell.rules.setDeckFormat(id, format: format) } } }) {
                 ForEach(DeckFormat.allCases, id: \.self) { Text($0.name).tag(DeckFormat?.some($0)) }
             }

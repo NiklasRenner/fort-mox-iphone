@@ -79,6 +79,8 @@ enum BarWay: Equatable {
     case sink(into: Int)
     /// From the field above the tabs to a bar without tabs: it draws together first and then comes down, clear of the left part.
     case arc
+    /// You begin or end typing on a tab: the field lies over the tabs and has taken them in, and they come out of it when it lifts off.
+    case lift
 
     /// `old` and `new`: the tab whose first page it is; nil where the bar has no tabs. `field`: the bar has its field above the tabs now.
     init(from old: Int?, to new: Int?, field: Bool) {
@@ -93,7 +95,7 @@ enum BarWay: Equatable {
     var drop: Int? {
         switch self {
         case .rise(let tab), .sink(let tab): tab
-        case .straight, .arc: nil
+        case .straight, .arc, .lift: nil
         }
     }
 }
@@ -112,7 +114,7 @@ struct BarParts {
     var middle: CGRect {
         var (x, width, height, up) = (shape.x, shape.width, shape.height, shape.up)
         switch way {
-        case .straight: break
+        case .straight, .lift: break
         case .arc:
             let part = clamp(1 - shape.tabs), end = (total - x - width) * (2 - part)
             x *= 2 - part
@@ -146,7 +148,14 @@ struct BarParts {
         case .rise: clamp(5 * spread * (1 - spread))
         case .sink: clamp(5 * spread * (1 - spread)) * (1 - open)
         case .arc: 0
+        case .lift: clamp(5 * lifted * (1 - lifted))
         }
+    }
+    /// 0 while the field lies over the tabs, 1 when it floats above them; the bounce goes past that.
+    private var lifted: Double { shape.up / 70 }
+    /// The tabs and the button beside them while they come out of the field; nil when the field has nothing to do with them.
+    var comingOut: (blob: Double, icons: Double, size: Double)? {
+        way == .lift && tabs ? (clamp(8 * lifted), clamp(2.5 * lifted - 1.4), max(0.001, 0.3 + 0.7 * lifted)) : nil
     }
     /// The middle is somewhere else than hidden under the left part.
     var apart: Double {
@@ -158,7 +167,7 @@ struct BarParts {
     }
     /// How much shows of what is in the middle: only once that has come out from under the left part. `tabs`: it belongs to a bar with tabs.
     func room(tabs: Bool, typing: Bool) -> Double {
-        !tabs ? clamp(1.8 - 2.6 * shape.tabs) : typing ? 1 : way.drop != nil ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
+        !tabs ? clamp(1.8 - 2.6 * shape.tabs) : typing || way == .lift ? 1 : way.drop != nil ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
     }
 }
 

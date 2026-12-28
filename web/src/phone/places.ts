@@ -3,20 +3,25 @@ import type { AnyFinish, DeckBoard, Finish } from '../api/types'
 import { finishList, isFoil, listingFinish } from '../lib/finish'
 import { addStep, placeStep } from './collection'
 import { Refused, change, first, now, query, type Step } from './db'
-import { addCardStep, createStep, deckPrinting, touch } from './decks'
+import { hasCommander } from '../lib/formats'
+import { addCardStep, boardOf, createStep, deckPrinting, touch } from './decks'
 
 export type PlaceKind = 'collection' | 'list' | 'deck'
-export interface Place { kind: PlaceKind; id: number; name: string; cards: number }
+/** `led`: a deck of a format with a commander. */
+export interface Place { kind: PlaceKind; id: number; name: string; cards: number; led: boolean }
 
 const TABLE = { collection: 'collection', list: 'card_list', deck: 'deck' } as const
 const UNNAMED = { collection: 'New collection', list: 'New list', deck: 'Untitled deck' } as const
 
 /** Collections and lists in the order you made them, the deck you changed last first. */
-export const places = () => query<Place>(`
-  SELECT 'collection' AS kind, id, name, (SELECT COUNT(*) FROM placed_item WHERE collection_id = c.id) AS cards FROM collection c
-  UNION ALL SELECT 'list', id, name, (SELECT COALESCE(SUM(quantity), 0) FROM list_card WHERE list_id = l.id) FROM card_list l
+export async function places(): Promise<Place[]> {
+  const rows = await query<Omit<Place, 'led'> & { format: string | null }>(`
+  SELECT 'collection' AS kind, id, name, (SELECT COUNT(*) FROM placed_item WHERE collection_id = c.id) AS cards, NULL AS format FROM collection c
+  UNION ALL SELECT 'list', id, name, (SELECT COALESCE(SUM(quantity), 0) FROM list_card WHERE list_id = l.id), NULL FROM card_list l
   UNION ALL SELECT * FROM (
-    SELECT 'deck', id, name, (SELECT COALESCE(SUM(quantity), 0) FROM deck_card WHERE deck_id = d.id AND board <> 'maybe') FROM deck d ORDER BY updated_at DESC, id DESC)`)
+    SELECT 'deck', id, name, (SELECT COALESCE(SUM(quantity), 0) FROM deck_card WHERE deck_id = d.id AND board <> 'maybe'), format FROM deck d ORDER BY updated_at DESC, id DESC)`)
+  return rows.map(({ format, ...p }) => ({ ...p, led: format !== null && hasCommander(format) }))
+}
 
 export async function place(kind: PlaceKind, id: number): Promise<{ id: number; name: string; cover: number | null }> {
   const found = await first<{ id: number; name: string; cover: number | null }>(`SELECT id, name, ${kind === 'deck' ? 'NULL AS cover' : 'cover'} FROM ${TABLE[kind]} WHERE id = :id`, { id })
@@ -111,6 +116,7 @@ export async function removeCards(kind: PlaceKind, nos: number[]): Promise<Chang
 
 /** Cards of one deck go to another part of it. */
 export async function moveInDeck(deck: number, nos: number[], board: DeckBoard): Promise<Changed> {
+  board = await boardOf(deck, board)
   const back = await asItIs('deck', deck)
   const rows = await query<{ scryfallId: string; finish: Finish; quantity: number }>(
     `SELECT scryfall_id, finish, quantity FROM deck_card WHERE deck_id = :deck AND board <> :board AND id IN ${among}`, { deck, nos, board })
@@ -149,7 +155,7 @@ export async function addCards(kind: PlaceKind, id: number, cards: CardToAdd[], 
     } else if (kind === 'list') steps.push(await listStep(id, c))
     else {
       const printing = await deckPrinting(c.idProduct, c.finish === 'any' ? undefined : c.finish)
-      steps.push(addCardStep(id, c.board ?? 'main', printing.id, printing.finish, Math.max(1, c.quantity)))
+      steps.push(addCardStep(id, await boardOf(id, c.board ?? 'main'), printing.id, printing.finish, Math.max(1, c.quantity)))
     }
   }
   if (kind === 'deck') steps.push(touch(id))

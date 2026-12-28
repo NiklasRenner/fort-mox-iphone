@@ -10,7 +10,8 @@ constexpr double STILL = .02;            // of the card's width, between two pic
 // Two photos of one card are alike by .46 or more in 95 of 100 cases, photos of different cards by .43 or less in 99.
 constexpr double SAME_CARD = .45;
 constexpr int GONE = 2, CHANGED = 2;     // pictures in a row
-constexpr double SMALLEST = .55, LARGEST = 1.4;  // card width against the guide's
+constexpr double SMALLEST = .22;         // card width against the photo's: smaller ones can't be read well
+constexpr double EDGE = .01;             // of the photo
 }  // namespace
 
 CardWatcher::See CardWatcher::look(const cv::Mat& photo, const std::vector<cv::Point2f>& corners) {
@@ -21,11 +22,17 @@ CardWatcher::See CardWatcher::look(const cv::Mat& photo, const std::vector<cv::P
         return See::Nothing;
     }
     empty = 0;
-    auto middle = (corners[0] + corners[1] + corners[2] + corners[3]) / 4;
-    double width = cv::norm(corners[1] - corners[0]), size = width / (guide.w * photo.cols), x = middle.x / photo.cols, y = middle.y / photo.rows;
-    if (size < SMALLEST || size > LARGEST || x < guide.x || x > guide.x + guide.w || y < guide.y || y > guide.y + guide.h) {
+    double width = cv::norm(corners[1] - corners[0]);
+    if (width < SMALLEST * photo.cols) {
         before.clear();
-        return See::OutsideGuide;
+        return See::TooFar;
+    }
+    // what lies beside the next card, such as those you had already, isn't scanned
+    auto middle = (corners[0] + corners[1] + corners[2] + corners[3]) / 4;
+    auto inside = [&](const cv::Point2f& p, double left, double top) { return p.x > left * photo.cols && p.x < (1 - left) * photo.cols && p.y > top * photo.rows && p.y < (1 - top) * photo.rows; };
+    if (!inside(middle, .2, .27) || !std::all_of(corners.begin(), corners.end(), [&](auto& c) { return inside(c, EDGE, EDGE); })) {
+        before.clear();
+        return See::Aside;
     }
 
     double moved = 1;

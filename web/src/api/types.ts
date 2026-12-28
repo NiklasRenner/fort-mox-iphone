@@ -355,6 +355,7 @@ export interface Backup {
 
 // ----- decks -----
 
+/** 'maybe' is the sideboard: decks on phones and in backups have that word for it. */
 export type DeckBoard = 'commander' | 'main' | 'maybe'
 /** The formats a deck can have, by Scryfall's names, in the order you choose from. */
 export type DeckFormat = 'commander' | 'duel' | 'modern' | 'pioneer' | 'standard' | 'legacy' | 'vintage' | 'pauper'

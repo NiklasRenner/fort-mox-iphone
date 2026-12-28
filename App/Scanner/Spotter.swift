@@ -49,7 +49,7 @@ final class Spotter: @unchecked Sendable {
         if seen != last { onSeen?(seen) }
         last = seen
         switch seen {
-        case .nothing, .outsideGuide, .sameCard: cameIntoView = nil
+        case .nothing, .tooFar, .aside, .sameCard: cameIntoView = nil
         case .moving, .scan: cameIntoView = cameIntoView ?? now
         @unknown default: break
         }
@@ -73,10 +73,12 @@ final class Spotter: @unchecked Sendable {
             .map { CardPhoto(id: id, jpeg: $0, outline: scanner.outline) }
     }
 
-    /// What lies in the guide, small.
+    /// The card alone, small.
     private func thumbnail(_ picture: CVPixelBuffer) -> CGImage? {
-        let whole = CIImage(cvPixelBuffer: picture), size = whole.extent, g = CardScanner.guide  // CIImage counts from the bottom
-        let card = CGRect(x: g.minX * size.width, y: (1 - g.maxY) * size.height, width: g.width * size.width, height: g.height * size.height)
+        let box = scanner.outline.box
+        guard !box.isEmpty else { return nil }
+        let whole = CIImage(cvPixelBuffer: picture), size = whole.extent  // CIImage counts from the bottom
+        let card = CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height, width: box.width * size.width, height: box.height * size.height)
         let small = whole.cropped(to: card).transformed(by: CGAffineTransform(scaleX: 200 / card.width, y: 200 / card.width))
         return images.createCGImage(small, from: small.extent.integral)
     }

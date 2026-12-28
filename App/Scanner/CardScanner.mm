@@ -20,7 +20,8 @@ namespace {
 
 constexpr int THREADS = 2, AT_ONCE = 12;
 constexpr NSTimeInterval LONGEST_WAIT = 8;
-const fortmox::Guide GUIDE{.2, .2656, .6, .4686};
+/// Where most people hold a card, for a photo in which it can't be found.
+const fortmox::Guide USUAL{.2, .2656, .6, .4686};
 
 NSError *failure(const std::exception &e) {
     return [NSError errorWithDomain:@"Scanner" code:1 userInfo:@{NSLocalizedDescriptionKey: text(e.what())}];
@@ -147,6 +148,12 @@ cv::Mat photo(CVPixelBufferRef buffer) {
 @implementation CardOutline {
 @public
     fortmox::Outline value;
+    cv::Size picture;
+}
+- (CGRect)box {
+    if (value.corners.empty()) return CGRectZero;
+    auto box = cv::boundingRect(value.corners);
+    return CGRectMake((double)box.x / picture.width, (double)box.y / picture.height, (double)box.width / picture.width, (double)box.height / picture.height);
 }
 @end
 
@@ -156,8 +163,6 @@ cv::Mat photo(CVPixelBufferRef buffer) {
     std::unique_ptr<fortmox::Recognizer> recognizer;
     std::unique_ptr<CardWatcher> watcher;
 }
-
-+ (CGRect)guide { return CGRectMake(GUIDE.x, GUIDE.y, GUIDE.w, GUIDE.h); }
 
 - (instancetype)initWithModels:(NSString *)models cardList:(NSString *)list pictures:(NSString *)folder error:(NSError **)error {
     if (!(self = [super init])) return nil;
@@ -181,7 +186,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
             fortmox::Models{m + "mtg_4kp_s_r4b_fp16.onnx", m + "mtg_embed_fp16.onnx", m + "en_PP-OCRv3_det_infer.onnx", m + "en_PP-OCRv3_rec_infer.onnx",
                             m + "fingerprints.fmx"},
             *cards, fortmox::Settings::phone(), THREADS);
-        watcher = std::make_unique<CardWatcher>(GUIDE, [r = recognizer.get()](const cv::Mat &card) { return r->fingerprint(card); });
+        watcher = std::make_unique<CardWatcher>([r = recognizer.get()](const cv::Mat &card) { return r->fingerprint(card); });
     } catch (const std::exception &e) {
         if (error) *error = failure(e);
         return nil;
@@ -194,6 +199,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
         cv::Mat now = photo(picture);
         _outline = [CardOutline new];
         _outline->value = recognizer->findCard(now);
+        _outline->picture = now.size();
         auto seen = watcher->look(now, _outline->value.corners);
         return (Seen)seen;
     } catch (const std::exception &e) {
@@ -212,7 +218,7 @@ cv::Mat photo(CVPixelBufferRef buffer) {
         CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
         cv::Mat picture = decoded(jpeg);
         if (picture.empty()) throw std::runtime_error("the photo can't be read");
-        auto found = recognizer->recognize(picture, GUIDE, outline ? &outline->value : nullptr);
+        auto found = recognizer->recognize(picture, USUAL, outline ? &outline->value : nullptr);
         NSMutableDictionary *times = [NSMutableDictionary dictionaryWithObject:@((CFAbsoluteTimeGetCurrent() - start) * 1000) forKey:@"total"];
         for (auto &[step, ms] : found.millis) times[text(step)] = @(ms);
 

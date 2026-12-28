@@ -36,7 +36,6 @@ struct CardsScreen: View {
     /// The cards you selected, by the ids of their tiles; nil while you aren't selecting.
     @State private var selected: [String: Tile]?
     @State private var sheet: Sheet?
-    @State private var renaming = Naming()
     @State private var deleting = false
     @State private var act = Act()
     /// What a look at the top belongs to: another search starts at its top, more cards of the same don't.
@@ -91,7 +90,6 @@ struct CardsScreen: View {
         }
         .onChange(of: table, initial: true) { asked.table = table }
         .sheet(item: $sheet, content: open)
-        .renames("Name", $renaming) { name in if let place { act { try await shell.rules.renamePlace(place.kind, id: place.id, name: name) } } }
         .confirmationDialog("Delete \(view?.name ?? "this list")? The cards you own stay where they are.", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete the list", role: .destructive) { delete(cardsTo: nil) }
         }
@@ -111,10 +109,9 @@ struct CardsScreen: View {
     // MARK: a collection or a list
 
     @ViewBuilder private var placeHead: some View {
-        TitleRow(title: view?.name ?? " ") {
+        TitleRow(title: view?.name ?? " ", onRename: { name in if let place { act { try await shell.rules.renamePlace(place.kind, id: place.id, name: name) } } }) {
             Menu {
                 Button("Select") { selected = [:] }.disabled(list.tiles.isEmpty)
-                Button("Rename") { renaming = Naming(from: view?.name ?? "") }
                 Button("Choose a cover") { sheet = .cover }.disabled(list.tiles.isEmpty)
                 Divider()
                 Button("Delete", role: .destructive) { if place?.kind == .list { deleting = true } else { sheet = .empty } }

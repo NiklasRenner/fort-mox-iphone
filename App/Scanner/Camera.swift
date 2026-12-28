@@ -5,7 +5,7 @@ import SwiftUI
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     struct Settings: Equatable, Sendable {
         /// 1 is the main lens.
-        var zoom = 2.0
+        var zoom = 1.0
         var light = false
     }
 

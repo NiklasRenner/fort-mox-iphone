@@ -157,16 +157,51 @@ private struct Credit: View {
 /// A page's title in the app's own letters, with what belongs beside it.
 struct TitleRow<Trailing: View>: View {
     let title: String
+    /// The name is yours to change: a tap on it does.
+    var onRename: ((String) -> Void)?
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(title).besideButtons(34).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText())
-                .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+            if let onRename { NameField(name: title, onRename: onRename) } else {
+                Text(title).besideButtons(34).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText())
+                    .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+            }
             trailing
         }
         .frame(height: 52)
         .padding(.horizontal, Screen.margin)
+    }
+}
+
+/// A title you can type in after a tap on it. Done, or a tap somewhere else, keeps what you typed; nothing keeps the old name.
+private struct NameField: View {
+    let name: String
+    let onRename: (String) -> Void
+    /// Nil while you aren't typing.
+    @State private var draft: String?
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Text(draft ?? name).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText()).opacity(draft == nil ? 1 : 0)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).contentShape(.rect)
+                .onTapGesture { draft = name }
+                .accessibilityAddTraits([.isHeader, .isButton]).accessibilityHint("Changes the name").accessibilityHidden(draft != nil)
+            if draft != nil {
+                TextField("Name", text: Binding { draft ?? "" } set: { draft = $0 }).focused($focus).submitLabel(.done).autocorrectionDisabled()
+                    .overlay(alignment: .bottom) { Color.ember.frame(height: 2).offset(y: 2) }
+                    .onAppear { focus = true }
+                    .onChange(of: focus) { if !focus { keep() } }
+            }
+        }
+        .besideButtons(34)
+    }
+
+    private func keep() {
+        let typed = (draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = nil
+        if !typed.isEmpty, typed != name { onRename(typed) }
     }
 }
 
