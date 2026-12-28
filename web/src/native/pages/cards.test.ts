@@ -14,7 +14,7 @@ describe('The filters as search text', () => {
     expect(terms(parseQuery(text)).map((t) => t.field)).toEqual(['color', 'type', 'type', 'rarity', 'price', 'year', 'name'])
   })
   it('takes tag: and otag: for the same', () => {
-    expect(parseQuery('tag:"card advantage" -tag:ramp')).toEqual(parseQuery('otag:card-advantage -otag:ramp'))
+    expect(parseQuery('tag:"card advantage" !tag:ramp')).toEqual(parseQuery('otag:card-advantage !otag:ramp'))
   })
 
   it('keeps the filters whatever is typed', () => {
