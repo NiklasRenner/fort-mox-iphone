@@ -53,9 +53,11 @@ final class TouchCheck: XCTestCase {
         let mine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My collection'")).firstMatch
         XCTAssert(mine.waitForExistence(timeout: 5), "Home has no collection")
         step("into a collection") { mine.tap() }
-        step("rename by the name") { app.buttons.matching(identifier: "My collection").allElementsBoundByIndex.last { $0.isHittable }?.tap() }
+        // the second time round it has the name that the first gave it
+        let name = app.buttons["My collection 2"].exists ? "My collection 2" : "My collection"
+        step("rename by the name") { app.buttons.matching(identifier: name).allElementsBoundByIndex.last { $0.isHittable }?.tap() }
         app.typeText(" 2\n")
-        XCTAssert(app.buttons["My collection 2"].waitForExistence(timeout: 3), "a tap on the name doesn't change it")
+        XCTAssert(app.buttons["\(name) 2"].waitForExistence(timeout: 3), "a tap on the name doesn't change it")
         step("hold a card") { at(0.25, 0.42).press(forDuration: 0.8) }
         XCTAssert(app.descendants(matching: .any)["1 card selected"].exists, "holding a card doesn't select it")
         // tests also find what is hidden from VoiceOver, so this asks what a finger can reach
