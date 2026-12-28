@@ -16,21 +16,64 @@ extension View {
 private struct Filters: ViewModifier {
     @Binding var filtering: Filtering?
     @Binding var asked: CardsAsked
+    /// What the window shows. It is still there while the window goes away.
+    @State private var page: Filtering?
 
     func body(content: Content) -> some View {
         let open = filtering != nil
         content.accessibilityHidden(open)
             .overlay {
-                ZStack(alignment: .bottom) {
-                    if open {
-                        Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { filtering = nil }.accessibilityHidden(true).transition(.opacity)
-                        FilterWindow(filtering: $filtering, asked: $asked).transition(.move(edge: .bottom))
-                    }
-                }
-                .animation(.smooth(duration: 0.4), value: open)
+                if let page { Rising(window: FilterWindow(page: page, filtering: $filtering, asked: $asked), open: open, onClose: { filtering = nil }) { if filtering == nil { self.page = nil } } }
             }
+            .onChange(of: filtering, initial: true) { if let filtering { page = filtering } }
             .onChange(of: open) { BackSwipe.shared.allowed = !open }
             .onDisappear { BackSwipe.shared.allowed = true }
+    }
+}
+
+/// Brings the window up from under the screen, as the scanner comes, and back down there. Opening, pulling and closing all move
+/// the same number, so that one goes on where the other stopped.
+private struct Rising: View {
+    let window: FilterWindow
+    let open: Bool
+    let onClose: () -> Void, onGone: () -> Void
+    /// How far it is on its way down: 0 in its place, 1 under the screen.
+    @State private var down = 1.0
+    /// How fast your finger let go of it, in screens a second.
+    @State private var thrown = 0.0
+    @Environment(\.screen) private var screen
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let inner = window.page != .all
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.6 * (1 - down)).ignoresSafeArea().onTapGesture(perform: onClose).accessibilityHidden(true)
+            window
+                // the title is what you pull it down by, beside its buttons; lower there are things that scroll and slide
+                .overlay(alignment: .top) { Color.clear.frame(height: inner ? 26 : 70).contentShape(.rect).padding(.trailing, inner ? 0 : 100).gesture(pull) }
+                .padding(.top, 54)
+                .offset(y: still ? 0 : down * screen.height).opacity(still ? 1 - down : 1)
+        }
+        .allowsHitTesting(open).accessibilityHidden(!open)
+        .onChange(of: open, initial: true) {
+            if open {
+                withAnimation(Animation(Patient(spring: .smooth(duration: 0.45)))) { down = 0 }
+            } else {
+                withAnimation(.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: thrown / max(0.1, 1 - down))) { down = 1 } completion: { onGone() }
+                thrown = 0
+            }
+        }
+    }
+
+    private var pull: some Gesture {
+        DragGesture(coordinateSpace: .global).onChanged { down = max(0, $0.translation.height / screen.height) }.onEnded { end in
+            if end.predictedEndTranslation.height > 200 {
+                thrown = max(0, end.velocity.height / screen.height)
+                onClose()
+            } else {
+                withAnimation(.snappy(duration: 0.25)) { down = 0 }
+            }
+        }
     }
 }
 
@@ -38,25 +81,26 @@ private struct FilterWindow: View {
     /// The filters that open in place.
     private enum Row { case price, released, legal }
 
+    let page: Filtering
     @Binding var filtering: Filtering?
     @Binding var asked: CardsAsked
     @State private var open: Row?
     @State private var syntax = false
-    @State private var pulled: CGFloat = 0
 
     private static let types = ["Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Land", "Planeswalker"]
     private static let rarities = ["common", "uncommon", "rare", "mythic"]
 
     var body: some View {
-        let inner = filtering == .sets || filtering == .tags
-        Group {
-            switch filtering {
-            case .all, nil: main.transition(.move(edge: .leading).combined(with: .opacity))
+        let inner = page != .all
+        // a ZStack, as from a Group the movement of these pages would become that of the whole window
+        ZStack {
+            switch page {
+            case .all: main.transition(.move(edge: .leading).combined(with: .opacity))
             case .sets: SetFilter(chosen: $asked.sets) { filtering = .all }.transition(.move(edge: .trailing).combined(with: .opacity))
             case .tags: TagFilter(chosen: $asked.tags) { filtering = .all }.transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.28), value: filtering)
+        .animation(.snappy(duration: 0.28), value: page)
         .contentMargins(.bottom, inner ? 76 : 130, for: .scrollContent)
         .frame(maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .top) { Capsule().fill(Color.quiet.opacity(0.5)).frame(width: 36, height: 5).padding(.top, 6) }
@@ -68,12 +112,6 @@ private struct FilterWindow: View {
         .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.sheet).ignoresSafeArea(edges: .bottom) }
         .clipShape(WindowShape())
         .environment(\.field, Color(hex: 0x30241D))
-        .padding(.top, 54)
-        .offset(y: pulled)
-        // the title is what you pull it down by, beside its buttons; lower there are things that scroll and slide
-        .overlay(alignment: .top) {
-            Color.clear.frame(height: inner ? 26 : 70).contentShape(.rect).padding(.trailing, inner ? 0 : 100).padding(.top, 54).offset(y: pulled).gesture(pull)
-        }
         .foregroundStyle(Color.ink).font(.geist(15)).tint(.ember)
         .sheet(isPresented: $syntax) {
             SyntaxSheet { example in
@@ -81,12 +119,6 @@ private struct FilterWindow: View {
                 syntax = false
                 filtering = nil
             }
-        }
-    }
-
-    private var pull: some Gesture {
-        DragGesture(coordinateSpace: .global).onChanged { pulled = max(0, $0.translation.height) }.onEnded { end in
-            if end.predictedEndTranslation.height > 200 { filtering = nil } else { withAnimation(.snappy(duration: 0.25)) { pulled = 0 } }
         }
     }
 
@@ -151,10 +183,10 @@ private struct FilterWindow: View {
 
     // MARK: rows
 
-    private func inPage(_ page: Filtering, _ name: String, _ chosen: [String]) -> some View {
+    private func inPage(_ inner: Filtering, _ name: String, _ chosen: [String]) -> some View {
         VStack(spacing: 0) {
             Hairline()
-            Button { filtering = page } label: { row(name, chosen.isEmpty ? "Any" : chosen.joined(separator: ", "), .forward, on: !chosen.isEmpty) }
+            Button { filtering = inner } label: { row(name, chosen.isEmpty ? "Any" : chosen.joined(separator: ", "), .forward, on: !chosen.isEmpty) }
         }
     }
 

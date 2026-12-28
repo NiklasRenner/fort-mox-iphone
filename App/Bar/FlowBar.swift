@@ -23,7 +23,7 @@ private extension BarLook {
 
 /// A spring that waits while the app is busy. The page that comes in takes a moment to build, and an ordinary animation would
 /// have jumped to its end by then.
-private struct Patient: CustomAnimation {
+struct Patient: CustomAnimation {
     private struct Clock: AnimationStateKey {
         static var defaultValue: (seen: TimeInterval, played: TimeInterval) { (0, 0) }
     }
