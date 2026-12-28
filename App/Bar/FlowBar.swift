@@ -49,9 +49,9 @@ struct FlowBar: View {
 
     var body: some View {
         let bar = navigator.bar, under = navigator.barBehind, front = bar.swipe == .leaving ? under : navigator.barInFront
-        let part = bar.swipe?.part, look = bar.look(front), typing = bar.typing
+        let part = bar.swipe?.part, look = bar.look(front), typing = bar.typingIn == front && look.searches
         let total = Double(screen.width - 2 * Screen.margin)
-        let shape = { (key: BarKey) in bar.look(key).shape(onTab: BarEnds(key: key, selecting: false).tabs, typing: typing, total: total, place: place) }
+        let shape = { (key: BarKey) in bar.look(key).shape(onTab: BarEnds(key: key, selecting: false).tabs, typing: typing && key == front, total: total, place: place) }
         let now = part.map { shape(front).toward(shape(under), still ? $0.rounded() : $0) } ?? shape(front)
         let ends = BarEnds(key: front, selecting: look.selected != nil)
         let pieces = part.map { [Piece(key: front, look: look, shown: clamp(1 - 2.2 * $0)), Piece(key: under, look: bar.look(under), shown: clamp(2.2 * $0 - 1.2))] } ?? [Piece(key: front, look: look, shown: 1)]
@@ -106,11 +106,11 @@ private struct Blobs: View, Animatable {
     private var front: BarKey { ends.key }
     private var tabs: Bool { ends.tabs }
     private var parts: BarParts { BarParts(shape: shape, way: way, tabs: tabs, total: total, tabCount: Tab.allCases.count) }
-    /// While you type on a tab, the tabs make room for the field.
+    /// While you type on a tab, the tabs make room for the field. On other pages the field goes over what is beside it.
     private var hidden: Bool { typing && tabs }
     /// VoiceOver still finds what is only transparent. One of these at each part, as an outer "not hidden" wins over an inner "hidden".
     private var noTabs: Bool { !tabs || hidden || look.filtering }
-    private var noButton: Bool { hidden || !(tabs || adds || look.filtering) }
+    private var noButton: Bool { typing || !(tabs || adds || look.filtering) }
     private var adds: Bool { look.ready.map { $0 > 0 } ?? (look.right != .nothing) }
 
     var body: some View {
@@ -126,7 +126,8 @@ private struct Blobs: View, Animatable {
             guard shape.resting else { return }  // half-way it goes on, or back, the way it came
             way = BarWay(from: old.tab, to: new.tab, field: shape.up > 0)
         }
-        .onChange(of: typing) { if tabs, shape.resting { way = .lift } }
+        // not when another page came at the same time, which has its own way
+        .onChange(of: typing) { if shape.resting, tabs == (shape.tabs > 0.5) { way = .lift } }
         .onChange(of: look.filtering) { if shape.resting { way = .grow } }
         .onChange(of: look.middle, initial: true) { if case .filters(_, let count?, _) = look.middle { withAnimation(.snappy(duration: 0.2)) { show = "Show \(Format.plural(count, "card"))" } } }
         .onChange(of: look.ready, initial: true) { if let now = look.ready, now > 0 { withAnimation(.snappy(duration: 0.2)) { ready = now } } }
@@ -139,7 +140,7 @@ private struct Blobs: View, Animatable {
         return ZStack(alignment: .topLeading) {
             blob(middle, sticky).opacity(parts.apart)
             // under the wide button there is nothing, or its shadow would be there twice
-            blob(left, sticky).modifier(Gone(hidden: hidden, part: out?.blob)).opacity(clamp(20 * (1 - shape.wide)))
+            blob(left, sticky).modifier(Gone(hidden: hidden, part: out?.blob)).opacity(clamp(20 * (1 - shape.wide)) * clamp(1 - shape.over))
             if sticky > 0.02 || !warm { necks([left, middle], sticky).opacity(warm ? 1 : 0.02) }
             // what is on its way out no longer follows the middle, so it is cut off here
             contents(parts, middle).frame(width: total, height: 60, alignment: .topLeading).mask { Blob(box: middle) }
@@ -276,7 +277,7 @@ private struct Blobs: View, Animatable {
             .scaleEffect(0.6 + 0.4 * shown).frame(width: 60, height: 60).contentShape(.circle)
         }
         .frame(width: width, height: 60)
-        .opacity(shown).allowsHitTesting(!tabs && !look.filtering).accessibilityLabel(ends.selecting ? "Stop selecting" : ends.closes ? "Close" : "Back").accessibilityHidden(tabs || look.filtering)
+        .opacity(shown).allowsHitTesting(!tabs && !look.filtering && !typing).accessibilityLabel(ends.selecting ? "Stop selecting" : ends.closes ? "Close" : "Back").accessibilityHidden(tabs || look.filtering || typing)
     }
 
     private func button(_ width: Double) -> some View {
@@ -369,13 +370,13 @@ private struct BarField: View {
         .frame(maxHeight: .infinity)
         // the field itself is only as high as its words; a tap beside them would open the card under the bar
         .contentShape(.rect).onTapGesture { focus = true }
-        .onChange(of: focus) { if live { bar.typing = focus } }
-        .onChange(of: bar.typing) { if live, focus != bar.typing { focus = bar.typing } }
+        .onChange(of: focus) { if live { bar.typing(focus, in: key) } }
+        .onChange(of: bar.typingIn == key) { _, now in if live, focus != now { focus = now } }
         .task {
-            guard live, bar.typing else { return }
+            guard live, bar.typingIn == key else { return }
             focus = true
             // the page opened with its keyboard; if that didn't work, the bar goes back down
-            if (try? await Task.sleep(for: .milliseconds(500))) != nil, live { bar.typing = focus }
+            if (try? await Task.sleep(for: .milliseconds(500))) != nil, live { bar.typing(focus, in: key) }
         }
     }
 }

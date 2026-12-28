@@ -11,6 +11,7 @@ struct DeckFindScreen: View {
     @State private var look = 0
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
+    @Environment(\.barKey) private var key
 
     private var nothingAsked: Bool { asked.q.trimmingCharacters(in: .whitespaces).isEmpty && asked.active == 0 }
 
@@ -23,7 +24,7 @@ struct DeckFindScreen: View {
             LazyVStack(spacing: 0) {
                 ForEach(found?.cards ?? [], id: \.tile.id) { find in
                     Button {
-                        navigator.bar.typing = false
+                        navigator.bar.endTyping()
                         adding = find
                     } label: { row(find) }
                     .onAppear { if let found, find.tile.id == found.cards.last?.tile.id { asked.more(shown: found.cards.count, of: found.count) } }
@@ -44,7 +45,7 @@ struct DeckFindScreen: View {
             found = read
         }
         .onChange(of: asked) { old, _ in if asked.startsOver(after: old) { look += 1 } }
-        .onAppear { if nothingAsked { navigator.bar.typing = true } }
+        .onAppear { if nothingAsked { navigator.bar.typing(true, in: key) } }
         .sheet(item: Binding { adding?.tile } set: { if $0 == nil { adding = nil } }) { tile in AddSheet(idProduct: tile.idProduct, foil: false, into: PlaceKey(kind: .deck, id: deck)) }
     }
 

@@ -11,8 +11,9 @@ final class BarState {
 
     /// What each open page said its bar holds.
     private var said: [BarKey: PageBar] = [:]
-    /// The keyboard is up for the search field, or should come up.
-    var typing = false
+    /// The page whose search field has the keyboard, or should get it. A field can still say something after its page has gone:
+    /// without the page, the bar would then make room for a field that isn't there.
+    private(set) var typingIn: BarKey?
     var swipe: Swipe?
     /// The last thing that changed the page in front was another tab.
     private(set) var switchedTab = false
@@ -21,8 +22,11 @@ final class BarState {
 
     func say(_ bar: PageBar, for key: BarKey) {
         said[key] = bar
-        if bar.selecting != nil { typing = false }
+        if bar.selecting != nil { endTyping() }
     }
+
+    func typing(_ now: Bool, in key: BarKey) { if now { typingIn = key } else if typingIn == key { typingIn = nil } }
+    func endTyping() { typingIn = nil }
 
     /// The field shows it at once; the page follows.
     func typed(_ text: String, for key: BarKey) {
@@ -37,7 +41,7 @@ final class BarState {
     func sort(_ key: BarKey, _ sorting: Sorting) { said[key]?.onSort(sorting) }
     /// Opens or closes the window with the filters.
     func filter(_ key: BarKey) {
-        typing = false
+        endTyping()
         said[key]?.onFilter()
     }
     func add(_ key: BarKey) { said[key]?.onAdd() }
@@ -50,7 +54,7 @@ final class BarState {
 
     /// A page or the scanner was opened or left. Those that aren't `open` any more are forgotten.
     func pagesChanged(open: (BarKey) -> Bool) {
-        (typing, swipe, switchedTab) = (false, nil, false)
+        (typingIn, swipe, switchedTab) = (nil, nil, false)
         said = said.filter { key, _ in open(key) }
     }
 }
@@ -111,6 +115,7 @@ struct BarLook: Equatable {
 
     /// How many cards you selected; nil while you aren't selecting.
     var selected: Int? { if case .selected(let count, _) = middle { count } else { nil } }
+    var searches: Bool { if case .search = middle { true } else { false } }
     /// The window with the filters is open.
     var filtering: Bool { if case .filters = middle { true } else { false } }
     /// How many scanned cards the button at the right adds; nil where it does something else.

@@ -190,7 +190,7 @@ struct CardsScreen: View {
 
     /// From a collection or list to all cards; a search is a page to add from already.
     private func add() {
-        navigator.bar.typing = false
+        navigator.bar.endTyping()
         if let place { navigator.push(.adding(place)) } else { withAnimation(.snappy(duration: 0.2)) { adding = true } }
     }
 

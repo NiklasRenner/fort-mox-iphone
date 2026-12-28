@@ -23,6 +23,8 @@ struct BarShape: Equatable {
     var fade: Double { n[7] }
     /// 1: the button at the right lies over the whole row, as the button of the window with the filters.
     var wide: Double { n[8] }
+    /// 1: you type on a page without tabs, and the field lies over the whole row.
+    var over: Double { n[9] }
 
     enum Middle: Equatable {
         case nothing, search, place
@@ -51,6 +53,7 @@ struct BarShape: Equatable {
         switch middle {
         case .nothing: break
         case .search where tabs: (n[4], n[6], n[7]) = (total, typing ? 0 : 70, 200)
+        case .search where typing: (n[1], n[4], n[9]) = (0, total, 1)
         case .search: (n[3], n[4]) = (end, total - end - (adds ? end : 0))
         case .place: (n[3], n[4], n[5]) = ((total - place) / 2, place, 48)
         // the button at the right goes as what it was, and the actions take its room
@@ -84,7 +87,8 @@ enum BarWay: Equatable {
     case sink(into: Int)
     /// From the field above the tabs to a bar without tabs: it draws together first and then comes down, clear of the left part.
     case arc
-    /// You begin or end typing on a tab: the field lies over the tabs and has taken them in, and they come out of it when it lifts off.
+    /// You begin or end typing. On a tab the field lies over the tabs and has taken them in, and they come out of it when it lifts off.
+    /// On another page it does the same with the way back beside it.
     case lift
     /// The window with the filters opens or closes: the button at the right grows over the row, and the field becomes the line above it.
     case grow
@@ -155,7 +159,7 @@ struct BarParts {
         case .rise: clamp(5 * spread * (1 - spread))
         case .sink: clamp(5 * spread * (1 - spread)) * (1 - open)
         case .arc, .grow: 0
-        case .lift: clamp(5 * lifted * (1 - lifted))
+        case .lift: tabs ? clamp(5 * lifted * (1 - lifted)) : clamp(5 * shape.over * (1 - shape.over))
         }
     }
     /// 0 while the field lies over the tabs, 1 when it floats above them; the bounce goes past that.
@@ -177,8 +181,8 @@ struct BarParts {
         let wide = max(0, min(shape.wide, 1) + 0.2 * max(0, shape.wide - 1))
         return 60 + (BarShape.addWidth - 60) * shape.words + (total - 60) * wide
     }
-    /// How much shows of the tabs or the way back while that button grows over them.
-    var beside: Double { clamp(1 - 2.2 * shape.wide) }
+    /// How much shows of the tabs or the way back while that button, or the field, comes over them.
+    var beside: Double { clamp(1 - 2.2 * shape.wide) * clamp(1 - 2.2 * shape.over) }
     /// How much shows of what is in the middle: only once that has come out from under the left part. `tabs`: it belongs to a bar with tabs.
     func room(tabs: Bool, typing: Bool) -> Double {
         !tabs ? clamp(1.8 - 2.6 * shape.tabs) : typing || way == .lift || way == .grow ? 1 : way.drop != nil ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)

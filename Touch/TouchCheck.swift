@@ -68,6 +68,11 @@ final class TouchCheck: XCTestCase {
         // tests also find what is hidden from VoiceOver, so this asks what a finger can reach
         XCTAssertFalse(tab("Add cards").isHittable, "the page's own bar is still there while you select")
         step("stop selecting") { tab("Stop selecting").tap() }
+        step("type in a collection") { app.textFields.firstMatch.tap() }
+        XCTAssertFalse(tab("Back").isHittable || tab("Add cards").isHittable, "the field doesn't go over what is beside it")
+        step("back while typing") { swipeBack(to: 0.8) }
+        XCTAssert(tab("Decks").isHittable, "the bar is gone after going back while typing")
+        step("into a collection again") { mine.tap() }
         step("add to it") { tab("Add cards").tap() }
         search("llanowar")
         step("back") { tab("Back").tap() }

@@ -178,7 +178,7 @@ struct CheckScreen: View {
     }
 
     private func next() {
-        navigator.bar.typing = false
+        navigator.bar.endTyping()
         withAnimation(.snappy(duration: 0.25)) { at += 1 }
     }
 }
