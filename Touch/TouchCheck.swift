@@ -25,6 +25,17 @@ final class TouchCheck: XCTestCase {
         step("tap beside the words of the field") { field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 23)).tap() }
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 3) && !tab("Back").isHittable, "a tap at the edge of the field opens the card under it")
         search("t:werewolf")
+        step("filters") { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Filters'")).firstMatch.tap() }
+        step("mana value 2") { app.descendants(matching: .any)["Mana value 2"].firstMatch.tap() }
+        step("up to 4") { app.descendants(matching: .any)["Mana value 4"].firstMatch.tap() }
+        step("sort by") { tab("Sort by").tap() }
+        step("by value") { tab("Value").tap() }
+        step("turn round") { tab("Turn the order round").tap() }
+        step("tags") { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tags'")).firstMatch.tap() }
+        step("out of tags") { app.buttons.matching(NSPredicate(format: "label == 'Back'")).allElementsBoundByIndex.last { $0.isHittable }?.tap() }
+        step("show") { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show '")).firstMatch.tap() }
+        XCTAssert(tab("Mana 2–4, take off").waitForExistence(timeout: 3), "the mana value isn't under the title")
+        step("take it off") { tab("Mana 2–4, take off").tap() }
         step("into a card") { at(0.25, 0.4).tap() }
         XCTAssert(tab("Back").waitForExistence(timeout: 5), "no way back from a card")
         step("turn the card") { at(0.5, 0.35).tap() }

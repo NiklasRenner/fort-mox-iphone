@@ -30,6 +30,7 @@ struct FilterSheet: View {
                 }
             }
             .animation(.snappy(duration: 0.28), value: inner)
+            if inner == nil { SortLine(asked: $asked, table: table, sort: sort, sorts: sorts).padding(.horizontal, Screen.margin).padding(.top, 8).padding(.bottom, 2) }
             BigButton(title: count.map { "Show \(Format.plural($0, "card"))" } ?? "Show") { dismiss() }.padding(.horizontal, Screen.margin).padding(.vertical, 10)
         }
         .sheetLook([.height(760), .large])
@@ -78,7 +79,6 @@ struct FilterSheet: View {
                         }
                     }
                     if asked.mine { yours }
-                    sorting
                     VStack(spacing: 0) {
                         Hairline()
                         Button { syntax = true } label: { row("Search syntax", nil, .forward) }
@@ -98,27 +98,6 @@ struct FilterSheet: View {
             SheetField("Finish") { Choice(name: "Finish", value: $asked.finish, options: [(.all, "Any"), (.nonfoil, "Normal"), (.foil, "Foil")], wide: true) }
             SheetField("Bought") { Wrapping(spacing: 8) { ForEach(BoughtWhen.allCases, id: \.self) { when in pill(when.name, on: asked.bought == when) { asked.bought = when } } } }
             SheetField("Since bought") { Choice(name: "Since bought", value: $asked.gain, options: [(.all, "Any"), (.up, "Gained"), (.down, "Lost")], wide: true) }
-        }
-    }
-
-    private var sorting: some View {
-        VStack(alignment: .leading, spacing: Screen.fieldGap) {
-            SheetField("Sort") {
-                Wrapping(spacing: 8) {
-                    ForEach(sorts, id: \.self) { which in
-                        let on = sort == which
-                        // tapping the chosen one again turns the order round
-                        Button { (asked.sort, asked.reversed) = (which, on && !asked.reversed) } label: { Pill(title: on ? "\(which.name) \(asked.reversed ? "↑" : "↓")" : which.name, on: on) }
-                            .accessibilityLabel(on && asked.reversed ? "\(which.name), the other way round" : which.name).accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-            }
-            SheetField("Show") {
-                VStack(spacing: 8) {
-                    Choice(name: "Printings", value: $asked.everyPrinting, options: [(false, "One per card"), (true, "Every printing")], wide: true)
-                    if let table { Choice(name: "Look", value: table, options: [(false, "Pictures"), (true, "Table")], wide: true) }
-                }
-            }
         }
     }
 
@@ -176,6 +155,57 @@ struct FilterSheet: View {
     }
 
     private func year(_ typed: String) -> Int? { Int(typed).flatMap { (1993...2100).contains($0) ? $0 : nil } }
+}
+
+/// The order of the cards and how they look, always in reach at the end of the window.
+private struct SortLine: View {
+    @Binding var asked: CardsAsked
+    var table: Binding<Bool>?
+    let sort: CardsSort, sorts: [CardsSort]
+
+    var body: some View {
+        // an order that another one took the place of isn't turned round
+        let turned = asked.reversed && (asked.sort ?? sort) == sort
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Menu {
+                    // another order starts in its usual way
+                    Picker("Sort by", selection: Binding { sort } set: { if $0 != sort { (asked.sort, asked.reversed) = ($0, false) } }) { ForEach(sorts, id: \.self) { Text($0.name).tag($0) } }
+                } label: { Text(sort.short).font(.geist(14, .medium)).lineLimit(1).fixedSize().padding(.leading, 15).padding(.trailing, 7).frame(height: 46).contentShape(.rect) }
+                    .menuOrder(.fixed).accessibilityLabel("Sort by").accessibilityValue(sort.name)
+                Button { (asked.sort, asked.reversed) = (sort, !turned) } label: {
+                    Icon.arrow.view(17, line: 2).rotationEffect(.degrees(turned ? 180 : 0)).frame(width: 32, height: 32).background(turned ? Color.chosen : .ink.opacity(0.12), in: .circle)
+                        .frame(width: 40, height: 46).contentShape(.rect)
+                }
+                .animation(.snappy(duration: 0.2), value: turned)
+                .accessibilityLabel("Turn the order round").accessibilityAddTraits(turned ? .isSelected : [])
+            }
+            .background { Capsule().fill(Color.button).frame(height: 38) }
+            Spacer(minLength: 4)
+            // a list says for each of its cards whether the printing matters
+            if asked.list == nil {
+                choice("Cards", on: !asked.everyPrinting) { asked.everyPrinting = false }
+                choice("Printings", on: asked.everyPrinting) { asked.everyPrinting = true }
+            }
+            if let table {
+                if asked.list == nil { Color.hairline.frame(width: 1, height: 22).padding(.horizontal, 6) }
+                look(.grid, "Pictures", on: !table.wrappedValue) { table.wrappedValue = false }
+                look(.rows, "Table", on: table.wrappedValue) { table.wrappedValue = true }
+            }
+        }
+        .padding(.horizontal, 4).frame(height: 46).background(Color.field, in: .capsule).foregroundStyle(Color.ink)
+    }
+
+    private func choice(_ name: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        part(on: on, action) { Text(name).font(.geist(14, .medium)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 10) }
+    }
+    private func look(_ icon: Icon, _ name: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        part(on: on, action) { icon.view(19, line: 1.9).padding(.horizontal, 9) }.accessibilityLabel(name)
+    }
+    private func part(on: Bool, _ action: @escaping () -> Void, @ViewBuilder _ content: () -> some View) -> some View {
+        Button { withAnimation(.snappy(duration: 0.2), action) } label: { content().frame(height: 38).background(on ? Color.chosen : .clear, in: .capsule).frame(height: 46).contentShape(.rect) }
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
 }
 
 /// Mana value 0 to 7 and higher. A tap chooses one, a second tap makes it a range, and sliding does that at once.
@@ -416,6 +446,8 @@ extension CardsSort {
         case .copies: "Copies"
         }
     }
+    /// Where there is little room.
+    var short: String { self == .change ? "Change" : name }
 }
 
 /// The filters in use, under the title of a page. A tap takes one off.
