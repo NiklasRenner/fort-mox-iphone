@@ -253,8 +253,8 @@ struct SimulatorCheck {
         try await look("09-deck-stats", over: ScrollView { DeckStats(page: page) }.sheetLook())
         var narrow = CardsAsked.all
         (narrow.colors, narrow.types, narrow.fromMana, narrow.toMana) = ("B", ["Creature", "Enchantment"], 2, 4)
-        let narrowed = try await rules.cards(narrow)
-        try check(narrowed.count > 1000 && (try await rules.cardSets()).count > 500, "\(narrowed.count) black creatures and enchantments for 2 to 4 mana")
+        let narrowed = try await rules.cards(narrow), sets = try await rules.cardSets()
+        try check(narrowed.count > 1000 && sets.count > 500, "\(narrowed.count) black creatures and enchantments for 2 to 4 mana")
         try await look("09-filtered") { navigator.show(.cards, [.cards(narrow)]) }
         try await look("09-filters", over: FilterSheet(asked: .constant(narrow), table: .constant(false), count: narrowed.count, sort: .newest, sorts: narrowed.sorts))
         try await look("09-filters-yours", over: FilterSheet(asked: .constant(.usual), table: .constant(false), count: 3, sort: .value, sorts: found.sorts))
