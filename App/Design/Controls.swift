@@ -60,6 +60,7 @@ struct Choice<Value: Hashable>: View {
     let options: [(Value, String)]
     /// Every choice equally wide, over the whole width.
     var wide = false
+    @Environment(\.field) private var field
 
     var body: some View {
         HStack(spacing: 0) {
@@ -75,7 +76,7 @@ struct Choice<Value: Hashable>: View {
             }
         }
         .padding(.horizontal, 3)
-        .background(Color.field, in: .capsule)
+        .background(field, in: .capsule)
         .fixedSize(horizontal: !wide, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
@@ -179,14 +180,16 @@ struct SearchField: View {
     @Binding var text: String
     var hint = "Search"
     var focus: FocusState<Bool>.Binding
+    /// Where there is more to clear than the words.
+    var onClear: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
             Icon.search.view(20).foregroundStyle(Color.quiet)
             TextField(hint, text: $text, prompt: Text(hint).foregroundStyle(Color.quiet))
                 .font(.geist(16)).focused(focus).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
-            if !text.isEmpty {
-                Button { text = "" } label: { Icon.close.view(16, line: 2).foregroundStyle(Color.quiet).frame(width: 40, height: 44).contentShape(.rect) }
+            if !text.isEmpty || onClear != nil {
+                Button { if let onClear { onClear() } else { text = "" } } label: { Icon.close.view(16, line: 2).foregroundStyle(Color.quiet).frame(width: 40, height: 44).contentShape(.rect) }
                     .accessibilityLabel("Clear the search").padding(.trailing, -12)
             }
         }

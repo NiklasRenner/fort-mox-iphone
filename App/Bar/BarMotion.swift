@@ -5,7 +5,7 @@ import Foundation
 
 /// The bar in numbers, so that any two bars can flow into each other. All from the left end of the row, which is 60 high.
 struct BarShape: Equatable {
-    private var n: SIMD8<Double>
+    private var n: SIMD16<Double>
 
     /// 1: the left part is as wide as the tabs; 0: it is the round button back.
     var tabs: Double { n[0] }
@@ -21,6 +21,8 @@ struct BarShape: Equatable {
     var up: Double { n[6] }
     /// How high the page fades out under the bar.
     var fade: Double { n[7] }
+    /// 1: the button at the right lies over the whole row, as the button of the window with the filters.
+    var wide: Double { n[8] }
 
     enum Middle: Equatable {
         case nothing, search, place
@@ -30,6 +32,8 @@ struct BarShape: Equatable {
         case scanner(adds: Bool)
         /// The page of a scan session: the same, with a page under it.
         case session(adds: Bool)
+        /// The window with the filters is open. `line`: the order of the cards is above its button, and not hidden behind it.
+        case filters(line: Bool)
     }
 
     static let row = 60.0, gap = 10.0
@@ -53,11 +57,12 @@ struct BarShape: Equatable {
         case .actions(let onTab): (n[2], n[3], n[4], n[7]) = (onTab ? 0 : 1, end, total - end, 230)
         // over the camera and its list, so it stays low
         case .scanner(let adds): (n[1], n[2], n[3], n[4], n[7]) = (adds ? 1 : 0, -1, end, total - end - (adds ? Self.addWidth + Self.gap : 0), 96)
+        case .filters(let line): (n[1], n[3], n[4], n[5], n[6], n[7], n[8]) = (1, 0, total, 46, line ? 66 : 0, 0, 1)
         case .session(let adds): (n[1], n[2], n[3], n[4]) = (adds ? 1 : 0, -1, end, total - end - (adds ? Self.addWidth + Self.gap : 0))
         }
     }
 
-    private init(_ n: SIMD8<Double>) { self.n = n }
+    private init(_ n: SIMD16<Double>) { self.n = n }
     static let zero = BarShape(.zero)
     static func + (a: Self, b: Self) -> Self { Self(a.n + b.n) }
     static func - (a: Self, b: Self) -> Self { Self(a.n - b.n) }
@@ -81,6 +86,8 @@ enum BarWay: Equatable {
     case arc
     /// You begin or end typing on a tab: the field lies over the tabs and has taken them in, and they come out of it when it lifts off.
     case lift
+    /// The window with the filters opens or closes: the button at the right grows over the row, and the field becomes the line above it.
+    case grow
 
     /// `old` and `new`: the tab whose first page it is; nil where the bar has no tabs. `field`: the bar has its field above the tabs now.
     init(from old: Int?, to new: Int?, field: Bool) {
@@ -95,7 +102,7 @@ enum BarWay: Equatable {
     var drop: Int? {
         switch self {
         case .rise(let tab), .sink(let tab): tab
-        case .straight, .arc, .lift: nil
+        case .straight, .arc, .lift, .grow: nil
         }
     }
 }
@@ -114,7 +121,7 @@ struct BarParts {
     var middle: CGRect {
         var (x, width, height, up) = (shape.x, shape.width, shape.height, shape.up)
         switch way {
-        case .straight, .lift: break
+        case .straight, .lift, .grow: break
         case .arc:
             let part = clamp(1 - shape.tabs), end = (total - x - width) * (2 - part)
             x *= 2 - part
@@ -147,7 +154,7 @@ struct BarParts {
         case .straight: clamp(4 * shape.tabs * (1 - shape.tabs))
         case .rise: clamp(5 * spread * (1 - spread))
         case .sink: clamp(5 * spread * (1 - spread)) * (1 - open)
-        case .arc: 0
+        case .arc, .grow: 0
         case .lift: clamp(5 * lifted * (1 - lifted))
         }
     }
@@ -165,9 +172,16 @@ struct BarParts {
         let heights: Double = abs(middle.minY) + abs(60 - middle.height)
         return clamp((sides + heights) / 8)
     }
+    /// The button at the right. It hardly bounces when it is wide: there is no room for that beside it.
+    var button: Double {
+        let wide = max(0, min(shape.wide, 1) + 0.2 * max(0, shape.wide - 1))
+        return 60 + (BarShape.addWidth - 60) * shape.words + (total - 60) * wide
+    }
+    /// How much shows of the tabs or the way back while that button grows over them.
+    var beside: Double { clamp(1 - 2.2 * shape.wide) }
     /// How much shows of what is in the middle: only once that has come out from under the left part. `tabs`: it belongs to a bar with tabs.
     func room(tabs: Bool, typing: Bool) -> Double {
-        !tabs ? clamp(1.8 - 2.6 * shape.tabs) : typing || way == .lift ? 1 : way.drop != nil ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
+        !tabs ? clamp(1.8 - 2.6 * shape.tabs) : typing || way == .lift || way == .grow ? 1 : way.drop != nil ? clamp((middle.width / total - 0.6) / 0.3) : clamp(shape.up / 35 - 1)
     }
 }
 

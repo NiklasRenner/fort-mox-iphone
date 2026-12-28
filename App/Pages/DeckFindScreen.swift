@@ -7,17 +7,18 @@ struct DeckFindScreen: View {
     @State private var found: DeckFinds?
     @State private var name = ""
     @State private var adding: DeckFind?
-    @State private var filtering = false
+    @State private var filtering: Filtering?
     @State private var look = 0
     @Environment(Shell.self) private var shell
     @Environment(Navigator.self) private var navigator
 
-    private var nothingAsked: Bool { asked.q.trimmingCharacters(in: .whitespaces).isEmpty && asked.filters.isEmpty }
+    private var nothingAsked: Bool { asked.q.trimmingCharacters(in: .whitespaces).isEmpty && asked.active == 0 }
+
+    private var sorting: Sorting { asked.sorting(found?.sort, found?.sorts) }
 
     var body: some View {
         Page(art: Art(found?.cards.first?.tile.art, artist: found?.cards.first?.tile.artist) ?? .decks, top: look) {
             TitleRow(title: name.isEmpty ? " " : "Add to \(name)") {}
-            FilterChips(asked: $asked)
             if let found, found.cards.isEmpty, !nothingAsked { Text("No card matches.").foregroundStyle(Color.quiet).padding(.horizontal, Screen.margin).padding(.top, 24) }
             LazyVStack(spacing: 0) {
                 ForEach(found?.cards ?? [], id: \.tile.id) { find in
@@ -28,10 +29,12 @@ struct DeckFindScreen: View {
                     .onAppear { if let found, find.tile.id == found.cards.last?.tile.id { asked.more(shown: found.cards.count, of: found.count) } }
                 }
             }
-            .padding(.horizontal, Screen.margin).padding(.top, asked.filters.isEmpty ? 34 : 10)
+            .padding(.horizontal, Screen.margin).padding(.top, 34)
         }
         .scrollDismissesKeyboard(.immediately)
-        .pageBar(BarLook(.search(asked.q, filters: asked.filters.count)), text: $asked.q, onFilter: { filtering = true })
+        .pageBar(BarLook(filtering.map { .filters(sorting, count: found?.count, inner: $0 != .all) } ?? .search(asked.q, filters: asked.active)), text: $asked.q,
+                 onFilter: { filtering = filtering == nil ? .all : nil }, onClear: { asked.clear() }, onSort: { asked.follow($0, from: sorting) })
+        .filters($filtering, $asked)
         .reading(asked) {
             if name.isEmpty { name = try await shell.rules.places().first { $0.kind == .deck && $0.id == deck }?.name ?? "the deck" }
             guard !nothingAsked else { return found = nil }
@@ -43,7 +46,6 @@ struct DeckFindScreen: View {
         .onChange(of: asked) { old, _ in if asked.startsOver(after: old) { look += 1 } }
         .onAppear { if nothingAsked { navigator.bar.typing = true } }
         .sheet(item: Binding { adding?.tile } set: { if $0 == nil { adding = nil } }) { tile in AddSheet(idProduct: tile.idProduct, foil: false, into: PlaceKey(kind: .deck, id: deck)) }
-        .sheet(isPresented: $filtering) { FilterSheet(asked: $asked, count: found?.count, sort: found?.sort ?? .name, sorts: found?.sorts ?? []) }
     }
 
     private func row(_ find: DeckFind) -> some View {

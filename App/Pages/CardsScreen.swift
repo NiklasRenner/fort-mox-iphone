@@ -12,10 +12,9 @@ struct CardsScreen: View {
         case adding(PlaceKey?)
     }
     private enum Sheet: Identifiable {
-        case filters, add(Tile), addMany([Tile], got: Bool), got(Tile), move([Int]), cover, empty
+        case add(Tile), addMany([Tile], got: Bool), got(Tile), move([Int]), cover, empty
         var id: String {
             switch self {
-            case .filters: "filters"
             case .add(let tile): "add \(tile.id)"
             case .got(let tile): "got \(tile.id)"
             case .addMany: "many"
@@ -36,6 +35,7 @@ struct CardsScreen: View {
     /// The cards you selected, by the ids of their tiles; nil while you aren't selecting.
     @State private var selected: [String: Tile]?
     @State private var sheet: Sheet?
+    @State private var filtering: Filtering?
     @State private var deleting = false
     @State private var act = Act()
     /// What a look at the top belongs to: another search starts at its top, more cards of the same don't.
@@ -64,14 +64,17 @@ struct CardsScreen: View {
                     Choice(name: "Which cards", value: $asked.mine, options: [(false, "All"), (true, "Collected")])
                 }
             }
-            FilterChips(asked: $asked)
             Group {
                 if let found, found.count == 0 { nothing } else if table { TileTable(list: list, actions: actions, onEnd: more) } else { TileGrid(list: list, counts: !asked.mine && place == nil, actions: actions, onEnd: more) }
             }
-            .padding(.top, !asked.filters.isEmpty ? 14 : place == nil ? 42 : 22)
+            .padding(.top, place == nil ? 42 : 22)
         }
         .scrollDismissesKeyboard(.immediately)
-        .pageBar(BarLook(.search(asked.q, filters: asked.filters.count), right: kind != .tab && !adding ? .add : .nothing), text: $asked.q, onFilter: { sheet = .filters }, onAdd: add, selecting: selected.map { cards in
+        .pageBar(filtering.map { BarLook(.filters(sorting, count: found?.count, inner: $0 != .all)) } ?? BarLook(.search(asked.q, filters: asked.active), right: kind != .tab && !adding ? .add : .nothing), text: $asked.q,
+                 onFilter: { filtering = filtering == nil ? .all : nil }, onClear: { asked.clear() }, onSort: { new in
+            asked.follow(new, from: sorting)
+            if let now = new.table { table = now }
+        }, onAdd: add, selecting: selected.map { cards in
             Selecting(count: cards.count, actions: selectActions, onAll: { selected = Dictionary(list.tiles.map { ($0.id, $0) }) { a, _ in a } }, onClose: { withAnimation(.snappy(duration: 0.2)) { selected = nil } })
         })
         .reading(asked) {
@@ -80,7 +83,7 @@ struct CardsScreen: View {
             let now = asked, read = try await shell.rules.cards(now)
             if let place { view = try await shell.rules.placeView(place.kind, id: place.id) }
             try Task.checkCancellation()
-            let from = view?.name ?? (!now.q.isEmpty || !now.filters.isEmpty ? "Your search" : now.mine ? "Your cards" : "All cards")
+            let from = view?.name ?? (!now.q.isEmpty || now.active > 0 ? "Your search" : now.mine ? "Your cards" : "All cards")
             if list.tiles != read.cards || list.name != from { list = CardList(from, read.cards) }
             withAnimation(.snappy(duration: 0.2)) { found = read }
         }
@@ -90,12 +93,15 @@ struct CardsScreen: View {
             look += 1
         }
         .onChange(of: table, initial: true) { asked.table = table }
+        .filters($filtering, $asked)
         .sheet(item: $sheet, content: open)
         .confirmationDialog("Delete \(view?.name ?? "this list")? The cards you own stay where they are.", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete the list", role: .destructive) { delete(cardsTo: nil) }
         }
         .trouble(of: act)
     }
+
+    private var sorting: Sorting { asked.sorting(found?.sort, found?.sorts, table: table) }
 
     private var art: Art? {
         if let art = Art(view?.art, artist: view?.artist) { return art }
@@ -166,7 +172,6 @@ struct CardsScreen: View {
 
     @ViewBuilder private func open(_ sheet: Sheet) -> some View {
         switch sheet {
-        case .filters: FilterSheet(asked: $asked, table: $table, count: found?.count, sort: found?.sort ?? .value, sorts: found?.sorts ?? [])
         case .add(let tile): AddSheet(idProduct: tile.idProduct, foil: tile.foil, into: into) { selected = nil }
         case .got(let tile): AddSheet(idProduct: tile.idProduct, foil: tile.foil, got: tile.nos) { selected = nil }
         case .addMany(let tiles, let got): AddManySheet(picks: tiles.map { Pick($0, asOnList: got) }, into: into, got: got ? tiles.flatMap(\.nos) : []) { selected = nil }
@@ -191,11 +196,11 @@ struct CardsScreen: View {
 
     private var nothing: some View {
         VStack(alignment: .leading, spacing: 14) {
-            let narrowed = !asked.q.isEmpty || !asked.filters.isEmpty
+            let narrowed = !asked.q.isEmpty || asked.active > 0
             Text(place != nil && !narrowed ? "No cards yet. Add some with +." : asked.mine || place != nil ? "None of your cards match." : "No card matches.").foregroundStyle(Color.quiet)
             HStack(spacing: 10) {
                 if asked.mine, place == nil, narrowed { Button { asked.mine = false } label: { Pill(title: "Look in all cards") } }
-                if !asked.filters.isEmpty { Button { asked.clear() } label: { Pill(title: "Clear the filters") } }
+                if asked.active > 0 { Button { asked.clear() } label: { Pill(title: "Clear the search") } }
             }
         }
         .padding(.horizontal, Screen.margin)
@@ -264,12 +269,4 @@ extension CardsAsked {
 
     /// While you type, the last letter is the one that counts.
     static func pause() async throws { try await Task.sleep(for: .milliseconds(120)) }
-
-    /// Without its filters; the search text, the order and the look stay.
-    mutating func clear() {
-        var plain = CardsAsked.usual
-        (plain.mine, plain.q, plain.sort, plain.reversed, plain.everyPrinting, plain.table) = (mine, q, sort, reversed, everyPrinting, table)
-        (plain.collection, plain.list) = (collection, list)
-        self = plain
-    }
 }

@@ -6,6 +6,22 @@ final class BackSwipe: NSObject {
     static let shared = BackSwipe()
     weak var navigator: Navigator?
     private weak var watched: AnyObject?
+    private let pages = NSHashTable<UINavigationController>.weakObjects()
+    /// Not while a window lies over the page, where you slide over other things.
+    var allowed = true {
+        didSet {
+            for pages in pages.allObjects {
+                pages.interactivePopGestureRecognizer?.isEnabled = allowed
+                if #available(iOS 26, *) { pages.interactiveContentPopGestureRecognizer?.isEnabled = allowed }
+            }
+        }
+    }
+
+    func watch(_ controller: UINavigationController) {
+        pages.add(controller)
+        controller.interactivePopGestureRecognizer?.addTarget(self, action: #selector(swiped))
+        if #available(iOS 26, *) { controller.interactiveContentPopGestureRecognizer?.addTarget(self, action: #selector(swiped)) }
+    }
 
     @objc func swiped(_ finger: UIGestureRecognizer) {
         guard let navigator, let finger = finger as? UIPanGestureRecognizer, let view = finger.view, let pages = view.next as? UINavigationController else { return }
@@ -39,8 +55,7 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     override open func viewDidLoad() {
         super.viewDidLoad()
         interactivePopGestureRecognizer?.delegate = self
-        interactivePopGestureRecognizer?.addTarget(BackSwipe.shared, action: #selector(BackSwipe.swiped))
-        if #available(iOS 26, *) { interactiveContentPopGestureRecognizer?.addTarget(BackSwipe.shared, action: #selector(BackSwipe.swiped)) }
+        BackSwipe.shared.watch(self)
     }
 
     public func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }

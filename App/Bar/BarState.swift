@@ -29,6 +29,13 @@ final class BarState {
         if case .search(_, let filters) = said[key]?.look.middle { said[key]?.look.middle = .search(text, filters: filters) }
         said[key]?.onType(text)
     }
+    /// Clears the search: the words and the filters are one.
+    func clear(_ key: BarKey) {
+        if case .search = said[key]?.look.middle { said[key]?.look.middle = .search("", filters: 0) }
+        said[key]?.onClear()
+    }
+    func sort(_ key: BarKey, _ sorting: Sorting) { said[key]?.onSort(sorting) }
+    /// Opens or closes the window with the filters.
     func filter(_ key: BarKey) {
         typing = false
         said[key]?.onFilter()
@@ -54,6 +61,8 @@ struct BarLook: Equatable {
         case nothing
         /// `filters`: how many are on; nil where there are none to set.
         case search(String, filters: Int?)
+        /// The window with the filters is open. `inner`: at a page of its own, for one filter. `count`: how many cards they leave.
+        case filters(Sorting, count: Int?, inner: Bool)
         /// Where you are in a row of cards: "Your search", "28 of 120".
         case place(String, String)
         /// You are selecting: how many cards, and what you can do with them, by name.
@@ -91,7 +100,7 @@ struct BarLook: Equatable {
         case .cloud: break
         case .card(let id, let foil, let list): (middle, right) = (.among(list, at: list?.place(of: id, foil: foil)), .add)
         case .deck: right = .add
-        case .cards(let asked): (middle, right) = (.search(asked.q, filters: asked.filters.count), .add)
+        case .cards(let asked): (middle, right) = (.search(asked.q, filters: asked.active), .add)
         case .place: (middle, right) = (.search("", filters: 0), .add)
         case .adding: middle = .search("", filters: 0)
         case .session(_, let ready): middle = .session(ready: ready)
@@ -102,14 +111,27 @@ struct BarLook: Equatable {
 
     /// How many cards you selected; nil while you aren't selecting.
     var selected: Int? { if case .selected(let count, _) = middle { count } else { nil } }
+    /// The window with the filters is open.
+    var filtering: Bool { if case .filters = middle { true } else { false } }
     /// How many scanned cards the button at the right adds; nil where it does something else.
     var ready: Int? {
         switch middle {
         case .scanner(_, let count): count
         case .session(let ready): ready
-        case .nothing, .search, .place, .selected: nil
+        case .nothing, .search, .filters, .place, .selected: nil
         }
     }
+}
+
+/// The order of the cards of a page, and how they look.
+struct Sorting: Equatable {
+    var sort: CardsSort
+    /// The other way round than usual.
+    var turned: Bool
+    /// Those there are.
+    let sorts: [CardsSort]
+    /// Nil where the page has no choice of it.
+    var everyPrinting: Bool?, table: Bool?
 }
 
 /// What the scanner says in the bar.
@@ -139,6 +161,8 @@ struct PageBar {
     var look: BarLook
     var onType: (String) -> Void = { _ in }
     var onFilter: () -> Void = {}
+    var onClear: () -> Void = {}
+    var onSort: (Sorting) -> Void = { _ in }
     var onAdd: () -> Void = {}
     /// The middle, where that is a button by itself.
     var onTap: () -> Void = {}
@@ -172,8 +196,8 @@ extension EnvironmentValues {
 
 extension View {
     /// What the bar holds while this page is in front. While you are selecting it holds that instead.
-    func pageBar(_ look: BarLook, text: Binding<String>? = nil, onFilter: @escaping () -> Void = {}, onAdd: @escaping () -> Void = {}, onTap: @escaping () -> Void = {}, selecting: Selecting? = nil) -> some View {
-        modifier(Says(bar: PageBar(look: selecting?.look ?? look, onType: { text?.wrappedValue = $0 }, onFilter: onFilter, onAdd: onAdd, onTap: onTap, selecting: selecting)))
+    func pageBar(_ look: BarLook, text: Binding<String>? = nil, onFilter: @escaping () -> Void = {}, onClear: @escaping () -> Void = {}, onSort: @escaping (Sorting) -> Void = { _ in }, onAdd: @escaping () -> Void = {}, onTap: @escaping () -> Void = {}, selecting: Selecting? = nil) -> some View {
+        modifier(Says(bar: PageBar(look: selecting?.look ?? look, onType: { text?.wrappedValue = $0 }, onFilter: onFilter, onClear: onClear, onSort: onSort, onAdd: onAdd, onTap: onTap, selecting: selecting)))
     }
 }
 

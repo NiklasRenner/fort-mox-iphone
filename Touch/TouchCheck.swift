@@ -34,8 +34,13 @@ final class TouchCheck: XCTestCase {
         step("tags") { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tags'")).firstMatch.tap() }
         step("out of tags") { app.buttons.matching(NSPredicate(format: "label == 'Back'")).allElementsBoundByIndex.last { $0.isHittable }?.tap() }
         step("show") { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show '")).firstMatch.tap() }
-        XCTAssert(tab("Mana 2–4, take off").waitForExistence(timeout: 3), "the mana value isn't under the title")
-        step("take it off") { tab("Mana 2–4, take off").tap() }
+        XCTAssert(tab("Decks").isHittable, "the tabs aren't back after the filters")
+        step("filters again") { app.buttons["Filters, 1 on"].tap() }
+        XCTAssertFalse(tab("Decks").isHittable, "the tabs are still there under the filters")
+        step("clear") { tab("Clear").tap() }
+        step("pull the filters down") { at(0.5, 0.14).press(forDuration: 0.05, thenDragTo: at(0.5, 0.8)) }
+        XCTAssert(tab("Decks").isHittable && !tab("Clear the search").exists, "pulling doesn't close the filters, or not everything is cleared")
+        search("t:werewolf")
         step("into a card") { at(0.25, 0.4).tap() }
         XCTAssert(tab("Back").waitForExistence(timeout: 5), "no way back from a card")
         step("turn the card") { at(0.5, 0.35).tap() }

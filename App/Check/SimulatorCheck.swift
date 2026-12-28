@@ -263,8 +263,14 @@ struct SimulatorCheck {
         let narrowed = try await rules.cards(narrow), sets = try await rules.cardSets()
         try check(narrowed.count > 1000 && sets.count > 500, "\(narrowed.count) black creatures and enchantments for 2 to 4 mana")
         try await look("09-filtered") { navigator.show(.cards, [.cards(narrow)]) }
-        try await look("09-filters", over: FilterSheet(asked: .constant(narrow), table: .constant(false), count: narrowed.count, sort: .newest, sorts: narrowed.sorts))
-        try await look("09-filters-yours", over: FilterSheet(asked: .constant(.usual), table: .constant(false), count: 3, sort: .value, sorts: found.sorts))
+        for (name, open) in [("09-filters", { navigator.show(.cards, [.cards(narrow)]) }), ("09-filters-tab", { navigator.show(.cards, []) }), ("09-filters-yours", { navigator.show(.home, [.place(binder)]) })] {
+            open()
+            try await Task.sleep(for: .seconds(1.5))
+            navigator.bar.filter(navigator.barInFront)
+            try await Task.sleep(for: .seconds(1.5))
+            try photograph(name)
+            navigator.bar.filter(navigator.barInFront)
+        }
         try await look("10-deck-card", over: DeckCardSheet(deckId: 1, page: page, cardId: page.sections[0].rows[0].id))
         try await look("12-deck-import", over: DeckImportSheet(into: nil))
         for (i, place) in [binder, wants, PlaceKey(kind: .deck, id: 1)].enumerated() {

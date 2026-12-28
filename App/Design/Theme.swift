@@ -65,6 +65,8 @@ struct Screen: Equatable {
 
 extension EnvironmentValues {
     @Entry var screen = Screen()
+    /// Behind the choices and fields here.
+    @Entry var field = Color.field
 }
 
 // MARK: icons

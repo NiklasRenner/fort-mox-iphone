@@ -1,52 +1,100 @@
 import SwiftUI
 
-struct FilterSheet: View {
+/// What the window with the filters shows.
+enum Filtering {
+    case all
     /// The filters with a page of their own.
-    private enum Inner { case sets, tags }
+    case sets, tags
+}
+
+extension View {
+    /// The window with the filters, which rises over the page. The bar stays above it and becomes its end: the order of the
+    /// cards, and the button that closes it.
+    func filters(_ filtering: Binding<Filtering?>, _ asked: Binding<CardsAsked>) -> some View { modifier(Filters(filtering: filtering, asked: asked)) }
+}
+
+private struct Filters: ViewModifier {
+    @Binding var filtering: Filtering?
+    @Binding var asked: CardsAsked
+
+    func body(content: Content) -> some View {
+        let open = filtering != nil
+        content.accessibilityHidden(open)
+            .overlay {
+                ZStack(alignment: .bottom) {
+                    if open {
+                        Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { filtering = nil }.accessibilityHidden(true).transition(.opacity)
+                        FilterWindow(filtering: $filtering, asked: $asked).transition(.move(edge: .bottom))
+                    }
+                }
+                .animation(.smooth(duration: 0.4), value: open)
+            }
+            .onChange(of: open) { BackSwipe.shared.allowed = !open }
+            .onDisappear { BackSwipe.shared.allowed = true }
+    }
+}
+
+private struct FilterWindow: View {
     /// The filters that open in place.
     private enum Row { case price, released, legal }
 
+    @Binding var filtering: Filtering?
     @Binding var asked: CardsAsked
-    /// Pictures or a table, where the page can be either.
-    var table: Binding<Bool>?
-    let count: Int?
-    /// The order the cards are in now, and those there are.
-    let sort: CardsSort, sorts: [CardsSort]
-    @State private var inner: Inner?
     @State private var open: Row?
     @State private var syntax = false
-    @Environment(\.dismiss) private var dismiss
+    @State private var pulled: CGFloat = 0
 
     private static let types = ["Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Land", "Planeswalker"]
     private static let rarities = ["common", "uncommon", "rare", "mythic"]
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch inner {
-                case nil: main.transition(.move(edge: .leading).combined(with: .opacity))
-                case .sets: SetFilter(chosen: $asked.sets) { inner = nil }.transition(.move(edge: .trailing).combined(with: .opacity))
-                case .tags: TagFilter(chosen: $asked.tags) { inner = nil }.transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+        let inner = filtering == .sets || filtering == .tags
+        Group {
+            switch filtering {
+            case .all, nil: main.transition(.move(edge: .leading).combined(with: .opacity))
+            case .sets: SetFilter(chosen: $asked.sets) { filtering = .all }.transition(.move(edge: .trailing).combined(with: .opacity))
+            case .tags: TagFilter(chosen: $asked.tags) { filtering = .all }.transition(.move(edge: .trailing).combined(with: .opacity))
             }
-            .animation(.snappy(duration: 0.28), value: inner)
-            if inner == nil { SortLine(asked: $asked, table: table, sort: sort, sorts: sorts).padding(.horizontal, Screen.margin).padding(.top, 8).padding(.bottom, 2) }
-            BigButton(title: count.map { "Show \(Format.plural($0, "card"))" } ?? "Show") { dismiss() }.padding(.horizontal, Screen.margin).padding(.vertical, 10)
         }
-        .sheetLook([.height(760), .large])
+        .animation(.snappy(duration: 0.28), value: filtering)
+        .contentMargins(.bottom, inner ? 76 : 130, for: .scrollContent)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .overlay(alignment: .top) { Capsule().fill(Color.quiet.opacity(0.5)).frame(width: 36, height: 5).padding(.top, 6) }
+        .overlay(alignment: .bottom) {
+            // what scrolls goes out of sight behind the bar
+            LinearGradient(colors: [.sheet.opacity(0), .sheet], startPoint: .top, endPoint: .center).frame(height: inner ? 90 : 150)
+                .padding(.bottom, -40).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
+        }
+        .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.sheet).ignoresSafeArea(edges: .bottom) }
+        .clipShape(WindowShape())
+        .environment(\.field, Color(hex: 0x30241D))
+        .padding(.top, 54)
+        .offset(y: pulled)
+        // the title is what you pull it down by, beside its buttons; lower there are things that scroll and slide
+        .overlay(alignment: .top) {
+            Color.clear.frame(height: inner ? 26 : 70).contentShape(.rect).padding(.trailing, inner ? 0 : 100).padding(.top, 54).offset(y: pulled).gesture(pull)
+        }
+        .foregroundStyle(Color.ink).font(.geist(15)).tint(.ember)
         .sheet(isPresented: $syntax) {
             SyntaxSheet { example in
                 asked.q = example
                 syntax = false
-                dismiss()
+                filtering = nil
             }
+        }
+    }
+
+    private var pull: some Gesture {
+        DragGesture(coordinateSpace: .global).onChanged { pulled = max(0, $0.translation.height) }.onEnded { end in
+            if end.predictedEndTranslation.height > 200 { filtering = nil } else { withAnimation(.snappy(duration: 0.25)) { pulled = 0 } }
         }
     }
 
     private var main: some View {
         VStack(spacing: 0) {
             SheetTitle(title: "Filters") {
-                Button { asked.clear() } label: { Pill(title: "Clear") }.disabled(asked.filters.isEmpty).opacity(asked.filters.isEmpty ? 0.5 : 1)
+                let nothing = asked.active == 0 && asked.q.isEmpty
+                Button { asked.clear() } label: { Pill(title: "Clear") }.disabled(nothing).opacity(nothing ? 0.5 : 1)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: Screen.fieldGap) {
@@ -62,13 +110,13 @@ struct FilterSheet: View {
                     VStack(spacing: 0) {
                         inPage(.sets, "Set", asked.sets.map(\.name))
                         inPage(.tags, "Tags", asked.tags.map(\.name))
-                        inPlace(.price, "Price", CardsFilter.price.name(in: asked)) {
+                        inPlace(.price, "Price", CardsAsked.span(asked.minCents.map(CardsAsked.euro), asked.maxCents.map(CardsAsked.euro)).map { "\($0) €" }) {
                             HStack(spacing: 8) {
                                 NumberField(hint: "from, €", value: $asked.minCents, read: Format.cents(typed:), write: CardsAsked.euro)
                                 NumberField(hint: "to, €", value: $asked.maxCents, read: Format.cents(typed:), write: CardsAsked.euro)
                             }
                         }
-                        inPlace(.released, "Released", CardsFilter.released.name(in: asked)) {
+                        inPlace(.released, "Released", CardsAsked.span(asked.fromYear.map { "\($0)" }, asked.toYear.map { "\($0)" })) {
                             HStack(spacing: 8) {
                                 NumberField(hint: "from", value: $asked.fromYear, read: year, write: { "\($0)" })
                                 NumberField(hint: "to", value: $asked.toYear, read: year, write: { "\($0)" })
@@ -103,10 +151,10 @@ struct FilterSheet: View {
 
     // MARK: rows
 
-    private func inPage(_ page: Inner, _ name: String, _ chosen: [String]) -> some View {
+    private func inPage(_ page: Filtering, _ name: String, _ chosen: [String]) -> some View {
         VStack(spacing: 0) {
             Hairline()
-            Button { inner = page } label: { row(name, chosen.isEmpty ? "Any" : chosen.joined(separator: ", "), .forward, on: !chosen.isEmpty) }
+            Button { filtering = page } label: { row(name, chosen.isEmpty ? "Any" : chosen.joined(separator: ", "), .forward, on: !chosen.isEmpty) }
         }
     }
 
@@ -157,62 +205,12 @@ struct FilterSheet: View {
     private func year(_ typed: String) -> Int? { Int(typed).flatMap { (1993...2100).contains($0) ? $0 : nil } }
 }
 
-/// The order of the cards and how they look, always in reach at the end of the window.
-private struct SortLine: View {
-    @Binding var asked: CardsAsked
-    var table: Binding<Bool>?
-    let sort: CardsSort, sorts: [CardsSort]
-
-    var body: some View {
-        // an order that another one took the place of isn't turned round
-        let turned = asked.reversed && (asked.sort ?? sort) == sort
-        HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                Menu {
-                    // another order starts in its usual way
-                    Picker("Sort by", selection: Binding { sort } set: { if $0 != sort { (asked.sort, asked.reversed) = ($0, false) } }) { ForEach(sorts, id: \.self) { Text($0.name).tag($0) } }
-                } label: { Text(sort.short).font(.geist(14, .medium)).lineLimit(1).fixedSize().padding(.leading, 15).padding(.trailing, 7).frame(height: 46).contentShape(.rect) }
-                    .menuOrder(.fixed).accessibilityLabel("Sort by").accessibilityValue(sort.name)
-                Button { (asked.sort, asked.reversed) = (sort, !turned) } label: {
-                    Icon.arrow.view(17, line: 2).rotationEffect(.degrees(turned ? 180 : 0)).frame(width: 32, height: 32).background(turned ? Color.chosen : .ink.opacity(0.12), in: .circle)
-                        .frame(width: 40, height: 46).contentShape(.rect)
-                }
-                .animation(.snappy(duration: 0.2), value: turned)
-                .accessibilityLabel("Turn the order round").accessibilityAddTraits(turned ? .isSelected : [])
-            }
-            .background { Capsule().fill(Color.button).frame(height: 38) }
-            Spacer(minLength: 4)
-            // a list says for each of its cards whether the printing matters
-            if asked.list == nil {
-                choice("Cards", on: !asked.everyPrinting) { asked.everyPrinting = false }
-                choice("Printings", on: asked.everyPrinting) { asked.everyPrinting = true }
-            }
-            if let table {
-                if asked.list == nil { Color.hairline.frame(width: 1, height: 22).padding(.horizontal, 6) }
-                look(.grid, "Pictures", on: !table.wrappedValue) { table.wrappedValue = false }
-                look(.rows, "Table", on: table.wrappedValue) { table.wrappedValue = true }
-            }
-        }
-        .padding(.horizontal, 4).frame(height: 46).background(Color.field, in: .capsule).foregroundStyle(Color.ink)
-    }
-
-    private func choice(_ name: String, on: Bool, _ action: @escaping () -> Void) -> some View {
-        part(on: on, action) { Text(name).font(.geist(14, .medium)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 10) }
-    }
-    private func look(_ icon: Icon, _ name: String, on: Bool, _ action: @escaping () -> Void) -> some View {
-        part(on: on, action) { icon.view(19, line: 1.9).padding(.horizontal, 9) }.accessibilityLabel(name)
-    }
-    private func part(on: Bool, _ action: @escaping () -> Void, @ViewBuilder _ content: () -> some View) -> some View {
-        Button { withAnimation(.snappy(duration: 0.2), action) } label: { content().frame(height: 38).background(on ? Color.chosen : .clear, in: .capsule).frame(height: 46).contentShape(.rect) }
-            .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
 /// Mana value 0 to 7 and higher. A tap chooses one, a second tap makes it a range, and sliding does that at once.
 private struct ManaStrip: View {
     @Binding var from: Int?
     @Binding var to: Int?
     @State private var width: CGFloat = 1
+    @Environment(\.field) private var field
     private static let last = 7
 
     /// The last one stands for all that are higher, so there the range is open.
@@ -249,7 +247,7 @@ private struct ManaStrip: View {
             .contentShape(.rect)
             .onTapGesture { tap(value(at: $0.x)) }
             .gesture(DragGesture(minimumDistance: 10).onChanged { choose(value(at: $0.startLocation.x), value(at: $0.location.x)) })
-            .padding(3).background(Color.field, in: .capsule)
+            .padding(3).background(field, in: .capsule)
             .sensoryFeedback(.selection, trigger: chosen)
         }
     }
@@ -280,13 +278,14 @@ private struct SetFilter: View {
     @State private var sets: [CardSet] = []
     @State private var words = ""
     @FocusState private var focus: Bool
+    @Environment(\.field) private var field
     @Environment(Shell.self) private var shell
 
     var body: some View {
         let shown = words.isEmpty ? sets : sets.filter { $0.name.localizedStandardContains(words) || $0.code.localizedCaseInsensitiveCompare(words) == .orderedSame }
         VStack(spacing: 0) {
             InnerTitle(title: "Set", onBack: onBack)
-            SearchField(text: $words, hint: "Name or code", focus: $focus).frame(height: 48).background(Color.field, in: .capsule).padding(.horizontal, Screen.margin).padding(.bottom, 8)
+            SearchField(text: $words, hint: "Name or code", focus: $focus).frame(height: 48).background(field, in: .capsule).padding(.horizontal, Screen.margin).padding(.bottom, 8)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(shown, id: \.code) { set in
@@ -341,69 +340,32 @@ private struct TagFilter: View {
     }
 }
 
-// MARK: the filters in use
-
-/// One filter in use, which can be taken off by itself.
-enum CardsFilter: Hashable {
-    /// One of the colours a card must have, or all of them where they belong together ("Only white, blue").
-    case color(Character), colors
-    case type(String), mana, rarity(String), set(CardSet), tag(Named), price, released, legal, finish, bought, gain
-
-    /// Nil where it isn't in use.
-    func name(in asked: CardsAsked) -> String? {
-        switch self {
-        case .color(let color): CardsAsked.colour(String(color))
-        case .colors: (asked.colorWay == .only ? "Only " : "Fits ") + asked.colors.map { CardsAsked.colour(String($0)).lowercased() }.joined(separator: ", ")
-        case .type(let type): type
-        case .mana: CardsAsked.mana(asked.fromMana, asked.toMana).map { "Mana \($0)" }
-        case .rarity(let rarity): rarity.capitalized
-        case .set(let set): set.name
-        case .tag(let tag): tag.name
-        case .price: CardsAsked.span(asked.minCents.map(CardsAsked.euro), asked.maxCents.map(CardsAsked.euro)).map { "\($0) €" }
-        case .released: CardsAsked.span(asked.fromYear.map { "\($0)" }, asked.toYear.map { "\($0)" })
-        case .legal: asked.legal?.name
-        case .finish:
-            switch asked.finish {
-            case .all: nil
-            case .nonfoil: "Normal"
-            case .foil: "Foil"
-            }
-        case .bought: asked.bought == .any ? nil : asked.bought.name
-        case .gain:
-            switch asked.gain {
-            case .all: nil
-            case .up: "Gained"
-            case .down: "Lost"
-            }
-        }
-    }
-}
-
 extension CardsAsked {
-    /// Those in use, in the order of the window.
-    var filters: [CardsFilter] {
-        var all: [CardsFilter] = colors.isEmpty ? [] : colorWay == .has || colors == "C" ? colors.map { .color($0) } : [.colors]
-        all += types.map { .type($0) } + [.mana] + rarities.map { .rarity($0) } + sets.map { .set($0) } + tags.map { .tag($0) } + [.price, .released, .legal]
-        if mine { all += [.finish, .bought, .gain] }
-        return all.filter { $0.name(in: self) != nil }
+    /// How many filters narrow it down. The words, the order and the look aren't among them.
+    var active: Int {
+        [!colors.isEmpty, !types.isEmpty, fromMana != nil, !rarities.isEmpty, !sets.isEmpty, !tags.isEmpty, minCents != nil || maxCents != nil, fromYear != nil || toYear != nil, legal != nil,
+         mine && finish != .all, mine && gain != .all, mine && bought != .any].count { $0 }
     }
 
-    mutating func remove(_ filter: CardsFilter) {
-        switch filter {
-        case .color(let color): colors.removeAll { $0 == color }
-        case .colors: colors = ""
-        case .type(let type): types.removeAll { $0 == type }
-        case .mana: (fromMana, toMana) = (nil, nil)
-        case .rarity(let rarity): rarities.removeAll { $0 == rarity }
-        case .set(let set): sets.removeAll { $0 == set }
-        case .tag(let tag): tags.removeAll { $0 == tag }
-        case .price: (minCents, maxCents) = (nil, nil)
-        case .released: (fromYear, toYear) = (nil, nil)
-        case .legal: legal = nil
-        case .finish: finish = .all
-        case .bought: bought = .any
-        case .gain: gain = .all
-        }
+    /// Without words and filters; the place, the order and the look stay.
+    mutating func clear() {
+        var plain = CardsAsked.usual
+        (plain.mine, plain.sort, plain.reversed, plain.everyPrinting, plain.table) = (mine, sort, reversed, everyPrinting, table)
+        (plain.collection, plain.list) = (collection, list)
+        self = plain
+    }
+
+    /// The order for the bar. `sort` and `sorts`: what the cards that were found have.
+    func sorting(_ sort: CardsSort?, _ sorts: [CardsSort]?, table: Bool? = nil) -> Sorting {
+        let own = self.sort.flatMap { sorts?.contains($0) == false ? nil : $0 }, shown = own ?? sort ?? .newest
+        // a list says for each of its cards whether the printing matters
+        return Sorting(sort: shown, turned: reversed && (self.sort ?? shown) == shown, sorts: sorts ?? [], everyPrinting: list == nil ? everyPrinting : nil, table: table)
+    }
+    /// What you chose in the bar.
+    mutating func follow(_ new: Sorting, from old: Sorting) {
+        // only then: the usual order goes along with what you search for
+        if new.sort != old.sort || new.turned != old.turned { (sort, reversed) = (new.sort, new.turned) }
+        if let every = new.everyPrinting { everyPrinting = every }
     }
 
     static func colour(_ letter: String) -> String { ["W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green"][letter] ?? "Colourless" }
@@ -450,35 +412,10 @@ extension CardsSort {
     var short: String { self == .change ? "Change" : name }
 }
 
-/// The filters in use, under the title of a page. A tap takes one off.
-struct FilterChips: View {
-    @Binding var asked: CardsAsked
-
-    var body: some View {
-        let filters = asked.filters
-        if !filters.isEmpty {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(filters, id: \.self) { filter in
-                        Button { withAnimation(.snappy(duration: 0.2)) { asked.remove(filter) } } label: {
-                            HStack(spacing: 6) {
-                                Text(filter.name(in: asked) ?? "").monospacedDigit().lineLimit(1)
-                                Icon.close.view(13, line: 2.2).opacity(0.75)
-                            }
-                            .font(.geist(14, .medium)).foregroundStyle(Color.ink).padding(.leading, 14).padding(.trailing, 11).frame(height: 38).background(Color.chosen, in: .capsule)
-                            .padding(.vertical, 3).contentShape(.rect).fixedSize()
-                        }
-                        .accessibilityLabel("\(filter.name(in: asked) ?? ""), take off")
-                    }
-                    if filters.count > 1 {
-                        Button { withAnimation(.snappy(duration: 0.2)) { asked.clear() } } label: { Text("Clear").font(.geist(14, .medium)).foregroundStyle(Color.quiet).padding(.horizontal, 10).frame(height: 44).contentShape(.rect) }
-                    }
-                }
-            }
-            .scrollIndicators(.hidden).contentMargins(.leading, Screen.margin, for: .scrollContent)
-            .padding(.trailing, 46)  // the name of the artist has its button there
-            .padding(.top, 7)
-        }
+/// The top corners are round; below, it goes on behind the bar.
+private struct WindowShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).path(in: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + 200))
     }
 }
 
@@ -489,10 +426,11 @@ struct NumberField: View {
     let read: (String) -> Int?
     let write: (Int) -> String
     @State private var text = ""
+    @Environment(\.field) private var field
 
     var body: some View {
         TextField(hint, text: $text, prompt: Text(hint).foregroundStyle(Color.quiet))
-            .keyboardType(.decimalPad).font(.geist(15)).monospacedDigit().padding(.horizontal, 15).frame(height: 44).background(Color.field, in: .capsule)
+            .keyboardType(.decimalPad).font(.geist(15)).monospacedDigit().padding(.horizontal, 15).frame(height: 44).background(field, in: .capsule)
             .onChange(of: text) { if value != read(text) { value = read(text) } }
             .onChange(of: value, initial: true) { if value != read(text) { text = value.map(write) ?? "" } }
     }

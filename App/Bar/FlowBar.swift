@@ -11,6 +11,7 @@ private extension BarLook {
         let middle: BarShape.Middle = switch middle {
         case .nothing: .nothing
         case .search: .search
+        case .filters(_, _, let inner): .filters(line: !inner)
         case .place: .place
         case .selected: .actions(onTab: onTab)
         case .scanner(_, let count): .scanner(adds: count > 0)
@@ -91,6 +92,8 @@ private struct Blobs: View, Animatable {
     @State private var ready = 0
     /// The round button at the right goes to the next one, instead of adding. Also kept while it goes.
     @State private var next = false
+    /// What the button of the filters says; also kept while it goes.
+    @State private var show = "Show"
     /// The first drawing of the necks takes the phone a good while, so that is done when the app starts, where you can't see it.
     @State private var warm = false
     @Environment(\.screen) private var screen
@@ -106,8 +109,8 @@ private struct Blobs: View, Animatable {
     /// While you type on a tab, the tabs make room for the field.
     private var hidden: Bool { typing && tabs }
     /// VoiceOver still finds what is only transparent. One of these at each part, as an outer "not hidden" wins over an inner "hidden".
-    private var noTabs: Bool { !tabs || hidden }
-    private var noButton: Bool { hidden || !(tabs || adds) }
+    private var noTabs: Bool { !tabs || hidden || look.filtering }
+    private var noButton: Bool { hidden || !(tabs || adds || look.filtering) }
     private var adds: Bool { look.ready.map { $0 > 0 } ?? (look.right != .nothing) }
 
     var body: some View {
@@ -124,6 +127,8 @@ private struct Blobs: View, Animatable {
             way = BarWay(from: old.tab, to: new.tab, field: shape.up > 0)
         }
         .onChange(of: typing) { if tabs, shape.resting { way = .lift } }
+        .onChange(of: look.filtering) { if shape.resting { way = .grow } }
+        .onChange(of: look.middle, initial: true) { if case .filters(_, let count?, _) = look.middle { withAnimation(.snappy(duration: 0.2)) { show = "Show \(Format.plural(count, "card"))" } } }
         .onChange(of: look.ready, initial: true) { if let now = look.ready, now > 0 { withAnimation(.snappy(duration: 0.2)) { ready = now } } }
         .onChange(of: look.right, initial: true) { if look.right != .nothing { next = look.right == .next } }
         .onChange(of: swiping) { if swiping, shape.resting { way = .straight } }
@@ -133,13 +138,14 @@ private struct Blobs: View, Animatable {
         let parts = parts, middle = parts.middle, left = parts.left, sticky = parts.sticky, out = parts.comingOut
         return ZStack(alignment: .topLeading) {
             blob(middle, sticky).opacity(parts.apart)
-            blob(left, sticky).modifier(Gone(hidden: hidden, part: out?.blob))
+            // under the wide button there is nothing, or its shadow would be there twice
+            blob(left, sticky).modifier(Gone(hidden: hidden, part: out?.blob)).opacity(clamp(20 * (1 - shape.wide)))
             if sticky > 0.02 || !warm { necks([left, middle], sticky).opacity(warm ? 1 : 0.02) }
             // what is on its way out no longer follows the middle, so it is cut off here
             contents(parts, middle).frame(width: total, height: 60, alignment: .topLeading).mask { Blob(box: middle) }
-            tabRow(left.width).modifier(Gone(hidden: hidden, part: out?.icons))
-            back(left.width)
-            button.scaleEffect(out?.size ?? 1, anchor: UnitPoint(x: 1 - 30 / total, y: 0.5)).modifier(Gone(hidden: hidden, part: out?.icons))
+            tabRow(left.width).modifier(Gone(hidden: hidden, part: out?.icons)).opacity(parts.beside)
+            back(left.width).opacity(parts.beside)
+            button(parts.button).scaleEffect(out?.size ?? 1, anchor: UnitPoint(x: 1 - 30 / total, y: 0.5)).modifier(Gone(hidden: hidden, part: out?.icons))
             if let count = look.selected { head(count) }
         }
         .frame(width: total, height: 60, alignment: .topLeading)
@@ -172,6 +178,7 @@ private struct Blobs: View, Animatable {
                     switch piece.look.middle {
                     case .nothing: EmptyView()
                     case .search(let text, let filters): BarField(key: piece.key, text: text, filters: filters, live: piece.key == front, bar: navigator.bar)
+                    case .filters(let sorting, _, _): SortingRow(sorting: sorting) { navigator.bar.sort(front, $0) }
                     case .place(let name, let words):
                         VStack(spacing: 1) {
                             Text(name).font(.geist(12)).foregroundStyle(Color.quiet).frame(maxWidth: total - 180).fixedSize()
@@ -255,7 +262,7 @@ private struct Blobs: View, Animatable {
         // the tabs draw together before they are gone
         .frame(width: max(width, (total - 70) * 0.55), height: 60).frame(width: width, alignment: .leading).clipShape(.capsule)
         .opacity(clamp(2.4 * shape.tabs - 1.4))
-        .allowsHitTesting(tabs)
+        .allowsHitTesting(tabs && !look.filtering)
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar).accessibilityHidden(noTabs)
     }
 
@@ -269,25 +276,26 @@ private struct Blobs: View, Animatable {
             .scaleEffect(0.6 + 0.4 * shown).frame(width: 60, height: 60).contentShape(.circle)
         }
         .frame(width: width, height: 60)
-        .opacity(shown).allowsHitTesting(!tabs).accessibilityLabel(ends.selecting ? "Stop selecting" : ends.closes ? "Close" : "Back").accessibilityHidden(tabs)
+        .opacity(shown).allowsHitTesting(!tabs && !look.filtering).accessibilityLabel(ends.selecting ? "Stop selecting" : ends.closes ? "Close" : "Back").accessibilityHidden(tabs || look.filtering)
     }
 
-    private var button: some View {
-        let turn = clamp(shape.plus), words = shape.words, size = max(0.001, shape.button), quiet = next && !tabs && words == 0, width = 60 + (BarShape.addWidth - 60) * words
-        let name: String = if tabs { "Scan cards" } else if let ready = look.ready { "Add \(Format.plural(ready, "card"))" } else if next { "Later" } else { "Add cards" }
-        return Button { if tabs { onScan() } else { navigator.bar.add(front) } } label: {
+    private func button(_ width: Double) -> some View {
+        let turn = clamp(shape.plus), words = shape.words, size = max(0.001, shape.button), quiet = next && !tabs && words == 0, round = clamp(1 - 2.6 * shape.wide)
+        let name: String = if look.filtering { show } else if tabs { "Scan cards" } else if let ready = look.ready { "Add \(Format.plural(ready, "card"))" } else if next { "Later" } else { "Add cards" }
+        return Button { if look.filtering { navigator.bar.filter(front) } else if tabs { onScan() } else { navigator.bar.add(front) } } label: {
             ZStack {
-                Icon.scan.view(27, line: 2).scaleEffect(1 - 0.5 * turn).rotationEffect(.degrees(90 * turn)).opacity(clamp(1.5 - 2.4 * turn) * clamp(1 - 2.4 * words))
-                (next ? Icon.next : .plus).view(23, line: 2).scaleEffect(0.5 + 0.5 * turn).rotationEffect(.degrees(90 * turn - 90)).opacity(clamp(2.4 * turn - 0.9))
+                Icon.scan.view(27, line: 2).scaleEffect(1 - 0.5 * turn).rotationEffect(.degrees(90 * turn)).opacity(clamp(1.5 - 2.4 * turn) * clamp(1 - 2.4 * words) * round)
+                (next ? Icon.next : .plus).view(23, line: 2).scaleEffect(0.5 + 0.5 * turn).rotationEffect(.degrees(90 * turn - 90)).opacity(clamp(2.4 * turn - 0.9) * round)
                 Text("Add \(ready)").font(.geist(17, .semibold)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
                     .padding(.horizontal, 12).opacity(ready > 0 ? clamp(2.4 * words - 1.4) : 0)
+                Text(show).font(.geist(17, .semibold)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).fixedSize().opacity(clamp(2.4 * shape.wide - 1.4))
             }
             .foregroundStyle(quiet ? Color.ink : .onEmber).frame(width: width, height: 60)
             .background { Capsule().fill(quiet ? Color.floating : .ember).strokeBorder(Color.hairline.opacity(quiet ? 1 : 0)).floatingShadow() }
             .contentShape(.capsule)
         }
         .scaleEffect(size).opacity(clamp(3 * shape.button)).offset(x: total - width)
-        .allowsHitTesting(tabs || adds).accessibilityLabel(name).accessibilityHidden(noButton)
+        .allowsHitTesting(tabs || adds || look.filtering).accessibilityLabel(name).accessibilityHidden(noButton)
     }
 }
 
@@ -346,7 +354,7 @@ private struct BarField: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SearchField(text: Binding { text } set: { bar.typed($0, for: key) }, focus: $focus)
+            SearchField(text: Binding { text } set: { bar.typed($0, for: key) }, focus: $focus, onClear: (filters ?? 0) > 0 || (filters != nil && !text.isEmpty) ? { bar.clear(key) } : nil)
             if let filters {
                 Button { bar.filter(key) } label: {
                     HStack(spacing: 4) {
